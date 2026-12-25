@@ -1,14 +1,41 @@
 import { Link } from "react-router";
 
-import { buttonClass } from "../components/button-class";
+import { buttonClass, textLinkClass } from "../components/button-class";
 import { ErrorScreen } from "../components/ErrorScreen";
 import { PageHeading } from "../components/PageHeading";
-import { useSession } from "../features/auth/session";
+import { Panel } from "../components/Panel";
+import { type GithubToken, useSession } from "../features/auth/session";
 
-/**
- * 임시 홈. 2단계에서 프로그램 목록으로 바꾼다.
- * 회원의 GitHub 토큰 패널은 내 설정을 만드는 #6에서 더한다.
- */
+function GithubTokenSummary({ token }: { token: GithubToken }) {
+  if (token.registered) {
+    return (
+      <Panel title="GitHub 토큰이 등록되어 있습니다">
+        <div className="flex flex-col gap-2">
+          <p>
+            끝 4자리 <span className="font-mono">{token.last4}</span>
+          </p>
+          <p>
+            <Link to="/my/settings" className={textLinkClass}>
+              내 설정에서 관리
+            </Link>
+          </p>
+        </div>
+      </Panel>
+    );
+  }
+  return (
+    <Panel title="GitHub 토큰을 미리 등록할 수 있습니다">
+      <p className="text-muted">자동 정리 기능이 열리면 이 토큰으로 저장소를 읽습니다.</p>
+      <div>
+        <Link to="/my/settings" className={buttonClass("primary")}>
+          토큰 등록하기
+        </Link>
+      </div>
+    </Panel>
+  );
+}
+
+/** 임시 홈. 2단계에서 프로그램 목록으로 바꾼다. */
 export function HomePage() {
   const session = useSession();
 
@@ -21,6 +48,9 @@ export function HomePage() {
       <div className="flex flex-col gap-4 md:py-12">
         <PageHeading screenName="홈">{session.me.name}님, 안녕하세요</PageHeading>
         <p className="text-muted">프로그램 등록과 목록은 준비 중입니다.</p>
+        <div className="mt-2 max-w-settings">
+          <GithubTokenSummary token={session.me.github_token} />
+        </div>
       </div>
     );
   }

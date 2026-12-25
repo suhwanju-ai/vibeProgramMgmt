@@ -23,6 +23,19 @@ export default defineConfig({
   build: {
     // CSP가 data: 주소를 막으므로 자산을 내장하지 않는다.
     assetsInlineLimit: 0,
+    rolldownOptions: {
+      output: {
+        // 화면 코드보다 드물게 바뀌는 React와 라우터를 따로 두어 배포한 뒤에도 캐시를 쓰게 한다.
+        codeSplitting: {
+          groups: [
+            {
+              name: "react",
+              test: /[\\/]node_modules[\\/](react|react-dom|react-router|scheduler)[\\/]/,
+            },
+          ],
+        },
+      },
+    },
   },
   test: {
     environment: "jsdom",

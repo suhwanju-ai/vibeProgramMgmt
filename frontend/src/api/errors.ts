@@ -47,6 +47,14 @@ export function invalidResponseError(status: number): ApiError {
   return new ApiError({ status, code: INVALID_RESPONSE, message: UNEXPECTED_MESSAGE });
 }
 
+/** 변경 요청이 실패로 끝났지만 서버에서는 처리됐을 수 있는지 */
+export function isOutcomeUnknown(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    (error.code === NETWORK_ERROR || error.code === INVALID_RESPONSE || error.status >= 500)
+  );
+}
+
 /** 오류 번호를 함께 보여 주지 않는 코드. 나머지는 모르는 코드까지 모두 보여 준다. */
 const CODES_WITHOUT_REQUEST_ID = new Set([
   "VALIDATION_ERROR",

@@ -68,6 +68,20 @@ curl -sS -b "$JAR" -X PATCH -H "Origin: $ORIGIN" -H 'Content-Type: application/j
 curl -fsS -b "$JAR" -X POST -H "Origin: $ORIGIN" "$API/api/auth/logout" && rm -f "$JAR"
 ```
 
+### 암호화 키 교체
+
+`ENCRYPTION_KEYS`는 GitHub 토큰을 암호화한다. 백업에 들어가지 않으므로 따로 안전하게 보관한다.
+
+1. 새 키를 맨 앞에 두고 쉼표로 이전 키를 이은 뒤 서버를 다시 시작한다. 새로 저장하는 값은 새 키로 암호화된다.
+2. 이미 저장된 값은 다시 암호화하지 않으므로 이전 키를 남겨 둔다. 1에서 다시 시작한 뒤 등록하거나 교체한 토큰만 새 키를 쓴다.
+3. 이전 키를 빼면 그 키로 저장한 토큰은 쓸 수 없다. 화면에는 계속 '등록됨'으로 보이며, 회원이 토큰을 교체하면 다시 쓸 수 있다. 빼기 전에 남은 수를 확인한다(시각은 UTC).
+
+```sql
+SELECT COUNT(*) FROM github_tokens WHERE updated_at < '1에서 다시 시작한 시각';
+```
+
+키가 유출됐으면 저장된 토큰도 유출된 것으로 보고, 회원에게 GitHub에서 토큰을 폐기하고 새로 등록하도록 알린다.
+
 ### 비밀번호 재설정 메일
 
 - `SMTP_HOST`가 있으면 링크를 메일로 보내고, 없으면 관리자가 `POST /api/admin/users/{id}/reset-link`로 만든다. 둘을 함께 쓸 수는 없다.

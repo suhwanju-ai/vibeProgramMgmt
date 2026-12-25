@@ -12,6 +12,10 @@ import { api } from "../../api/client";
 import { ApiError } from "../../api/errors";
 import { loginPath } from "./next-path";
 
+export type GithubToken =
+  | { registered: true; last4: string; updated_at: string }
+  | { registered: false; last4: null; updated_at: null };
+
 /** `GET /api/me` (API 계약 3.5) */
 export interface Me {
   id: string;
@@ -19,10 +23,10 @@ export interface Me {
   name: string;
   role: "member" | "admin";
   created_at: string;
-  github_token:
-    | { registered: true; last4: string; updated_at: string }
-    | { registered: false; last4: null; updated_at: null };
+  github_token: GithubToken;
 }
+
+export const roleNames = { member: "회원", admin: "관리자" };
 
 export type Session =
   | { status: "loading" }
@@ -41,7 +45,7 @@ const isUnauthenticated = (error: unknown) =>
 
 const isOtherQuery = ({ queryKey }: { queryKey: QueryKey }) => queryKey[0] !== "me";
 
-async function fetchMe(signal: AbortSignal): Promise<Me | null> {
+async function fetchMe(signal?: AbortSignal): Promise<Me | null> {
   try {
     return await api.get<Me>("/api/me", signal);
   } catch (error) {
@@ -101,6 +105,35 @@ export async function replaceSession(queryClient: QueryClient, me: Me | null) {
 export function recheckMember(queryClient: QueryClient) {
   if (!queryClient.getQueryData(meQuery.queryKey)) return;
   void queryClient.invalidateQueries({ queryKey: meQuery.queryKey });
+}
+
+/** 화면이 아는 회원과 지금 로그인한 회원이 다르다. */
+export class MemberChangedError extends Error {}
+
+/**
+ * 회원의 비밀 값을 바꾸기 직전에 부른다. 다른 창에서 로그인한 사람이 바뀌었어도 쿠키는 함께 쓰므로
+ * 그대로 보내면 다른 회원의 계정이 바뀐다. 다르면 지금 로그인한 사람으로 화면을 바꾸고 던진다.
+ * 확인과 요청 사이에 바뀌는 짧은 틈은 막지 못한다.
+ */
+export async function assertSameMember(queryClient: QueryClient, memberId: string) {
+  // 캐시를 거치면 취소됐을 때 이전 회원이 돌아올 수 있어 직접 부른다.
+  const me = await fetchMe();
+  if (me?.id === memberId) return;
+  await replaceSession(queryClient, me);
+  throw new MemberChangedError();
+}
+
+/** 토큰을 바꾼 결과를 회원 정보에 반영한다. 그사이 다른 사람으로 바뀌었으면 버린다. */
+export async function updateGithubToken(
+  queryClient: QueryClient,
+  memberId: string,
+  token: GithubToken,
+) {
+  // 바꾸기 전에 시작한 조회가 나중에 끝나 옛 상태로 되돌리지 않게 한다.
+  await queryClient.cancelQueries({ queryKey: meQuery.queryKey });
+  queryClient.setQueryData(meQuery.queryKey, (me) =>
+    me?.id === memberId ? { ...me, github_token: token } : me,
+  );
 }
 
 /*

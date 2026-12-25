@@ -1,10 +1,10 @@
-import { screen } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { ApiError } from "./api/errors";
 import { CrashPage } from "./pages/CrashPage";
-import { renderApp, stubApi } from "./test-utils";
+import { member, renderApp, stubApi } from "./test-utils";
 
 beforeEach(() => void stubApi());
 
@@ -39,6 +39,25 @@ it("첫 Tab은 본문으로 건너뛰기이고 본문으로 초점을 옮긴다"
 
   await userEvent.keyboard("{Enter}");
   expect(screen.getByRole("main")).toHaveFocus();
+});
+
+// 로그인 화면을 늦게 받으면 실패한다. 파일을 처음 받을 때만 드러나므로 이 파일의 다른 시험에서 열지 않는다.
+it("로그아웃한 직후 홈에 갔다가 돌아와도 내 설정이 빈 채로 남지 않는다", async () => {
+  stubApi({
+    "GET /api/me": [() => Response.json(member)],
+    "POST /api/auth/logout": [() => new Response(null, { status: 204 })],
+  });
+  const { queryClient, router } = renderApp("/my/settings");
+  await screen.findByRole("heading", { level: 1, name: "내 설정" });
+
+  await userEvent.click(screen.getAllByRole("button", { name: "로그아웃" })[0]!);
+  await waitFor(() => expect(queryClient.getQueryData(["me"])).toBeNull());
+  await act(() => router.navigate("/"));
+  await act(() => router.navigate(-1));
+
+  expect(
+    await screen.findByRole("heading", { level: 1, name: "로그인" }),
+  ).toBeInTheDocument();
 });
 
 it("화면이 멈추면 오류 화면과 오류 번호를 보여 준다", async () => {

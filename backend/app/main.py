@@ -17,7 +17,7 @@ from app.db import make_engine, make_session_factory
 from app.errors import AppError, ErrorCode, error_response, register_error_handlers
 from app.logs import configure_logging, request_id_var
 from app.routers import admin, auth, health, me
-from app.security import OriginMiddleware, RateLimiter
+from app.security import OriginMiddleware, RateLimiter, SecretBox
 from app.services.mailer import MailQueue
 from app.spa import SpaFiles
 
@@ -129,6 +129,7 @@ def create_app(settings: Settings | None = None, frontend_dist: Path = FRONTEND_
     app.state.settings = settings
     app.state.session_factory = make_session_factory(engine)
     app.state.rate_limiter = RateLimiter()
+    app.state.secret_box = SecretBox(settings.encryption_keys)
 
     app.add_middleware(BodyLimitMiddleware)
     app.add_middleware(OriginMiddleware, public_origin=settings.public_origin)

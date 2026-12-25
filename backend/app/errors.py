@@ -96,6 +96,10 @@ def field_message(error: Mapping[str, Any]) -> str:
     return "입력값이 올바르지 않습니다."
 
 
+# 모르는 항목의 이름은 보낸 사람이 정한다. 토큰(40자 이상)이 이름으로 오면 되돌려 주지 않는다.
+MAX_UNKNOWN_FIELD_NAME = 32
+
+
 def _validation_error(errors: Sequence[Mapping[str, Any]]) -> AppError:
     # 경로의 ID 형식이 틀리면 없는 대상과 같게 답한다 [K-10].
     if any(error["loc"][0] == "path" for error in errors):
@@ -105,6 +109,8 @@ def _validation_error(errors: Sequence[Mapping[str, Any]]) -> AppError:
         loc = error["loc"]
         # 깨진 JSON의 loc에는 항목 이름 대신 글자 위치(숫자)가 온다.
         if len(loc) > 1 and isinstance(loc[1], str):
+            if error["type"] == "extra_forbidden" and len(loc[1]) > MAX_UNKNOWN_FIELD_NAME:
+                continue
             fields.setdefault(loc[1], field_message(error))
     return AppError(ErrorCode.VALIDATION_ERROR, fields=fields)
 
