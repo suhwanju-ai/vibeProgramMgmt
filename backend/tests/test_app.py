@@ -17,7 +17,7 @@ from app.config import Settings
 from app.errors import AppError, ErrorCode, FieldError
 from app.logs import configure_logging
 from app.main import MAX_BODY_BYTES, create_app
-from tests.conftest import make_settings
+from tests.conftest import ORIGIN, make_settings
 
 LogLines = list[dict[str, Any]]
 
@@ -107,7 +107,7 @@ def error_client(app: FastAPI) -> Iterator[TestClient]:
         except OSError as exc:
             raise RuntimeError("sensitive-error") from exc
 
-    with TestClient(app) as client:
+    with TestClient(app, headers=ORIGIN) as client:
         yield client
 
 
@@ -222,7 +222,7 @@ def test_body_size_limit_stops_reading_without_content_length(error_client: Test
 
         await error_client.app(scope, endless, send)
 
-    response = TestClient(app).post(
+    response = TestClient(app, headers=ORIGIN).post(
         "/api/test/items", content=b"", headers={"Content-Type": "application/json"}
     )
     assert_error(response, 422, "VALIDATION_ERROR", {})
@@ -280,7 +280,7 @@ def spa_client(settings: Settings, tmp_path: Path) -> Iterator[TestClient]:
     (dist / "index.html").write_text("<p>portal</p>", encoding="utf-8")
     (dist / "assets" / "app.js").write_text("1", encoding="utf-8")
     (tmp_path / "secret.txt").write_text("sensitive", encoding="utf-8")
-    with TestClient(create_app(settings, frontend_dist=dist)) as client:
+    with TestClient(create_app(settings, frontend_dist=dist), headers=ORIGIN) as client:
         yield client
 
 
@@ -333,6 +333,6 @@ def test_api_paths_are_not_replaced_by_index(spa_client: TestClient) -> None:
 def test_docs_only_in_development(client: TestClient, tmp_path: Path) -> None:
     assert client.get("/openapi.json").status_code == 404
     app = create_app(make_settings(cookie_secure=False), frontend_dist=tmp_path)
-    with TestClient(app) as dev_client:
+    with TestClient(app, headers=ORIGIN) as dev_client:
         assert "/api/health" in dev_client.get("/openapi.json").json()["paths"]
         assert dev_client.get("/docs").status_code == 200

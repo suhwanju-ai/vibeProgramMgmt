@@ -298,6 +298,7 @@ CREATE TABLE settings (
 | 대상 | 한도 |
 |---|---|
 | 로그인 실패 | IP와 이메일 조합 15분에 5회, IP 15분에 50회 |
+| 로그인 시도 전체 | IP 15분에 100회 (비밀번호가 맞아도 셈). 비밀번호 해싱은 동시 4개, 대기 16개·5초까지 |
 | 가입 | IP 1시간에 5회 |
 | 재설정 요청 | 이메일 1시간에 3회, IP 1시간에 10회 |
 
@@ -712,6 +713,7 @@ ModelDock이 같은 서버에서 돈다면 컨테이너 안의 `localhost`는 Mo
 | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` | | 기본 `db`, `3306`, `portal`, `portal` |
 | `DATA_DIR` | | 기본 `/data`. `files/`, `tmp/` 위치 |
 | `COOKIE_SECURE` | | 기본 `true` |
+| `FORWARDED_ALLOW_IPS` | | 믿을 프록시(Caddy) IP. 없으면 모든 사용자가 한 IP로 세어지므로 운영에서는 설정 |
 | `MAX_IMAGE_BYTES`, `MAX_INSTALLER_BYTES` | | 기본 10MB, 500MB |
 | `IMPORT_WORKERS` | | 기본 2 |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | | 없으면 관리자 링크 방식(U-5) |

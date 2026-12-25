@@ -16,7 +16,8 @@ from app.config import Settings
 from app.db import make_engine, make_session_factory
 from app.errors import AppError, ErrorCode, error_response, register_error_handlers
 from app.logs import configure_logging, request_id_var
-from app.routers import auth, health
+from app.routers import auth, health, me
+from app.security import OriginMiddleware, RateLimiter
 from app.spa import SpaFiles
 
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
@@ -124,12 +125,15 @@ def create_app(settings: Settings | None = None, frontend_dist: Path = FRONTEND_
     )
     app.state.settings = settings
     app.state.session_factory = make_session_factory(engine)
+    app.state.rate_limiter = RateLimiter()
 
     app.add_middleware(BodyLimitMiddleware)
+    app.add_middleware(OriginMiddleware, public_origin=settings.public_origin)
     app.add_middleware(RequestMiddleware)  # 나중에 더한 것이 바깥이다.
     register_error_handlers(app)
     app.include_router(health.router)
     app.include_router(auth.router)
+    app.include_router(me.router)
 
     # 맞는 경로가 없을 때만 화면을 준다. 화면을 빌드하지 않은 개발 환경에서는 404다.
     if (frontend_dist / "index.html").is_file():

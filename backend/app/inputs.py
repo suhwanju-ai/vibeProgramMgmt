@@ -64,6 +64,14 @@ def _check_new_password(value: str) -> str:
     return value
 
 
+def _check_login_password(value: str) -> str:
+    # 가입 규칙이 바뀌어도 기존 회원이 로그인할 수 있게 10자 규칙은 검사하지 않는다.
+    value = _nfc(value, 128)
+    if not value:
+        raise FieldError("비밀번호를 입력해 주세요.")
+    return value
+
+
 def _check_user_name(value: str) -> str:
     value = _nfc(value.strip(), 50)
     # 비어 보이거나 다른 이름처럼 보이게 할 수 있는 이름을 막는다.
@@ -74,4 +82,5 @@ def _check_user_name(value: str) -> str:
 
 Email = Annotated[str, AfterValidator(_check_email)]
 NewPassword = Annotated[str, AfterValidator(_check_new_password)]
+LoginPassword = Annotated[str, AfterValidator(_check_login_password)]
 UserName = Annotated[str, AfterValidator(_check_user_name)]

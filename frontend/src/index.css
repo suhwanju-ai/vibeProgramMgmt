@@ -73,7 +73,15 @@
 }
 
 @layer base {
+  /* 키보드로 옮긴 초점이 아래쪽 탭에 가리지 않게 한다. */
+  @media (width < 48rem) {
+    html {
+      scroll-padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+    }
+  }
+
   body {
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
     background: var(--color-paper);
     color: var(--color-ink);
     font-size: var(--text-body);

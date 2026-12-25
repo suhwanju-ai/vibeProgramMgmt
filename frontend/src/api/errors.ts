@@ -51,6 +51,9 @@ export function invalidResponseError(status: number): ApiError {
 const CODES_WITHOUT_REQUEST_ID = new Set([
   "VALIDATION_ERROR",
   "UNAUTHENTICATED",
+  "INVALID_CREDENTIALS",
+  "ACCOUNT_PENDING",
+  "ACCOUNT_SUSPENDED",
   "RATE_LIMITED",
   "ORIGIN_MISMATCH",
   "FORBIDDEN",

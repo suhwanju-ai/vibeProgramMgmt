@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.db import LOCK_WAIT_TIMEOUT, SessionDep, make_session_factory, run_transaction
 from app.models import User, utcnow
+from tests.conftest import ORIGIN
 
 SessionFactory = sessionmaker[Session]
 
@@ -199,7 +200,7 @@ def test_request_uses_one_connection(app: FastAPI, engine: Engine) -> None:
         return user.name
 
     try:
-        with TestClient(app) as client:
+        with TestClient(app, headers=ORIGIN) as client:
             assert client.post("/api/test/rename").json() == "홍길동!"
             assert client.post("/api/test/rename").json() == "홍길동!!"
         assert small.pool.checkedout() == 0  # type: ignore[attr-defined]
@@ -222,7 +223,7 @@ def test_many_requests_do_not_block_the_pool(app: FastAPI, engine: Engine) -> No
         run_transaction(session, lambda session: session.execute(text("SELECT 1")).close())
 
     try:
-        with TestClient(app) as client, ThreadPoolExecutor(12) as pool:
+        with TestClient(app, headers=ORIGIN) as client, ThreadPoolExecutor(12) as pool:
             responses = pool.map(lambda _: client.post("/api/test/write"), range(12))
             assert [response.status_code for response in responses] == [200] * 12
     finally:

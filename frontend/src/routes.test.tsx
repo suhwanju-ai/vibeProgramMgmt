@@ -1,23 +1,15 @@
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createMemoryRouter, type RouteObject } from "react-router";
-import { RouterProvider } from "react-router/dom";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
 import { ApiError } from "./api/errors";
 import { CrashPage } from "./pages/CrashPage";
-import { routes } from "./routes";
+import { renderApp, stubApi } from "./test-utils";
 
-function renderAt(path: string, routeObjects: RouteObject[] = routes) {
-  render(
-    <RouterProvider
-      router={createMemoryRouter(routeObjects, { initialEntries: [path] })}
-    />,
-  );
-}
+beforeEach(() => void stubApi());
 
 it("홈을 열면 제목을 바꾸고 초점은 옮기지 않는다", async () => {
-  renderAt("/");
+  renderApp("/");
 
   expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
     "웹사이트, 프로그램, 앱을 한곳에서 관리하세요",
@@ -27,7 +19,7 @@ it("홈을 열면 제목을 바꾸고 초점은 옮기지 않는다", async () =
 });
 
 it("없는 경로는 404 화면이고, 홈으로 가면 h1로 초점이 간다", async () => {
-  renderAt("/admin/users");
+  renderApp("/admin/users");
   expect(
     await screen.findByRole("heading", { name: "페이지를 찾을 수 없습니다" }),
   ).toBeInTheDocument();
@@ -39,7 +31,7 @@ it("없는 경로는 404 화면이고, 홈으로 가면 h1로 초점이 간다",
 });
 
 it("첫 Tab은 본문으로 건너뛰기이고 본문으로 초점을 옮긴다", async () => {
-  renderAt("/");
+  renderApp("/");
   await screen.findByRole("heading", { level: 1 });
 
   await userEvent.tab();
@@ -59,7 +51,7 @@ it("화면이 멈추면 오류 화면과 오류 번호를 보여 준다", async 
       requestId: "0193f5a0",
     });
   }
-  renderAt("/broken", [{ path: "*", Component: Broken, ErrorBoundary: CrashPage }]);
+  renderApp("/broken", [{ path: "*", Component: Broken, ErrorBoundary: CrashPage }]);
 
   expect(
     await screen.findByRole("heading", { name: "화면을 불러오지 못했습니다" }),

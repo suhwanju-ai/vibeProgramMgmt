@@ -16,7 +16,8 @@ from sqlalchemy.orm import Session, sessionmaker
 import app.services.users as users_service
 from app.logs import configure_logging
 from app.models import User, UserSession
-from app.security import hash_password
+from app.routers import auth
+from app.security import RateRule, hash_password
 from tests.test_app import assert_error
 
 SIGNUP = "/api/auth/signup"
@@ -95,6 +96,7 @@ def test_concurrent_signups_create_one_account(
         return password
 
     monkeypatch.setattr(users_service, "hash_password", hash_together)
+    monkeypatch.setattr(auth, "SIGNUP_IP", RateRule("test", limit=8, window_seconds=60))
     with ThreadPoolExecutor(8) as pool:
         responses = list(
             pool.map(lambda i: client.post(SIGNUP, json=body(name=f"이름{i}")), range(8))

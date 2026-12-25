@@ -1,0 +1,113 @@
+import type { ReactNode } from "react";
+import { NavLink } from "react-router";
+
+import type { Me } from "../features/auth/session";
+import { Brand } from "./Brand";
+
+/** `내 설정`은 #6, 관리자 메뉴는 4단계에서 더한다. */
+const menu: { to: string; label: string; icon: ReactNode }[] = [
+  {
+    to: "/",
+    label: "홈",
+    icon: <path d="M3 11 12 4l9 7M5.5 9.5V20h13V9.5M10 20v-6h4v6" />,
+  },
+];
+
+interface LogoutProps {
+  loggingOut: boolean;
+  onLogout: () => void;
+}
+
+function LogoutButton({ loggingOut, onLogout, className }: LogoutProps & { className: string }) {
+  return (
+    <button
+      type="button"
+      aria-disabled={loggingOut}
+      className={`min-h-11 shrink-0 cursor-pointer rounded-control px-3 text-label transition-colors aria-disabled:cursor-default aria-disabled:opacity-70 ${className}`}
+      onClick={() => {
+        if (!loggingOut) onLogout();
+      }}
+    >
+      {loggingOut ? "로그아웃 중…" : "로그아웃"}
+    </button>
+  );
+}
+
+/** 768px 이상 */
+export function Sidebar({ me, ...logout }: { me: Me } & LogoutProps) {
+  return (
+    <header className="sticky top-0 hidden h-dvh w-62 shrink-0 flex-col gap-6 overflow-y-auto bg-side p-4 text-side-text md:flex">
+      <Brand inverted />
+      <nav aria-label="주 메뉴">
+        <ul className="flex flex-col gap-1">
+          {menu.map(({ to, label }) => (
+            <li key={to}>
+              <NavLink
+                to={to}
+                end={to === "/"}
+                className="flex min-h-11 items-center rounded-control px-3 text-label transition-colors hover:text-white aria-[current=page]:bg-side-active aria-[current=page]:text-white"
+              >
+                {label}
+              </NavLink>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <div className="mt-auto flex flex-col gap-3">
+        <div className="px-3">
+          <p className="truncate text-label text-white">{me.name}</p>
+          <p className="text-caption">{me.role === "admin" ? "관리자" : "회원"}</p>
+        </div>
+        <LogoutButton
+          {...logout}
+          className="border border-side-text text-left text-white hover:bg-side-active"
+        />
+      </div>
+    </header>
+  );
+}
+
+/** 768px 미만의 위쪽 막대 */
+export function MobileBar(logout: LogoutProps) {
+  return (
+    <header className="border-b border-line bg-surface md:hidden">
+      <div className="flex min-h-14 items-center justify-between gap-4 px-4">
+        <Brand />
+        <LogoutButton {...logout} className="text-primary hover:bg-paper" />
+      </div>
+    </header>
+  );
+}
+
+/** 768px 미만의 아래쪽 탭 */
+export function MobileTabs() {
+  return (
+    <nav
+      aria-label="주 메뉴"
+      className="fixed inset-x-0 bottom-0 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
+    >
+      <ul className="flex h-16">
+        {menu.map(({ to, label, icon }) => (
+          <li key={to} className="flex-1">
+            <NavLink
+              to={to}
+              end={to === "/"}
+              className="flex h-full flex-col items-center justify-center gap-1 text-caption text-muted -outline-offset-2 aria-[current=page]:font-bold aria-[current=page]:text-primary"
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                className="size-6 fill-none stroke-current stroke-2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                {icon}
+              </svg>
+              {label}
+            </NavLink>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
