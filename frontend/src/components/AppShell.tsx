@@ -1,67 +1,127 @@
+import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { Link, Outlet, ScrollRestoration, useLocation } from "react-router";
 
-import { PORTAL_NAME } from "../brand";
+import { api } from "../api/client";
+import {
+  SessionContext,
+  useEndSession,
+  useSessionExpiry,
+  useSessionQuery,
+} from "../features/auth/session";
+import { Brand } from "./Brand";
+import { LoadingScreen } from "./LoadingScreen";
+import { MobileBar, MobileTabs, Sidebar } from "./MemberNav";
 
-/**
- * 로그인 전 화면 틀. 로그인 버튼과 로그인 후의 사이드바, 아래쪽 탭은
- * 로그인 화면과 세션을 만드는 #3에서 더한다.
- */
+const visitorLinks = [
+  { to: "/login", label: "로그인" },
+  { to: "/signup", label: "가입" },
+];
+
 export function AppShell() {
   const { pathname } = useLocation();
   const mainRef = useRef<HTMLElement>(null);
   const lastPathname = useRef(pathname);
+  const retried = useRef(false);
 
-  // 처음 열 때는 초점을 옮기지 않는다.
+  const query = useSessionQuery();
+  const session =
+    query.status === "unknown"
+      ? {
+          ...query,
+          retry: () => {
+            retried.current = true;
+            query.retry();
+          },
+        }
+      : query;
+  useSessionExpiry();
+
+  const endSession = useEndSession();
+  const logout = useMutation({
+    mutationFn: () => api.post("/api/auth/logout"),
+    onSuccess: () => endSession("logged-out", "/login"),
+  });
+  const { reset: resetLogout } = logout;
+
+  // 화면이 바뀌었거나 `다시 시도`의 결과가 나오면 h1로 초점을 옮긴다. 처음 열 때는 옮기지 않는다.
   useEffect(() => {
-    if (lastPathname.current === pathname) return;
+    if (session.status === "loading") return;
+    if (lastPathname.current === pathname && !retried.current) return;
     lastPathname.current = pathname;
+    retried.current = false;
     mainRef.current?.querySelector("h1")?.focus({ preventScroll: true });
-  }, [pathname]);
+  }, [pathname, session.status]);
+
+  // 로그아웃 실패 알림을 다음 화면까지 끌고 가지 않는다.
+  useEffect(() => resetLogout(), [pathname, resetLogout]);
+
+  const isMember = session.status === "member";
+  const logoutProps = { loggingOut: logout.isPending, onLogout: () => logout.mutate() };
 
   return (
-    <div className="flex min-h-dvh flex-col">
-      <a
-        href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-10 focus:rounded-control focus:bg-surface focus:px-4 focus:py-3 focus:text-label focus:text-primary"
-        onClick={(event) => {
-          // 재설정 화면이 주소의 # 뒤를 읽으므로 주소를 바꾸지 않는다.
-          event.preventDefault();
-          mainRef.current?.focus();
-        }}
-      >
-        본문으로 건너뛰기
-      </a>
-      <header className="border-b border-line bg-surface">
-        <div className="mx-auto flex min-h-14 max-w-page items-center justify-between gap-4 px-4 md:min-h-16 md:px-8">
-          <Link to="/" className="flex min-h-11 items-center gap-3 text-heading">
-            <span
-              aria-hidden="true"
-              className="grid size-8 place-items-center rounded-control bg-side text-label text-accent"
+    <SessionContext value={session}>
+      <div className={`flex min-h-dvh flex-col ${isMember ? "md:flex-row" : ""}`}>
+        <a
+          href="#main"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-10 focus:rounded-control focus:bg-surface focus:px-4 focus:py-3 focus:text-label focus:text-primary"
+          onClick={(event) => {
+            // 재설정 화면이 주소의 # 뒤를 읽으므로 주소를 바꾸지 않는다.
+            event.preventDefault();
+            mainRef.current?.focus();
+          }}
+        >
+          본문으로 건너뛰기
+        </a>
+        {isMember ? (
+          <>
+            <Sidebar me={session.me} {...logoutProps} />
+            <MobileBar {...logoutProps} />
+          </>
+        ) : (
+          <header className="border-b border-line bg-surface">
+            <div className="mx-auto flex min-h-14 max-w-page items-center justify-between gap-4 px-4 md:min-h-16 md:px-8">
+              <Brand />
+              {session.status === "visitor" && (
+                <div className="flex shrink-0">
+                  {visitorLinks
+                    .filter(({ to }) => to !== pathname)
+                    .map(({ to, label }) => (
+                      <Link
+                        key={to}
+                        to={to}
+                        className="inline-flex min-h-11 items-center rounded-control px-3 text-label text-primary transition-colors hover:bg-paper"
+                      >
+                        {label}
+                      </Link>
+                    ))}
+                </div>
+              )}
+            </div>
+          </header>
+        )}
+        <main
+          id="main"
+          ref={mainRef}
+          tabIndex={-1}
+          className={`mx-auto w-full max-w-page min-w-0 flex-1 px-4 pt-8 md:px-8 md:pb-8 ${
+            // 아래쪽 탭 높이와 24px만큼 비운다.
+            isMember ? "pb-[calc(5.5rem+env(safe-area-inset-bottom))]" : "pb-8"
+          }`}
+        >
+          {logout.isError && (
+            <p
+              role="alert"
+              className="mb-6 rounded-control border border-danger bg-danger-bg p-4 text-danger"
             >
-              W
-            </span>
-            {PORTAL_NAME}
-          </Link>
-          {pathname !== "/signup" && (
-            <Link
-              to="/signup"
-              className="inline-flex min-h-11 shrink-0 items-center rounded-control px-3 text-label text-primary transition-colors hover:bg-paper"
-            >
-              가입
-            </Link>
+              로그아웃하지 못했습니다. 다시 시도해 주세요.
+            </p>
           )}
-        </div>
-      </header>
-      <main
-        id="main"
-        ref={mainRef}
-        tabIndex={-1}
-        className="mx-auto w-full max-w-page flex-1 px-4 py-8 md:px-8"
-      >
-        <Outlet />
-      </main>
-      <ScrollRestoration />
-    </div>
+          {session.status === "loading" ? <LoadingScreen /> : <Outlet />}
+        </main>
+        {isMember && <MobileTabs />}
+        <ScrollRestoration />
+      </div>
+    </SessionContext>
   );
 }

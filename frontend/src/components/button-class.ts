@@ -10,3 +10,7 @@ const variants = {
 export function buttonClass(variant: keyof typeof variants): string {
   return `${base} ${variants[variant]}`;
 }
+
+/** 문장 옆에 두는 링크. 누르기 쉽게 높이를 둔다. */
+export const textLinkClass =
+  "inline-flex min-h-11 items-center text-label text-primary underline underline-offset-4 hover:text-primary-hover";

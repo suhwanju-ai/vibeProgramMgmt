@@ -3,22 +3,15 @@ import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, useRef } from "react";
 import { useForm } from "react-hook-form";
 
-import { ApiError } from "../../api/errors";
-import { buttonClass } from "../../components/button-class";
+import { isFieldError, showFieldErrors } from "../../api/field-errors";
 import { FormAlert } from "../../components/FormAlert";
 import { PasswordField } from "../../components/PasswordField";
+import { SubmitButton } from "../../components/SubmitButton";
 import { TextField } from "../../components/TextField";
 import { signup, signupSchema } from "./signup";
 
 /** 화면에 보이는 순서 */
 const fieldNames = ["name", "email", "password"] as const;
-
-/** 입력란에 모두 보여 줄 수 있는 오류인지. 아니면 양식 위 알림에도 보여 준다. */
-function isFieldError(error: unknown): error is ApiError {
-  if (!(error instanceof ApiError) || error.code !== "VALIDATION_ERROR") return false;
-  const keys = Object.keys(error.fields);
-  return keys.length > 0 && keys.every((key) => fieldNames.some((name) => name === key));
-}
 
 export function SignupForm({ onSubmitted }: { onSubmitted: () => void }) {
   const { register, handleSubmit, setError, formState } = useForm({
@@ -30,25 +23,13 @@ export function SignupForm({ onSubmitted }: { onSubmitted: () => void }) {
   // 다시 그리기 전에 연달아 제출해도 한 번만 보낸다.
   const sending = useRef(false);
 
-  function showFieldErrors(error: unknown) {
-    if (!(error instanceof ApiError) || error.code !== "VALIDATION_ERROR") return;
-    const failed = fieldNames.filter((name) => error.fields[name]);
-    failed.forEach((name, index) =>
-      setError(
-        name,
-        { type: "server", message: error.fields[name] },
-        { shouldFocus: index === 0 && isFieldError(error) },
-      ),
-    );
-  }
-
   const submit = handleSubmit(
     (input) => {
       if (sending.current) return;
       sending.current = true;
       mutation.mutate(input, {
         onSuccess: onSubmitted,
-        onError: showFieldErrors,
+        onError: (error) => showFieldErrors(error, fieldNames, setError),
         onSettled: () => {
           sending.current = false;
         },
@@ -66,7 +47,7 @@ export function SignupForm({ onSubmitted }: { onSubmitted: () => void }) {
 
   return (
     <form noValidate className="flex flex-col gap-6" onSubmit={handleFormSubmit}>
-      {mutation.isError && !isFieldError(mutation.error) && (
+      {mutation.isError && !isFieldError(mutation.error, fieldNames) && (
         <FormAlert key={mutation.submittedAt} error={mutation.error} />
       )}
       <TextField
@@ -91,16 +72,11 @@ export function SignupForm({ onSubmitted }: { onSubmitted: () => void }) {
         error={errors.password?.message}
         {...register("password")}
       />
-      <button
-        type="submit"
-        aria-disabled={mutation.isPending}
-        className={`${buttonClass("primary")} aria-disabled:cursor-default aria-disabled:opacity-70`}
-      >
-        {mutation.isPending ? "가입 신청 중…" : "가입 신청"}
-      </button>
-      <p role="status" className="sr-only">
-        {mutation.isPending && "가입 신청을 보내고 있습니다."}
-      </p>
+      <SubmitButton
+        pending={mutation.isPending}
+        label="가입 신청"
+        pendingLabel="가입 신청 중…"
+      />
     </form>
   );
 }

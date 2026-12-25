@@ -21,6 +21,15 @@ uv run --env-file ../.env uvicorn app.main:create_app --factory --reload
 
 `../frontend/dist`에 빌드한 화면이 있으면 함께 제공한다. `COOKIE_SECURE=false`이면 `/docs`가 열린다.
 
+### 리버스 프록시와 클라이언트 IP
+
+횟수 제한은 클라이언트 IP로 센다. Uvicorn은 `FORWARDED_ALLOW_IPS`에 있는 주소에서 온 요청의 `X-Forwarded-For`만 믿는다. 운영에서는 다음을 지킨다.
+
+- `FORWARDED_ALLOW_IPS`에 Caddy 컨테이너의 고정 IP만 쓴다. 고정 IP는 Docker 네트워크의 `ip_range` 밖에서 고른다. 컨테이너 이름, `*`, `0.0.0.0/0`을 쓰면 서버가 시작되지 않는다.
+- 이 값은 환경 변수로만 준다. `--forwarded-allow-ips` 옵션은 검사를 거치지 않고, `--no-proxy-headers`는 이 기능을 끈다.
+- 앱 포트(8000)를 외부에 열지 않는다.
+- Caddy는 기본 설정이 클라이언트가 보낸 `X-Forwarded-For`를 버린다. 앞에 다른 프록시가 없으면 `trusted_proxies`를 설정하지 않는다.
+
 ## 검사
 
 시험은 위의 개발용 DB 서버에서 임의 이름의 데이터베이스를 만들어 쓰고 지운다. `.env`는 필요 없다.

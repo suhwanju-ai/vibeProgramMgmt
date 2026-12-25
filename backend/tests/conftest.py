@@ -23,6 +23,7 @@ from app.db import make_engine, make_session_factory
 from app.main import create_app
 from app.models import Base
 
+ORIGIN = {"Origin": "http://testserver"}
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 
@@ -92,5 +93,5 @@ def app(settings: Settings, session_factory: sessionmaker[Session], tmp_path: Pa
 
 @pytest.fixture
 def client(app: FastAPI) -> Iterator[TestClient]:
-    with TestClient(app) as client:
+    with TestClient(app, headers=ORIGIN) as client:
         yield client

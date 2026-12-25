@@ -1,8 +1,10 @@
 import type { RouteObject } from "react-router";
 
 import { AppShell } from "./components/AppShell";
+import { GuestOnly } from "./features/auth/guards";
 import { CrashPage } from "./pages/CrashPage";
 import { HomePage } from "./pages/HomePage";
+import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { SignupPage } from "./pages/SignupPage";
 
@@ -17,7 +19,14 @@ export const routes: RouteObject[] = [
         ErrorBoundary: CrashPage,
         children: [
           { index: true, Component: HomePage },
-          { path: "signup", Component: SignupPage },
+          {
+            Component: GuestOnly,
+            children: [
+              { path: "signup", Component: SignupPage },
+              { path: "login", Component: LoginPage },
+            ],
+          },
+          // 회원 화면은 RequireMember 아래에 둔다. 첫 화면은 #6의 내 설정이다.
           { path: "*", Component: NotFoundPage },
         ],
       },

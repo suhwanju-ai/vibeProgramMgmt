@@ -1,5 +1,6 @@
 """환경 변수 (TRD 12.2). 필수 값이 없거나 형식이 틀리면 서버가 시작되지 않는다."""
 
+from ipaddress import ip_network
 from pathlib import Path
 from typing import Annotated, Self
 from urllib.parse import urlsplit
@@ -45,6 +46,18 @@ def _check_fernet_key(value: SecretStr) -> SecretStr:
     return value
 
 
+def _check_proxies(value: str) -> str:
+    """이름(`caddy`)은 Uvicorn이 조용히 무시하고, 전체 허용은 클라이언트가 IP를 속일 수 있다."""
+    for item in value.split(","):
+        try:
+            network = ip_network(item.strip())
+        except ValueError:
+            raise ValueError("프록시의 IP나 CIDR을 쉼표로 구분해 써야 합니다.") from None
+        if network.prefixlen == 0:
+            raise ValueError("모든 주소를 프록시로 믿을 수 없습니다.")
+    return value
+
+
 FernetKey = Annotated[SecretStr, AfterValidator(_check_fernet_key)]
 Port = Annotated[int, Field(ge=1, le=65535)]
 
@@ -66,6 +79,8 @@ class Settings(BaseSettings):
 
     data_dir: Path = Path("/data")
     cookie_secure: bool = True
+    # 값은 Uvicorn이 환경 변수에서 직접 읽어 쓴다. 여기서는 잘못된 값이면 시작하지 않게만 한다.
+    forwarded_allow_ips: Annotated[str, AfterValidator(_check_proxies)] = "127.0.0.1,::1"
     max_image_bytes: int = Field(default=10 * 1024 * 1024, gt=0)
     max_installer_bytes: int = Field(default=500 * 1024 * 1024, gt=0)
     import_workers: int = Field(default=2, ge=1)

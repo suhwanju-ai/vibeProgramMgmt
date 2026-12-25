@@ -99,6 +99,21 @@ def test_https_needs_secure_cookie(env: pytest.MonkeyPatch) -> None:
     assert Settings().cookie_secure is False
 
 
+@pytest.mark.parametrize("value", ["172.30.0.2", "127.0.0.1, ::1", "172.30.0.0/24"])
+def test_valid_proxies(env: pytest.MonkeyPatch, value: str) -> None:
+    env.setenv("FORWARDED_ALLOW_IPS", value)
+    assert Settings().forwarded_allow_ips == value
+
+
+@pytest.mark.parametrize(
+    "value", ["*", "caddy", "0.0.0.0/0", "::/0", "127.0.0.1,", "172.30.0.2/24"]
+)
+def test_invalid_proxies(env: pytest.MonkeyPatch, value: str) -> None:
+    env.setenv("FORWARDED_ALLOW_IPS", value)
+    with pytest.raises(ValidationError):
+        Settings()
+
+
 def test_smtp_needs_from(env: pytest.MonkeyPatch) -> None:
     env.setenv("SMTP_HOST", "smtp.example.com")
     env.setenv("SMTP_PASSWORD", "sensitive-password")

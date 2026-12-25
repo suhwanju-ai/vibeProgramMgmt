@@ -1,37 +1,19 @@
-import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createMemoryRouter } from "react-router";
-import { RouterProvider } from "react-router/dom";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { createQueryClient } from "../../api/query-client";
-import { routes } from "../../routes";
+import { errorResponse, renderApp, stubApi } from "../../test-utils";
 import { signupSchema } from "./signup";
-
-function errorResponse(status: number, code: string, fields = {}, headers = {}) {
-  return Response.json(
-    { error: { code, message: `${code} 문구`, fields, request_id: "req-1" } },
-    { status, headers },
-  );
-}
 
 const accepted = () => Response.json({ message: "받았습니다." }, { status: 202 });
 
+/** 방문자로 열고 가입 요청에 차례로 답한다. */
 function stubFetch(...results: (() => Response | Promise<Response>)[]) {
-  const mock = vi.fn<typeof fetch>();
-  for (const result of results) mock.mockImplementationOnce(async () => result());
-  vi.stubGlobal("fetch", mock);
-  return mock;
+  return stubApi({ "POST /api/auth/signup": results });
 }
 
 async function openSignup() {
-  const queryClient = createQueryClient();
-  render(
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={createMemoryRouter(routes, { initialEntries: ["/signup"] })} />
-    </QueryClientProvider>,
-  );
+  const { queryClient } = renderApp("/signup");
   await screen.findByRole("heading", { level: 1, name: "가입 신청" });
   return queryClient;
 }
@@ -87,7 +69,7 @@ describe("가입 화면", () => {
     expect(document.title).toBe("가입 신청을 받았습니다 | 프로그램 포털");
     expect(screen.queryByLabelText("비밀번호")).not.toBeInTheDocument();
 
-    const [path, init] = fetchMock.mock.calls[0]!;
+    const [path, init] = fetchMock.calls[0]!;
     expect(path).toBe("/api/auth/signup");
     expect(init?.method).toBe("POST");
     // 비밀번호의 공백만 그대로 보낸다.
@@ -112,7 +94,7 @@ describe("가입 화면", () => {
     );
     expect(emailInput()).toBeInvalid();
     expect(passwordInput()).toBeInvalid();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock.calls).toEqual([]);
 
     await userEvent.type(nameInput(), "홍");
     await waitFor(() => expect(nameInput()).toBeValid());
@@ -188,9 +170,9 @@ describe("가입 화면", () => {
     await waitFor(() => expect(submitButton()).toHaveTextContent("가입 신청 중…"));
     expect(submitButton()).toHaveAttribute("aria-disabled", "true");
     expect(submitButton()).toHaveFocus();
-    expect(screen.getByRole("status")).toHaveTextContent("가입 신청을 보내고 있습니다.");
+    expect(screen.getByRole("status")).toHaveTextContent("가입 신청 중…");
     await userEvent.click(submitButton());
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.calls).toHaveLength(1);
 
     respond(accepted());
     await screen.findByRole("heading", { name: "가입 신청을 받았습니다" });
@@ -207,6 +189,6 @@ describe("가입 화면", () => {
     expect(passwordInput()).toHaveAttribute("type", "text");
     expect(toggle).toHaveAttribute("aria-pressed", "true");
     expect(passwordInput()).toBeValid();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock.calls).toEqual([]);
   });
 });
