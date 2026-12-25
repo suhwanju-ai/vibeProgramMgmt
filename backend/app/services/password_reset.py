@@ -49,7 +49,8 @@ def create_reset_link(
 ) -> ResetLink:
     """새 링크를 만들고 이전 링크를 무효로 한다. 회원이 없으면 NOT_FOUND를 던진다.
 
-    `actor_id`는 링크를 만드는 관리자다. 회원이 메일로 요청했으면 None이다.
+    `actor_id`는 링크를 만드는 관리자다. 회원이 메일로 요청했으면 None이고, 활성 회원이 아니면
+    없는 회원으로 다룬다. 관리자는 회원의 상태와 관계없이 만들 수 있다 [K-9].
     이전 토큰을 지우므로 만료된 행도 회원마다 하나를 넘지 않아 따로 정리하지 않는다.
     """
     token = new_token()
@@ -62,7 +63,8 @@ def create_reset_link(
         users = {user.id: user for user in locked}
         if actor_id:  # 기다리는 동안 정지된 관리자에게 링크를 주지 않는다.
             recheck_admin(users.get(actor_id))
-        if user_id not in users:
+        user = users.get(user_id)
+        if not user or (not actor_id and user.status != "active"):
             raise AppError(ErrorCode.NOT_FOUND)
         old = session.scalars(
             select(PasswordResetToken.id).where(PasswordResetToken.user_id == user_id)
@@ -80,16 +82,21 @@ def create_reset_link(
 
 
 def mail_reset_link(factory: sessionmaker[Session], settings: Settings, email: str) -> None:
-    """가입된 이메일이면 링크를 보낸다. 응답 뒤에 `MailQueue`에서 실행한다.
+    """활성 회원의 이메일이면 링크를 보낸다. 응답 뒤에 `MailQueue`에서 실행한다.
 
-    가입 여부에 따라 달라지는 일을 모두 여기서 하므로 응답 시간으로 알 수 없다. 실패해도
+    가입 여부와 회원 상태에 따라 달라지는 일을 모두 여기서 하므로 응답 시간으로 알 수 없다. 실패해도
     요청한 사람에게 알리지 않고 로그에만 남긴다.
     """
     with factory() as session:
         user_id = session.scalar(select(User.id).where(User.email == email))
         if not user_id:
             return
-        link = create_reset_link(session, settings, user_id, actor_id=None)
+        try:
+            link = create_reset_link(session, settings, user_id, actor_id=None)
+        except AppError as exc:
+            if exc.code is ErrorCode.NOT_FOUND:  # 활성 회원이 아니다.
+                return
+            raise
     # 연결을 돌려준 뒤에 보낸다.
     extra = {"user_id": str(user_id)}
     try:
@@ -100,8 +107,11 @@ def mail_reset_link(factory: sessionmaker[Session], settings: Settings, email: s
         logger.info("password reset mail sent", extra=extra)
 
 
-def reset_password(session: Session, *, token: str, password: str) -> uuid.UUID:
-    """토큰을 써서 비밀번호를 바꾸고 회원의 세션을 모두 지운다. 회원 상태는 그대로다 [K-9]."""
+def reset_password(session: Session, *, token: str, password: str) -> User:
+    """토큰을 써서 비밀번호를 바꾸고 회원의 세션을 모두 지운다. 회원 상태는 그대로다 [K-9].
+
+    비밀번호를 바꾼 회원을 준다.
+    """
     # 틀린 토큰으로 비싼 해시를 시키지 못하게 먼저 확인한다.
     found = _find_token(session, PasswordResetToken.token_hash == hash_token(token))
     token_id, user_id = found.id, found.user_id
@@ -109,16 +119,16 @@ def reset_password(session: Session, *, token: str, password: str) -> uuid.UUID:
     # 토큰을 쓰기 전에 해시한다. 서버가 바빠 429가 되어도 링크를 다시 쓸 수 있다.
     password_hash = hash_password(password)
 
-    def save(session: Session) -> None:
+    def save(session: Session) -> User:
         user = session.get_one(User, user_id, with_for_update=True)
         # 해시하는 사이에 쓰였거나, 새 링크로 바뀌었거나, 정지로 지워졌는지 잠근 뒤 다시 확인한다.
         found = _find_token(session, PasswordResetToken.id == token_id, lock=True)
         found.used_at = utcnow()
         user.password_hash = password_hash
         session.execute(delete(UserSession).where(UserSession.user_id == user_id))
+        return user
 
-    run_transaction(session, save)
-    return user_id
+    return run_transaction(session, save)
 
 
 def _find_token(

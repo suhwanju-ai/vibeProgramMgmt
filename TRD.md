@@ -292,12 +292,13 @@ CREATE TABLE settings (
 - 링크는 `/reset-password#token=...`입니다. `#` 뒤는 서버로 전송되지 않아 접속 로그에 남지 않습니다.
 - 토큰은 30분 동안 한 번만 쓸 수 있고, 새로 만들면 이전 토큰을 무효로 합니다.
 - 요청 응답은 항상 `202`이며, 메일은 응답 뒤에 보냅니다. SMTP 설정이 없으면 관리자가 만든 링크를 화면에 한 번만 보여 줍니다(U-5).
+- 메일은 활성 회원에게만 보냅니다. 승인 대기·정지 회원의 요청에도 같은 응답을 줍니다.
 
 ### 6.4 요청 횟수 제한
 
 | 대상 | 한도 |
 |---|---|
-| 로그인 실패 | IP와 이메일 조합 15분에 5회, IP 15분에 50회 |
+| 로그인 실패 | IP와 이메일 조합 15분에 5회, IP 15분에 50회. 비밀번호 재설정에 성공하면 그 이메일의 조합 횟수를 지움 (IP 한도는 유지) |
 | 로그인 시도 전체 | IP 15분에 100회 (비밀번호가 맞아도 셈). 비밀번호 해싱은 동시 4개, 대기 16개·5초까지 |
 | 가입 | IP 1시간에 5회 |
 | 재설정 요청 | 이메일 1시간에 3회, IP 1시간에 10회 |
@@ -489,6 +490,8 @@ class ModelDraft(BaseModel):
 ### 8.1 공통 규칙
 
 - 경로는 PRD 10장을 따릅니다. 요청과 응답은 JSON이며, 파일 올리기만 파일 내용을 본문으로 보냅니다.
+- JSON 본문은 64KiB까지이고, 프로그램 등록과 수정만 512KiB까지입니다. 파일 올리기는 9.1의 파일 크기 한도를 따릅니다.
+- `DUPLICATE_GITHUB_URL`에만 `error.details.programs`(최대 5개)가 더 있습니다.
 - 목록은 `page`(1부터), `size`(기본 24, 최대 100)를 받고 `{"items": [], "total": 0, "page": 1, "size": 24}`로 답합니다.
 - 오류 형식은 하나입니다. `message`는 화면에 그대로 보여 줄 한국어 문장입니다.
 
@@ -511,7 +514,7 @@ class ModelDraft(BaseModel):
 | 403 | `FORBIDDEN`, `ORIGIN_MISMATCH`, `ACCOUNT_PENDING`, `ACCOUNT_SUSPENDED` | 권한 없음, 출처 불일치, 승인 대기, 정지 |
 | 404 | `NOT_FOUND` | 없거나 볼 수 없음 |
 | 405 | `METHOD_NOT_ALLOWED` | 지원하지 않는 메서드 |
-| 409 | `IMPORT_IN_PROGRESS`, `DUPLICATE_GITHUB_URL`, `EDIT_CONFLICT`, `PRIVATE_SOURCE_CONFIRM_REQUIRED`, `LAST_ADMIN`, `MAIL_CONFIGURED` | 현재 상태와 충돌 |
+| 409 | `IMPORT_IN_PROGRESS`, `DUPLICATE_GITHUB_URL`, `EDIT_CONFLICT`, `PRIVATE_SOURCE_CONFIRM_REQUIRED`, `LAST_ADMIN`, `MAIL_CONFIGURED`, `FILE_COUNT_EXCEEDED` | 현재 상태와 충돌 |
 | 413 | `FILE_TOO_LARGE`, `QUOTA_EXCEEDED` | 파일 크기, 회원 용량 초과 |
 | 415 | `FILE_TYPE_NOT_ALLOWED` | 허용하지 않는 형식 |
 | 422 | `VALIDATION_ERROR` | 입력 오류 |

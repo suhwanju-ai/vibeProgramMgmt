@@ -103,9 +103,14 @@ def confirm(client: TestClient, token: str, password: str = NEW_PASSWORD) -> Any
     return client.post(CONFIRM, json={"token": token, "password": password})
 
 
-def make_token(session_factory: SessionFactory, settings: Settings, user_id: uuid.UUID) -> str:
+def make_token(
+    session_factory: SessionFactory,
+    settings: Settings,
+    user_id: uuid.UUID,
+    actor_id: uuid.UUID | None = None,
+) -> str:
     with session_factory() as session:
-        link = reset_service.create_reset_link(session, settings, user_id, actor_id=None)
+        link = reset_service.create_reset_link(session, settings, user_id, actor_id=actor_id)
     return link.url.partition("#token=")[2]
 
 
@@ -161,9 +166,51 @@ def test_response_does_not_depend_on_account(
         (202, responses[0].content, str(responses[0].headers))
     }
     finish_mail(mail_app)
-    assert [message["To"] for message in smtp.messages] == [
-        f"{name}@example.com" for name in names[:3]
-    ]
+    assert [message["To"] for message in smtp.messages] == ["active@example.com"]
+    assert len(all_tokens(session_factory)) == 1
+
+
+@pytest.mark.parametrize("status", ["pending", "suspended"])
+def test_request_by_inactive_member_changes_nothing(
+    mail_client: TestClient,
+    mail_app: FastAPI,
+    smtp: FakeSmtp,
+    session_factory: SessionFactory,
+    settings: Settings,
+    capsys: pytest.CaptureFixture[str],
+    status: str,
+) -> None:
+    """메일을 보내지 않고, 관리자가 만들어 준 링크도 무효로 하지 않는다."""
+    admin_id = add_user(session_factory, ADMIN_EMAIL, role="admin")
+    user_id = add_user(session_factory, status=status)
+    token = make_token(session_factory, settings, user_id, admin_id)
+    configure_logging()
+    assert request_reset(mail_client).json() == SENT
+    finish_mail(mail_app)
+    assert smtp.messages == []
+    output = capsys.readouterr().out
+    assert "mail" not in output
+    assert str(user_id) not in output
+    assert confirm(mail_client, token).status_code == 204
+
+
+def test_member_suspended_while_making_link_gets_no_mail(
+    settings: Settings, session_factory: SessionFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """회원을 찾은 뒤 정지되어도 잠근 뒤의 상태로 판단한다."""
+    add_user(session_factory)
+    sent = Mock()
+    monkeypatch.setattr(reset_service, "send_mail", sent)
+    create = reset_service.create_reset_link
+
+    def suspend_first(*args: Any, **kwargs: Any) -> Any:
+        set_values(session_factory, User, status="suspended")
+        return create(*args, **kwargs)
+
+    monkeypatch.setattr(reset_service, "create_reset_link", suspend_first)
+    reset_service.mail_reset_link(session_factory, settings, EMAIL)
+    sent.assert_not_called()
+    assert all_tokens(session_factory) == []
 
 
 def test_account_is_looked_up_only_after_response(
@@ -261,12 +308,12 @@ def test_invalid_request(client: TestClient, body: Any, fields: dict[str, str]) 
     assert request_reset(client).status_code == 202
 
 
-@pytest.mark.parametrize("known", [True, False])
+@pytest.mark.parametrize("status", ["active", "pending", "suspended", None])
 def test_email_limit(
-    client: TestClient, app: FastAPI, session_factory: SessionFactory, known: bool
+    client: TestClient, app: FastAPI, session_factory: SessionFactory, status: str | None
 ) -> None:
-    if known:
-        add_user(session_factory)
+    if status:
+        add_user(session_factory, status=status)
     for i in range(3):  # IP를 바꿔도 이메일로 센다.
         assert request_reset(client_at(app, f"203.0.113.{i}")).status_code == 202
     response = request_reset(client, "USER@example.com")
@@ -316,10 +363,54 @@ def test_confirm_changes_password_and_ends_all_sessions(
 def test_confirm_keeps_status(
     client: TestClient, session_factory: SessionFactory, settings: Settings, status: str
 ) -> None:
-    token = make_token(session_factory, settings, add_user(session_factory, status=status))
+    admin_id = add_user(session_factory, ADMIN_EMAIL, role="admin")
+    user_id = add_user(session_factory, status=status)
+    token = make_token(session_factory, settings, user_id, admin_id)
     assert confirm(client, token).status_code == 204
     code = f"ACCOUNT_{status.upper()}"
     assert_error(log_in(client, NEW_PASSWORD), 403, code, {})
+
+
+def test_confirm_clears_login_failures_of_the_account(
+    client: TestClient, app: FastAPI, session_factory: SessionFactory, settings: Settings
+) -> None:
+    user_id = add_user(session_factory)
+    other = "x" + EMAIL  # 이메일의 끝이 같아도 다른 계정이다.
+    add_user(session_factory, other)
+    blocked = [client_at(app, "203.0.113.1"), client_at(app, "203.0.113.2")]
+    for item in blocked:
+        for email in (EMAIL, other):
+            for _ in range(5):
+                assert log_in(item, "wrong-password", email).status_code == 401
+            assert log_in(item, email=email).status_code == 429
+    token = make_token(session_factory, settings, user_id)
+
+    # 재설정에 실패하면 지우지 않는다.
+    assert confirm(client, "wrong-token").status_code == 400
+    assert confirm(client, token, "short").status_code == 422
+    assert log_in(blocked[0]).status_code == 429
+
+    assert confirm(client, token).status_code == 204  # 막힌 곳과 다른 IP에서 연다.
+    for item in blocked:
+        assert log_in(item, NEW_PASSWORD).status_code == 200
+        assert log_in(item, email=other).status_code == 429
+
+
+@pytest.mark.parametrize("rule", ["LOGIN_IP", "LOGIN_ATTEMPT_IP"])
+def test_confirm_keeps_ip_limits(
+    client: TestClient,
+    session_factory: SessionFactory,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    rule: str,
+) -> None:
+    small = security.RateRule("small", limit=2, window_seconds=900)
+    monkeypatch.setattr(f"app.routers.auth.{rule}", small)
+    token = make_token(session_factory, settings, add_user(session_factory))
+    for _ in range(2):
+        assert log_in(client, "wrong-password").status_code == 401
+    assert confirm(client, token).status_code == 204
+    assert log_in(client, NEW_PASSWORD).status_code == 429
 
 
 def test_new_link_replaces_old_one(

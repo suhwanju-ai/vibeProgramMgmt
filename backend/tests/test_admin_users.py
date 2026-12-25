@@ -17,6 +17,7 @@ import app.services.sessions as sessions_service
 import app.services.users as users_service
 from app import security
 from app.config import Settings
+from app.errors import AppError, ErrorCode
 from app.models import PasswordResetToken, User
 from app.services.password_reset import create_reset_link
 from tests.conftest import ORIGIN
@@ -260,8 +261,8 @@ def test_suspending_member_revokes_own_link(
     assert_error(confirm(member, old), 400, "RESET_TOKEN_INVALID", {})
     assert confirm(member, other).status_code == 204  # 다른 회원의 링크는 그대로다.
 
-    # 정지된 뒤에도 새로 요청할 수 있지만 비밀번호만 바뀐다 [K-9].
-    new = make_token(session_factory, settings, user_id)
+    # 정지된 뒤에도 관리자는 링크를 만들 수 있지만 비밀번호만 바뀐다 [K-9].
+    new = make_token(session_factory, settings, user_id, admin_id)
     assert set_status(client, user_id, "suspended").status_code == 200  # 변화 없음
     assert confirm(member, new).status_code == 204
     assert_error(log_in(member, NEW_PASSWORD), 403, "ACCOUNT_SUSPENDED", {})
@@ -531,10 +532,15 @@ def test_mixed_load_has_no_deadlock(
     def keep_resetting(index: int, user_id: uuid.UUID) -> set[int]:
         device = client_at(app, f"203.0.113.{index + 10}")
         start.wait()
-        return {
-            confirm(device, make_token(session_factory, settings, user_id), PASSWORD).status_code
-            for _ in range(15)
-        }
+        statuses = set()
+        for _ in range(15):
+            try:
+                token = make_token(session_factory, settings, user_id)
+            except AppError as exc:  # 정지된 동안에는 메일 링크를 만들지 않는다.
+                assert exc.code is ErrorCode.NOT_FOUND
+                continue
+            statuses.add(confirm(device, token, PASSWORD).status_code)
+        return statuses
 
     with ThreadPoolExecutor(9) as pool:
         toggles = [pool.submit(toggle, user_id) for user_id in targets.values()]

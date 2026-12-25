@@ -231,6 +231,13 @@ class RateLimiter:
             if rule in self._hits:
                 self._hits[rule].pop(key, None)
 
+    def reset_suffix(self, rule: RateRule, suffix: str) -> None:
+        """이름이 `suffix`로 끝나는 대상을 모두 잊는다. 대상을 모두 훑으므로 드문 일에만 쓴다."""
+        with self._lock:
+            keys = self._hits.get(rule) or OrderedDict()
+            for key in [key for key in keys if key.endswith(suffix)]:
+                del keys[key]
+
     def release(self, hit_id: int, checks: tuple[RateCheck, ...]) -> None:
         with self._lock:
             for rule, key in checks:
