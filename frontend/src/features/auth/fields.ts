@@ -22,3 +22,13 @@ export const emailField = requiredText("이메일을 입력해 주세요.")
 export const requiredPassword = z
   .string()
   .min(1, { error: "비밀번호를 입력해 주세요.", abort: true });
+
+/** 가입과 재설정에서 정하는 비밀번호 */
+export const newPasswordField = requiredPassword
+  .refine((value) => countCharacters(value) >= 10, {
+    error: "10자 이상 입력해 주세요.",
+    abort: true,
+  })
+  .check(maxCharacters(128));
+
+export const NEW_PASSWORD_HELP = "10자 이상. 띄어쓰기도 비밀번호에 포함됩니다.";

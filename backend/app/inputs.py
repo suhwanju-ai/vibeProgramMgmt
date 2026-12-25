@@ -80,7 +80,16 @@ def _check_user_name(value: str) -> str:
     return value
 
 
+def _check_reset_token(value: str) -> str:
+    # 모양이 달라도 여기서 거르지 않는다. 틀린 토큰은 모두 RESET_TOKEN_INVALID로 답한다.
+    value = _nfc(value.strip(), 512)
+    if not value:
+        raise FieldError("필수 항목입니다.")
+    return value
+
+
 Email = Annotated[str, AfterValidator(_check_email)]
 NewPassword = Annotated[str, AfterValidator(_check_new_password)]
 LoginPassword = Annotated[str, AfterValidator(_check_login_password)]
 UserName = Annotated[str, AfterValidator(_check_user_name)]
+ResetToken = Annotated[str, AfterValidator(_check_reset_token)]

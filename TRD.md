@@ -718,6 +718,8 @@ ModelDock이 같은 서버에서 돈다면 컨테이너 안의 `localhost`는 Mo
 | `IMPORT_WORKERS` | | 기본 2 |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | | 없으면 관리자 링크 방식(U-5) |
 
+메일 서버 연결은 TLS가 필수입니다. 465 포트는 암묵적 TLS, 그 밖의 포트는 STARTTLS를 쓰며 인증서를 검증합니다.
+
 필수 값이 없거나 형식이 틀리면 서버가 시작되지 않습니다. `.env`는 저장소에 올리지 않고 `.env.example`만 둡니다.
 
 ### 12.3 백업과 복원

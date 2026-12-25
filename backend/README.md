@@ -30,6 +30,13 @@ uv run --env-file ../.env uvicorn app.main:create_app --factory --reload
 - 앱 포트(8000)를 외부에 열지 않는다.
 - Caddy는 기본 설정이 클라이언트가 보낸 `X-Forwarded-For`를 버린다. 앞에 다른 프록시가 없으면 `trusted_proxies`를 설정하지 않는다.
 
+### 비밀번호 재설정 메일
+
+- `SMTP_HOST`가 있으면 링크를 메일로 보내고, 없으면 관리자가 `POST /api/admin/users/{id}/reset-link`로 만든다. 둘을 함께 쓸 수는 없다.
+- 메일은 응답 뒤에 보내므로 실패해도 요청한 사람은 알 수 없다. 로그에서 `password reset mail failed`(회원 ID와 오류 종류), `mail job failed`, `mail queue is full`을 확인한다. 다시 보내지 않는다.
+- 메일 서버가 오래 멈추면 `SMTP_HOST`를 비우고 다시 시작해 관리자 링크로 바꾼다.
+- 사설 인증서를 쓰는 메일 서버는 `SSL_CERT_FILE`에 CA 묶음 파일 경로를 준다. 기본 CA를 대신하므로 공용 CA도 함께 넣는다.
+
 ## 검사
 
 시험은 위의 개발용 DB 서버에서 임의 이름의 데이터베이스를 만들어 쓰고 지운다. `.env`는 필요 없다.

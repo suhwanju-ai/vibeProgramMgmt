@@ -8,6 +8,7 @@ import { FormAlert } from "../../components/FormAlert";
 import { PasswordField } from "../../components/PasswordField";
 import { SubmitButton } from "../../components/SubmitButton";
 import { TextField } from "../../components/TextField";
+import { NEW_PASSWORD_HELP } from "./fields";
 import { signup, signupSchema } from "./signup";
 
 /** 화면에 보이는 순서 */
@@ -67,7 +68,7 @@ export function SignupForm({ onSubmitted }: { onSubmitted: () => void }) {
       />
       <PasswordField
         label="비밀번호"
-        help="10자 이상. 띄어쓰기도 비밀번호에 포함됩니다."
+        help={NEW_PASSWORD_HELP}
         autoComplete="new-password"
         error={errors.password?.message}
         {...register("password")}

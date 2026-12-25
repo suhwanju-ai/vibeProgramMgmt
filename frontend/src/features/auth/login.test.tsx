@@ -176,7 +176,7 @@ describe("로그인", () => {
     await heading("로그인");
 
     const paths = screen.getAllByRole("link").map((link) => link.getAttribute("href"));
-    expect(new Set(paths)).toEqual(new Set(["#main", "/", "/signup"]));
+    expect(new Set(paths)).toEqual(new Set(["#main", "/", "/signup", "/reset-password"]));
   });
 });
 

@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
-import { Link, Outlet, ScrollRestoration, useLocation } from "react-router";
+import { Link, matchPath, Outlet, ScrollRestoration, useLocation } from "react-router";
 
 import { api } from "../api/client";
 import {
@@ -17,6 +17,7 @@ const visitorLinks = [
   { to: "/login", label: "로그인" },
   { to: "/signup", label: "가입" },
 ];
+const homeLinks = [{ to: "/", label: "홈" }];
 
 export function AppShell() {
   const { pathname } = useLocation();
@@ -57,11 +58,14 @@ export function AppShell() {
   useEffect(() => resetLogout(), [pathname, resetLogout]);
 
   const isMember = session.status === "member";
+  // 재설정 화면은 로그인한 회원에게도 인증 화면의 틀로 보여 준다.
+  const showMemberNav = isMember && !matchPath("/reset-password", pathname);
+  const barLinks = isMember ? homeLinks : session.status === "visitor" ? visitorLinks : [];
   const logoutProps = { loggingOut: logout.isPending, onLogout: () => logout.mutate() };
 
   return (
     <SessionContext value={session}>
-      <div className={`flex min-h-dvh flex-col ${isMember ? "md:flex-row" : ""}`}>
+      <div className={`flex min-h-dvh flex-col ${showMemberNav ? "md:flex-row" : ""}`}>
         <a
           href="#main"
           className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-10 focus:rounded-control focus:bg-surface focus:px-4 focus:py-3 focus:text-label focus:text-primary"
@@ -73,18 +77,18 @@ export function AppShell() {
         >
           본문으로 건너뛰기
         </a>
-        {isMember ? (
+        {showMemberNav ? (
           <>
             <Sidebar me={session.me} {...logoutProps} />
             <MobileBar {...logoutProps} />
           </>
         ) : (
           <header className="border-b border-line bg-surface">
-            <div className="mx-auto flex min-h-14 max-w-page items-center justify-between gap-4 px-4 md:min-h-16 md:px-8">
+            <div className="mx-auto flex min-h-14 max-w-page flex-wrap items-center justify-between gap-x-4 px-4 md:min-h-16 md:px-8">
               <Brand />
-              {session.status === "visitor" && (
+              {barLinks.length > 0 && (
                 <div className="flex shrink-0">
-                  {visitorLinks
+                  {barLinks
                     .filter(({ to }) => to !== pathname)
                     .map(({ to, label }) => (
                       <Link
@@ -106,7 +110,7 @@ export function AppShell() {
           tabIndex={-1}
           className={`mx-auto w-full max-w-page min-w-0 flex-1 px-4 pt-8 md:px-8 md:pb-8 ${
             // 아래쪽 탭 높이와 24px만큼 비운다.
-            isMember ? "pb-[calc(5.5rem+env(safe-area-inset-bottom))]" : "pb-8"
+            showMemberNav ? "pb-[calc(5.5rem+env(safe-area-inset-bottom))]" : "pb-8"
           }`}
         >
           {logout.isError && (
@@ -119,7 +123,7 @@ export function AppShell() {
           )}
           {session.status === "loading" ? <LoadingScreen /> : <Outlet />}
         </main>
-        {isMember && <MobileTabs />}
+        {showMemberNav && <MobileTabs />}
         <ScrollRestoration />
       </div>
     </SessionContext>

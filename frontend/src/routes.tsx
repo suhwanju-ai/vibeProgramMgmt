@@ -6,6 +6,7 @@ import { CrashPage } from "./pages/CrashPage";
 import { HomePage } from "./pages/HomePage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { SignupPage } from "./pages/SignupPage";
 
 export const routes: RouteObject[] = [
@@ -26,6 +27,7 @@ export const routes: RouteObject[] = [
               { path: "login", Component: LoginPage },
             ],
           },
+          { path: "reset-password", Component: ResetPasswordPage },
           // 회원 화면은 RequireMember 아래에 둔다. 첫 화면은 #6의 내 설정이다.
           { path: "*", Component: NotFoundPage },
         ],
