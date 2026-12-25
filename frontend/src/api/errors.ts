@@ -1,0 +1,68 @@
+/** 서버 응답이 아니라 화면이 붙이는 코드. API 계약에는 없다. */
+export const NETWORK_ERROR = "NETWORK_ERROR";
+export const INVALID_RESPONSE = "INVALID_RESPONSE";
+
+const NETWORK_MESSAGE =
+  "서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.";
+const UNEXPECTED_MESSAGE = "일시적인 오류입니다. 잠시 뒤 다시 시도해 주세요.";
+const ORIGIN_MESSAGE =
+  "이 주소에서는 요청할 수 없습니다. 포털의 원래 주소로 접속해 주세요.";
+
+interface ApiErrorInit {
+  /** 응답을 받지 못했으면 0 */
+  status: number;
+  code: string;
+  message: string;
+  fields?: Record<string, string>;
+  requestId?: string;
+  retryAfterSeconds?: number;
+}
+
+export class ApiError extends Error {
+  override readonly name = "ApiError";
+  readonly status: number;
+  readonly code: string;
+  readonly fields: Record<string, string>;
+  readonly requestId: string | undefined;
+  readonly retryAfterSeconds: number | undefined;
+
+  constructor(init: ApiErrorInit, options?: ErrorOptions) {
+    super(init.message, options);
+    this.status = init.status;
+    this.code = init.code;
+    this.fields = init.fields ?? {};
+    this.requestId = init.requestId;
+    this.retryAfterSeconds = init.retryAfterSeconds;
+  }
+}
+
+export function networkError(cause: unknown): ApiError {
+  return new ApiError(
+    { status: 0, code: NETWORK_ERROR, message: NETWORK_MESSAGE },
+    { cause },
+  );
+}
+
+export function invalidResponseError(status: number): ApiError {
+  return new ApiError({ status, code: INVALID_RESPONSE, message: UNEXPECTED_MESSAGE });
+}
+
+/** 오류 번호를 함께 보여 주지 않는 코드. 나머지는 모르는 코드까지 모두 보여 준다. */
+const CODES_WITHOUT_REQUEST_ID = new Set([
+  "VALIDATION_ERROR",
+  "UNAUTHENTICATED",
+  "RATE_LIMITED",
+  "ORIGIN_MISMATCH",
+  "FORBIDDEN",
+  "NOT_FOUND",
+]);
+
+/** UX 스펙 3.5의 공통 문구. API 오류가 아니면 기술적인 내용을 숨긴다. */
+export function describeError(error: unknown): { message: string; requestId?: string } {
+  if (!(error instanceof ApiError)) return { message: UNEXPECTED_MESSAGE };
+  if (error.code === "ORIGIN_MISMATCH") return { message: ORIGIN_MESSAGE };
+  if (error.requestId === undefined || CODES_WITHOUT_REQUEST_ID.has(error.code)) {
+    return { message: error.message };
+  }
+  return { message: error.message, requestId: error.requestId };
+}

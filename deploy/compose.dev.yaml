@@ -1,0 +1,26 @@
+# 개발과 시험용 MariaDB. 이 컴퓨터에서만 접속할 수 있고 비밀번호는 비밀이 아니다. 운영에 쓰지 않는다.
+#   시작: docker compose -f deploy/compose.dev.yaml up -d --wait
+#   삭제: docker compose -f deploy/compose.dev.yaml down -v
+name: portal-dev
+services:
+  db:
+    image: mariadb:12.3
+    environment:
+      MARIADB_DATABASE: portal
+      MARIADB_USER: portal
+      MARIADB_PASSWORD: portal-dev
+      MARIADB_ROOT_PASSWORD: portal-dev-root
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_uca1400_as_ci
+    ports:
+      - "127.0.0.1:3399:3306"
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+volumes:
+  db-data:

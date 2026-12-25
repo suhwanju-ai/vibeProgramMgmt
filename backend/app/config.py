@@ -1,0 +1,90 @@
+"""환경 변수 (TRD 12.2). 필수 값이 없거나 형식이 틀리면 서버가 시작되지 않는다."""
+
+from pathlib import Path
+from typing import Annotated, Self
+from urllib.parse import urlsplit
+
+from cryptography.fernet import Fernet
+from pydantic import AfterValidator, BeforeValidator, Field, SecretStr, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _check_origin(value: str) -> str:
+    """브라우저의 Origin 헤더와 글자 그대로 비교하므로 같은 모양만 받는다."""
+    message = "https://portal.example.com 처럼 경로와 끝의 / 없이 소문자로 써야 합니다."
+    try:
+        parts = urlsplit(value)
+        port = parts.port
+    except ValueError:
+        raise ValueError(message) from None
+    if (
+        parts.scheme not in DEFAULT_PORTS
+        or not parts.hostname
+        or "@" in parts.netloc
+        or parts.netloc.endswith(":")
+        or port == DEFAULT_PORTS[parts.scheme]
+        or value != f"{parts.scheme}://{parts.netloc}".lower()
+        or not value.isascii()
+        or any(char.isspace() for char in value)
+    ):
+        raise ValueError(message)
+    return value
+
+
+def _split_commas(value: object) -> object:
+    return [item.strip() for item in value.split(",")] if isinstance(value, str) else value
+
+
+def _check_fernet_key(value: SecretStr) -> SecretStr:
+    try:
+        Fernet(value.get_secret_value())
+    except ValueError:
+        raise ValueError("올바른 Fernet 키가 아닙니다.") from None
+    return value
+
+
+FernetKey = Annotated[SecretStr, AfterValidator(_check_fernet_key)]
+Port = Annotated[int, Field(ge=1, le=65535)]
+
+
+class Settings(BaseSettings):
+    # 빈 값은 없는 값으로 본다. 오류 문구에 입력값(비밀 값)을 넣지 않는다.
+    model_config = SettingsConfigDict(env_ignore_empty=True, hide_input_in_errors=True)
+
+    public_origin: Annotated[str, AfterValidator(_check_origin)]
+    encryption_keys: Annotated[
+        list[FernetKey], NoDecode, BeforeValidator(_split_commas), Field(min_length=1)
+    ]
+
+    db_password: SecretStr
+    db_host: str = "db"
+    db_port: Port = 3306
+    db_name: str = "portal"
+    db_user: str = "portal"
+
+    data_dir: Path = Path("/data")
+    cookie_secure: bool = True
+    max_image_bytes: int = Field(default=10 * 1024 * 1024, gt=0)
+    max_installer_bytes: int = Field(default=500 * 1024 * 1024, gt=0)
+    import_workers: int = Field(default=2, ge=1)
+
+    smtp_host: str | None = None
+    smtp_port: Port = 587
+    smtp_user: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_from: str | None = None
+
+    @model_validator(mode="after")
+    def _check_cookie(self) -> Self:
+        # 운영에서 쿠키의 Secure가 빠지고 API 문서가 열리는 설정을 막는다.
+        if self.public_origin.startswith("https://") and not self.cookie_secure:
+            raise ValueError("PUBLIC_ORIGIN이 https이면 COOKIE_SECURE=false를 쓸 수 없습니다.")
+        return self
+
+    @model_validator(mode="after")
+    def _check_smtp(self) -> Self:
+        if self.smtp_host and not self.smtp_from:
+            raise ValueError("SMTP_HOST를 쓰려면 SMTP_FROM이 필요합니다.")
+        return self

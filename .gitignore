@@ -9,3 +9,8 @@ dist/
 data/
 .codegraph/
 .claude/settings.local.json
+*.env
+!.env.example
+*.sql
+frontend/test-results/
+frontend/playwright-report/
