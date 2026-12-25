@@ -33,6 +33,7 @@ class ErrorCode(Enum):
         409,
         "그 사이에 내용이 바뀌었습니다. 새로 불러온 뒤 다시 수정해 주세요.",
     )
+    DUPLICATE_GITHUB_URL = 409, "같은 GitHub 주소로 등록한 프로그램이 있습니다."
     LAST_ADMIN = 409, "마지막 관리자는 정지할 수 없습니다."
     MAIL_CONFIGURED = 409, "메일 서버가 있어 재설정 링크를 직접 만들 수 없습니다."
     VALIDATION_ERROR = 422, "입력한 내용을 확인해 주세요."
@@ -58,12 +59,14 @@ class AppError(Exception):
         message: str | None = None,
         *,
         fields: Mapping[str, str] | None = None,
+        details: Mapping[str, Any] | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> None:
         super().__init__(code.name)
         self.code = code
         self.message = message or code.message
         self.fields = dict(fields or {})
+        self.details = details  # 있을 때만 응답에 넣는다. DUPLICATE_GITHUB_URL만 쓴다.
         self.headers = headers
 
 
@@ -75,18 +78,15 @@ class FieldError(ValueError):
 
 
 def error_response(error: AppError) -> JSONResponse:
-    return JSONResponse(
-        {
-            "error": {
-                "code": error.code.name,
-                "message": error.message,
-                "fields": error.fields,
-                "request_id": request_id_var.get(),
-            }
-        },
-        status_code=error.code.status,
-        headers=error.headers,
-    )
+    body: dict[str, Any] = {
+        "code": error.code.name,
+        "message": error.message,
+        "fields": error.fields,
+        "request_id": request_id_var.get(),
+    }
+    if error.details is not None:
+        body["details"] = error.details
+    return JSONResponse({"error": body}, status_code=error.code.status, headers=error.headers)
 
 
 def field_message(error: Mapping[str, Any]) -> str:

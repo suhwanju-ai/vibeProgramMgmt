@@ -70,7 +70,7 @@ class _ProgramInput(RequestModel):
     store_urls: StoreUrls = StoreUrls()
     supported_os: SupportedOs = []
     github_url: GithubUrlText = None
-    confirm_duplicate: bool = False  # 같은 주소 확인(#9)이 쓴다. 저장하지 않는다.
+    confirm_duplicate: bool = False  # 저장하지 않는다.
 
     def values(self, names: set[str]) -> dict[str, Any]:
         """`names` 중 `programs`에 저장할 항목."""
@@ -216,6 +216,7 @@ def create_program(
         owner_id=member.id,
         values=body.values(set(ProgramCreate.model_fields)),
         tags=body.tags,
+        confirm_duplicate=body.confirm_duplicate,
     )
     return describe_program(session, member, program)
 
@@ -238,6 +239,7 @@ def update_program(
         expected_updated_at=body.expected_updated_at,
         values=body.values(body.model_fields_set),
         tags=body.tags if "tags" in body.model_fields_set else None,
+        confirm_duplicate=body.confirm_duplicate,
     )
     return describe_program(session, member, program)
 

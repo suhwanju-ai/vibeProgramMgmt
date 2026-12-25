@@ -1,7 +1,8 @@
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { z } from "zod";
 
 import { api } from "../../api/client";
-import { isNotFound } from "../../api/errors";
+import { ApiError, isNotFound } from "../../api/errors";
 import { confirmMember, isCurrentMember } from "../auth/session";
 
 export const programTypes = ["website", "local", "app"] as const;
@@ -128,13 +129,43 @@ export const programToEditQuery = (id: string) =>
     gcTime: 0,
   });
 
-export function createProgram(input: Partial<ProgramInput>): Promise<Program> {
+/** `DUPLICATE_GITHUB_URL`이 알려 주는 프로그램은 이 수까지다 (API 계약 4.4). */
+export const DUPLICATE_LIMIT = 5;
+
+const duplicateDetails = z.object({
+  programs: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      type: z.enum(programTypes),
+      owner: z.object({ name: z.string() }),
+    }),
+  ),
+});
+export type DuplicateProgram = z.infer<typeof duplicateDetails>["programs"][number];
+
+/** 같은 GitHub 주소를 쓰는, 내가 볼 수 있는 프로그램. 다른 오류면 `undefined`다. */
+export function findDuplicates(error: unknown): DuplicateProgram[] | undefined {
+  if (!(error instanceof ApiError) || error.code !== "DUPLICATE_GITHUB_URL") return undefined;
+  const parsed = duplicateDetails.safeParse(error.details);
+  // 목록을 읽지 못해도 확인은 받아야 한다.
+  return parsed.success ? parsed.data.programs : [];
+}
+
+/** 같은 GitHub 주소를 써도 된다고 회원이 확인했을 때만 넣는다. */
+interface DuplicateConfirmation {
+  confirm_duplicate?: true;
+}
+
+export function createProgram(
+  input: Partial<ProgramInput> & DuplicateConfirmation,
+): Promise<Program> {
   return api.post("/api/programs", input);
 }
 
 export function updateProgram(
   id: string,
-  input: Partial<ProgramInput> & { expected_updated_at: string },
+  input: Partial<ProgramInput> & DuplicateConfirmation & { expected_updated_at: string },
 ): Promise<Program> {
   return api.patch(programPath(id), input);
 }

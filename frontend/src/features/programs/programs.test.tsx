@@ -1089,3 +1089,305 @@ describe("동시 수정 충돌", () => {
     expect(field("한 줄 소개 필수")).toHaveValue("내 소개");
   });
 });
+
+describe("같은 GitHub 주소", () => {
+  const URL_A = "https://github.com/example/mytool";
+  const URL_B = "https://github.com/example/other";
+  const TITLE = "같은 GitHub 주소로 등록한 프로그램이 있습니다";
+  const LATER = "2026-12-25T11:00:00.000Z";
+  const other = { id: "0193-other", name: "사진 도구", type: "app", owner: { name: "김영희" } };
+  const duplicated =
+    (programs: unknown[] = [other]) =>
+    () =>
+      Response.json(
+        {
+          error: {
+            code: "DUPLICATE_GITHUB_URL",
+            message: "서버 문구",
+            fields: {},
+            details: { programs },
+            request_id: "req-1",
+          },
+        },
+        { status: 409 },
+      );
+  const notice = () => screen.queryByRole("heading", { name: TITLE });
+
+  async function openNewDuplicate(answers: Parameters<typeof stubApi>[0] = {}) {
+    const app = await openNew({ [POST]: [duplicated(), created], ...answers });
+    await fillRequired("로컬 프로그램");
+    await userEvent.type(field("GitHub 주소"), URL_A);
+    await userEvent.click(button("프로그램 등록"));
+    return { ...app, alert: await screen.findByRole("alert") };
+  }
+
+  async function openEditDuplicate(answers: Parameters<typeof stubApi>[0] = {}) {
+    const app = await openEdit({
+      [PATCH]: [duplicated(), found({ github_url: URL_A })],
+      ...answers,
+    });
+    await userEvent.type(field("GitHub 주소"), URL_A);
+    await userEvent.click(button("저장"));
+    return { ...app, alert: await screen.findByRole("alert") };
+  }
+
+  it("등록하기 전에 알리고, 확인하면 지금 입력값을 한 번 더 보낸다", async () => {
+    const { alert, calls } = await openNewDuplicate();
+    expect(alert).toHaveFocus();
+    expect(within(alert).getByRole("heading", { name: TITLE })).toBeInTheDocument();
+    const link = within(alert).getByRole("link", {
+      name: "사진 도구 · 앱 · 등록자 김영희 (새 탭)",
+    });
+    expect(link).toHaveAttribute("href", "/programs/0193-other");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(alert).toHaveTextContent("계속하면 같은 주소로 하나 더 등록됩니다.");
+    expect(alert).not.toHaveTextContent("최근 수정한");
+    expect(alert).not.toHaveTextContent("req-1");
+    expect(sentBody(calls, "POST")[0]).not.toHaveProperty("confirm_duplicate");
+
+    // 알림을 본 뒤에 고친 다른 값도 화면에 보이는 그대로 보낸다.
+    await userEvent.click(radio("회원 공개"));
+    await userEvent.click(button("그래도 등록"));
+
+    await heading("MyTool");
+    expect(sentBody(calls, "POST")).toHaveLength(2);
+    expect(sentBody(calls, "POST")[1]).toEqual({
+      ...sentBody(calls, "POST")[0],
+      visibility: "members",
+      confirm_duplicate: true,
+    });
+  });
+
+  it("수정이면 바뀐 항목과 확인만 보낸다", async () => {
+    const { alert, calls } = await openEditDuplicate();
+    expect(alert).toHaveTextContent("계속하면 같은 주소를 함께 쓰게 됩니다.");
+
+    await userEvent.click(button("그래도 저장"));
+
+    await heading("MyTool");
+    const body = { github_url: URL_A, expected_updated_at: program.updated_at };
+    expect(sentBody(calls, "PATCH")).toEqual([body, { ...body, confirm_duplicate: true }]);
+  });
+
+  it("5개면 더 있을 수 있다고 알린다", async () => {
+    const five = Array.from({ length: 5 }, (_, index) => ({ ...other, id: `${index}` }));
+    const { alert } = await openNewDuplicate({ [POST]: [duplicated(five)] });
+    expect(within(alert).getAllByRole("link")).toHaveLength(5);
+    expect(alert).toHaveTextContent("최근 수정한 5개까지 표시합니다.");
+  });
+
+  it("주소 고치기는 입력란으로 가고, 고치면 되돌려도 안내와 확인이 돌아오지 않는다", async () => {
+    const { calls } = await openNewDuplicate({ [POST]: [duplicated(), duplicated()] });
+    await userEvent.click(button("주소 고치기"));
+    expect(field("GitHub 주소")).toHaveFocus();
+    expect(notice()).toBeInTheDocument();
+
+    await userEvent.keyboard("x");
+    expect(notice()).not.toBeInTheDocument();
+    await userEvent.keyboard("{Backspace}");
+    expect(field("GitHub 주소")).toHaveValue(URL_A);
+    expect(notice()).not.toBeInTheDocument();
+
+    await userEvent.click(button("프로그램 등록"));
+    await screen.findByRole("heading", { name: TITLE });
+    expect(sentBody(calls, "POST")[1]).not.toHaveProperty("confirm_duplicate");
+  });
+
+  it("일반 저장 버튼은 확인을 보내지 않고, 다시 알리면 초점을 옮긴다", async () => {
+    const { calls } = await openNewDuplicate({ [POST]: [duplicated()] });
+    await userEvent.click(button("프로그램 등록"));
+    await waitFor(() => expect(sentBody(calls, "POST")).toHaveLength(2));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveFocus());
+    expect(sentBody(calls, "POST")[1]).not.toHaveProperty("confirm_duplicate");
+  });
+
+  it("확인해도 입력을 다시 검사한다", async () => {
+    const { calls } = await openNewDuplicate();
+    await userEvent.clear(field("이름 필수"));
+    await userEvent.click(button("그래도 등록"));
+    await waitFor(() => expect(field("이름 필수")).toHaveFocus());
+    expect(sentBody(calls, "POST")).toHaveLength(1);
+  });
+
+  it("보내는 동안 초점을 지키고 주소를 바꿀 수 없으며, 연달아 눌러도 한 번만 보낸다", async () => {
+    const { answer, promise } = heldResponse();
+    const { calls } = await openNewDuplicate({ [POST]: [duplicated(), () => promise] });
+    const confirm = button("그래도 등록");
+    confirm.focus();
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+
+    await waitFor(() => expect(button("프로그램 등록 중…")).toHaveFocus());
+    await userEvent.type(field("GitHub 주소"), "x");
+    expect(field("GitHub 주소")).toHaveValue(URL_A);
+
+    await answer(created());
+    await heading("MyTool");
+    expect(sentBody(calls, "POST")).toHaveLength(2);
+  });
+
+  it("확인한 등록의 응답을 잃으면 다음 저장은 다시 확인받는다", async () => {
+    const { calls } = await openNewDuplicate({ [POST]: [duplicated(), offline, duplicated()] });
+    await userEvent.click(button("그래도 등록"));
+    expect(await screen.findByText(/이미 등록되었을 수 있습니다/)).toBeInTheDocument();
+
+    await userEvent.click(button("프로그램 등록"));
+    await screen.findByRole("heading", { name: TITLE });
+    expect(sentBody(calls, "POST").map((body) => body.confirm_duplicate)).toEqual([
+      undefined,
+      true,
+      undefined,
+    ]);
+  });
+
+  it("확인한 수정이 저장됐는데 응답을 잃으면, 다시 저장할 때 저장된 것으로 본다", async () => {
+    const { calls, router } = await openEditDuplicate({
+      [GET]: [found(), found({ github_url: URL_A, updated_at: LATER })],
+      [PATCH]: [duplicated(), offline, () => errorResponse(409, "EDIT_CONFLICT")],
+    });
+    await userEvent.click(button("그래도 저장"));
+    await screen.findByText(/서버에 연결하지 못했습니다/);
+    expect(notice()).not.toBeInTheDocument();
+
+    await userEvent.click(button("저장"));
+    await heading("MyTool");
+    expect(screen.getByText("저장했습니다.")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(DETAIL);
+    const body = { github_url: URL_A, expected_updated_at: program.updated_at };
+    expect(sentBody(calls, "PATCH")).toEqual([
+      body,
+      { ...body, confirm_duplicate: true },
+      body,
+    ]);
+  });
+
+  it("확인한 수정이 저장되지 않고 응답을 잃으면, 다시 저장할 때 다시 확인받는다", async () => {
+    const { calls } = await openEditDuplicate({
+      [PATCH]: [duplicated(), offline, duplicated(), found({ github_url: URL_A })],
+    });
+    await userEvent.click(button("그래도 저장"));
+    await screen.findByText(/서버에 연결하지 못했습니다/);
+
+    await userEvent.click(button("저장"));
+    await screen.findByRole("heading", { name: TITLE });
+    expect(screen.getByRole("alert")).toHaveFocus();
+    expect(field("GitHub 주소")).toHaveValue(URL_A);
+    const body = { github_url: URL_A, expected_updated_at: program.updated_at };
+    const confirmed = { ...body, confirm_duplicate: true };
+    expect(sentBody(calls, "PATCH")).toEqual([body, confirmed, body]);
+
+    await userEvent.click(button("그래도 저장"));
+    await heading("MyTool");
+    expect(sentBody(calls, "PATCH")[3]).toEqual(confirmed);
+  });
+
+  it("종류를 바꾸는 저장이면 지워지는 값도 확인한 뒤에 보낸다", async () => {
+    const { calls } = await openEditDuplicate();
+    await userEvent.click(radio("웹사이트"));
+    await userEvent.type(field("접속 주소 필수"), "https://example.com");
+
+    await userEvent.click(button("그래도 저장"));
+    await screen.findByRole("dialog", { name: "종류를 바꿔 저장할까요?" });
+    await userEvent.keyboard("{Escape}");
+    expect(sentBody(calls, "PATCH")).toHaveLength(1);
+    expect(notice()).toBeInTheDocument();
+
+    await userEvent.click(button("그래도 저장"));
+    await userEvent.click(await screen.findByRole("button", { name: "바꿔서 저장" }));
+    await heading("MyTool");
+    expect(sentBody(calls, "PATCH")[1]).toMatchObject({
+      type: "website",
+      github_url: URL_A,
+      confirm_duplicate: true,
+    });
+  });
+
+  it("종류 확인을 취소한 뒤 주소를 고쳐 저장하면 앞의 확인을 쓰지 않는다", async () => {
+    const { calls } = await openEditDuplicate();
+    await userEvent.click(radio("웹사이트"));
+    await userEvent.type(field("접속 주소 필수"), "https://example.com");
+    await userEvent.click(button("그래도 저장"));
+    await screen.findByRole("dialog", { name: "종류를 바꿔 저장할까요?" });
+    await userEvent.keyboard("{Escape}");
+    await replaceText("GitHub 주소", URL_B);
+
+    await userEvent.click(button("저장"));
+    await userEvent.click(await screen.findByRole("button", { name: "바꿔서 저장" }));
+    await heading("MyTool");
+    expect(sentBody(calls, "PATCH")[1]).toMatchObject({ github_url: URL_B });
+    expect(sentBody(calls, "PATCH")[1]).not.toHaveProperty("confirm_duplicate");
+  });
+
+  it("확인한 저장이 충돌하면 최신 내용을 보여 주고, 다음 저장은 확인을 보내지 않는다", async () => {
+    const { calls } = await openEditDuplicate({
+      [GET]: [found({ visibility: "public" }), found({ updated_at: LATER })],
+      [PATCH]: [
+        duplicated(),
+        () => errorResponse(409, "EDIT_CONFLICT"),
+        duplicated(),
+        found({ github_url: URL_A }),
+      ],
+    });
+    await userEvent.click(button("그래도 저장"));
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent("공개 범위: 비공개"),
+    );
+    expect(notice()).not.toBeInTheDocument();
+
+    await userEvent.click(button("내 수정을 유지하고 계속"));
+    expect(radio("비공개")).toBeChecked();
+    await userEvent.click(button("저장"));
+    await screen.findByRole("heading", { name: TITLE });
+    const body = { github_url: URL_A, expected_updated_at: LATER };
+    expect(sentBody(calls, "PATCH")[2]).toEqual(body);
+
+    await userEvent.click(button("그래도 저장"));
+    await heading("MyTool");
+    expect(sentBody(calls, "PATCH")[3]).toEqual({ ...body, confirm_duplicate: true });
+  });
+
+  it("충돌 뒤 다시 시도할 때도 앞의 확인을 쓰지 않는다", async () => {
+    const { calls } = await openEditDuplicate({
+      [GET]: [found(), offline],
+      [PATCH]: [duplicated(), () => errorResponse(409, "EDIT_CONFLICT")],
+    });
+    await userEvent.click(button("그래도 저장"));
+    await userEvent.click(await screen.findByRole("button", { name: "다시 시도" }));
+    await waitFor(() => expect(sentBody(calls, "PATCH")).toHaveLength(3));
+    expect(sentBody(calls, "PATCH")[2]).not.toHaveProperty("confirm_duplicate");
+  });
+
+  it("로그인이 끝났다가 돌아오면 입력만 살리고 확인은 다시 받는다", async () => {
+    let expired = false;
+    const { calls } = await openNewDuplicate({
+      "GET /api/me": [() => (expired ? signedOut() : signedIn())],
+      "POST /api/auth/login": [
+        () => {
+          expired = false;
+          return signedIn();
+        },
+      ],
+      [POST]: [
+        duplicated(),
+        () => {
+          expired = true;
+          return signedOut();
+        },
+        duplicated(),
+      ],
+    });
+    await userEvent.click(button("그래도 등록"));
+    await heading("로그인");
+    await userEvent.type(screen.getByLabelText("이메일"), "user@example.com");
+    await userEvent.type(screen.getByLabelText("비밀번호"), "pw{Enter}");
+    await heading("프로그램 등록");
+    expect(field("GitHub 주소")).toHaveValue(URL_A);
+    expect(notice()).not.toBeInTheDocument();
+
+    await userEvent.click(button("프로그램 등록"));
+    await screen.findByRole("heading", { name: TITLE });
+    const sent = calls.filter(([path, init]) => path === "/api/programs" && init?.method === "POST");
+    expect(sent).toHaveLength(3);
+    expect(JSON.parse(String(sent[2]![1]?.body))).not.toHaveProperty("confirm_duplicate");
+  });
+});
