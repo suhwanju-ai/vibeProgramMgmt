@@ -1,6 +1,14 @@
 import { useEffect, useState } from "react";
 import { matchPath, useLocation } from "react-router";
 
+/** 데이터나 파일을 기다리는 동안 자리를 비워 둘 패널의 높이. 위에서부터 처음 맞는 것을 쓴다. */
+const placeholders: [path: string, heights: string[]][] = [
+  ["/my/settings", ["h-96", "h-56"]],
+  ["/programs/new", ["h-96", "h-56"]],
+  ["/programs/:id/edit", ["h-96", "h-56"]],
+  ["/programs/:id", ["h-40"]],
+];
+
 /** 화면 자리만 비워 두고, 300ms가 넘으면 불러오는 중임을 알린다. */
 export function LoadingScreen() {
   const { pathname } = useLocation();
@@ -11,17 +19,18 @@ export function LoadingScreen() {
     return () => clearTimeout(timer);
   }, []);
 
-  const isSettings = matchPath("/my/settings", pathname) !== null;
+  const heights = placeholders.find(([path]) => matchPath(path, pathname))?.[1];
 
   return (
     <>
-      <p role="status" className={`min-h-6 text-muted ${isSettings ? "" : "md:py-12"}`}>
+      <p role="status" className={`min-h-6 text-muted ${heights ? "" : "md:py-12"}`}>
         {slow && "불러오는 중…"}
       </p>
-      {isSettings && (
+      {heights && (
         <div aria-hidden="true" className="mt-6 flex max-w-settings flex-col gap-6">
-          <div className="h-96 rounded-panel border border-line bg-surface" />
-          <div className="h-56 rounded-panel border border-line bg-surface" />
+          {heights.map((height) => (
+            <div key={height} className={`${height} rounded-panel border border-line bg-surface`} />
+          ))}
         </div>
       )}
     </>

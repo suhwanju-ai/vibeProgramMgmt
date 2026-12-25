@@ -1,0 +1,247 @@
+"""프로그램 등록, 상세, 수정, 삭제 (API 계약 3장, 4장)."""
+
+import uuid
+from typing import Any
+
+from fastapi import APIRouter
+from pydantic import AwareDatetime, BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.access import (
+    CurrentMember,
+    CurrentViewer,
+    EditableProgram,
+    can_edit,
+    find_visible_program,
+)
+from app.db import SessionDep
+from app.inputs import (
+    CategoryId,
+    Features,
+    GithubUrlText,
+    Markdown,
+    ProgramName,
+    ProgramStatusChoice,
+    ProgramSummary,
+    ProgramTypeChoice,
+    RequestModel,
+    StoreUrls,
+    SupportedOs,
+    Tags,
+    TechStack,
+    Version,
+    WebUrl,
+)
+from app.models import (
+    Category,
+    FileKind,
+    Program,
+    ProgramStatus,
+    ProgramTag,
+    ProgramType,
+    Tag,
+    User,
+    Visibility,
+)
+from app.outputs import UtcTime
+from app.services import programs
+
+router = APIRouter(prefix="/api/programs")
+
+
+# --- 요청 ---
+
+
+class _ProgramInput(RequestModel):
+    """등록과 수정에서 모두 생략할 수 있는 항목."""
+
+    visibility: Visibility = "private"
+    category_id: CategoryId = None
+    description: Markdown = ""
+    features: Features = []
+    usage_guide: Markdown = ""
+    install_guide: Markdown = ""
+    tech_stack: TechStack = []
+    tags: Tags = []
+    version: Version = None
+    website_url: WebUrl = None
+    download_url: WebUrl = None
+    store_urls: StoreUrls = StoreUrls()
+    supported_os: SupportedOs = []
+    github_url: GithubUrlText = None
+    confirm_duplicate: bool = False  # 같은 주소 확인(#9)이 쓴다. 저장하지 않는다.
+
+    def values(self, names: set[str]) -> dict[str, Any]:
+        """`names` 중 `programs`에 저장할 항목."""
+        names = names - {"tags", "confirm_duplicate", "expected_updated_at"}
+        values = {name: getattr(self, name) for name in names}
+        if "store_urls" in values:
+            values["store_urls"] = self.store_urls.model_dump()
+        return values
+
+
+class ProgramCreate(_ProgramInput):
+    name: ProgramName
+    type: ProgramTypeChoice
+    summary: ProgramSummary
+    status: ProgramStatusChoice
+
+
+def _not_sent() -> Any:
+    """수정에서 생략한 항목의 자리. `model_fields_set`에 없으므로 읽지 않는다."""
+    return None
+
+
+class ProgramUpdate(_ProgramInput):
+    expected_updated_at: AwareDatetime
+    name: ProgramName = Field(default_factory=_not_sent)
+    type: ProgramTypeChoice = Field(default_factory=_not_sent)
+    summary: ProgramSummary = Field(default_factory=_not_sent)
+    status: ProgramStatusChoice = Field(default_factory=_not_sent)
+
+
+# --- 응답 ---
+
+
+class Owner(BaseModel):
+    """이름만 준다. 회원 ID와 이메일은 관리자에게도 주지 않는다 [K-14]."""
+
+    name: str
+
+
+class CategoryRef(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
+class StoreLinks(BaseModel):
+    google_play: str | None
+    app_store: str | None
+    other: str | None
+
+
+class ProgramFileItem(BaseModel):
+    id: uuid.UUID
+    kind: FileKind
+    original_name: str | None
+    size: int
+    sha256: str
+    created_at: UtcTime
+
+
+class ProgramDetail(BaseModel):
+    id: uuid.UUID
+    name: str
+    type: ProgramType
+    summary: str
+    status: ProgramStatus
+    visibility: Visibility
+    owner: Owner
+    category: CategoryRef | None
+    tags: list[str]
+    description: str
+    features: list[str]
+    usage_guide: str
+    install_guide: str
+    tech_stack: list[str]
+    version: str | None
+    website_url: str | None
+    download_url: str | None
+    store_urls: StoreLinks
+    supported_os: list[str]
+    github_url: str | None
+    icon: ProgramFileItem | None
+    screenshots: list[ProgramFileItem]
+    installers: list[ProgramFileItem]
+    can_edit: bool
+    is_owner: bool
+    created_at: UtcTime
+    updated_at: UtcTime
+
+
+def describe_program(session: Session, viewer: User | None, program: Program) -> ProgramDetail:
+    """권한은 확인하지 않는다. `access`에서 얻은 프로그램만 넘긴다."""
+    owner_name = session.scalars(select(User.name).where(User.id == program.owner_id)).one()
+    category_name = session.scalar(select(Category.name).where(Category.id == program.category_id))
+    tags = session.scalars(
+        select(Tag.name)
+        .join(ProgramTag, ProgramTag.tag_id == Tag.id)
+        .where(ProgramTag.program_id == program.id)
+        .order_by(Tag.name)
+    ).all()
+    return ProgramDetail(
+        id=program.id,
+        name=program.name,
+        type=program.type,
+        summary=program.summary,
+        status=program.status,
+        visibility=program.visibility,
+        owner=Owner(name=owner_name),
+        category=CategoryRef(id=program.category_id, name=category_name)
+        if program.category_id and category_name
+        else None,
+        tags=list(tags),
+        description=program.description,
+        features=program.features,
+        usage_guide=program.usage_guide,
+        install_guide=program.install_guide,
+        tech_stack=program.tech_stack,
+        version=program.version,
+        website_url=program.website_url,
+        download_url=program.download_url,
+        store_urls=StoreLinks(**program.store_urls),
+        supported_os=program.supported_os,
+        github_url=program.github_url,
+        # 파일은 #10에서 채운다.
+        icon=None,
+        screenshots=[],
+        installers=[],
+        can_edit=can_edit(viewer, program),
+        is_owner=viewer is not None and viewer.id == program.owner_id,
+        created_at=program.created_at,
+        updated_at=program.updated_at,
+    )
+
+
+# --- 엔드포인트 ---
+
+
+@router.post("", status_code=201)
+def create_program(
+    body: ProgramCreate, member: CurrentMember, session: SessionDep
+) -> ProgramDetail:
+    program = programs.create_program(
+        session,
+        owner_id=member.id,
+        values=body.values(set(ProgramCreate.model_fields)),
+        tags=body.tags,
+    )
+    return describe_program(session, member, program)
+
+
+@router.get("/{program_id}")
+def read_program(
+    program_id: uuid.UUID, viewer: CurrentViewer, session: SessionDep
+) -> ProgramDetail:
+    return describe_program(session, viewer, find_visible_program(session, viewer, program_id))
+
+
+@router.patch("/{program_id}")
+def update_program(
+    body: ProgramUpdate, target: EditableProgram, member: CurrentMember, session: SessionDep
+) -> ProgramDetail:
+    program = programs.update_program(
+        session,
+        actor_id=member.id,
+        program_id=target.id,
+        expected_updated_at=body.expected_updated_at,
+        values=body.values(body.model_fields_set),
+        tags=body.tags if "tags" in body.model_fields_set else None,
+    )
+    return describe_program(session, member, program)
+
+
+@router.delete("/{program_id}", status_code=204)
+def delete_program(program_id: uuid.UUID, member: CurrentMember, session: SessionDep) -> None:
+    programs.delete_program(session, actor_id=member.id, program_id=program_id)

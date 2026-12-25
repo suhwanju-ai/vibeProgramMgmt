@@ -19,6 +19,7 @@ class ErrorCode(Enum):
     값이 같으면 별칭이 되어 다른 `code`가 나가므로 `@unique`로 막는다.
     """
 
+    GITHUB_URL_INVALID = 400, "GitHub 저장소 주소를 확인해 주세요."
     RESET_TOKEN_INVALID = 400, "링크가 만료되었거나 이미 사용되었습니다. 다시 요청해 주세요."
     UNAUTHENTICATED = 401, "로그인이 필요합니다."
     INVALID_CREDENTIALS = 401, "이메일 또는 비밀번호가 올바르지 않습니다."
@@ -28,6 +29,10 @@ class ErrorCode(Enum):
     ACCOUNT_SUSPENDED = 403, "정지된 계정입니다. 관리자에게 문의해 주세요."
     NOT_FOUND = 404, "요청한 내용을 찾을 수 없습니다."
     METHOD_NOT_ALLOWED = 405, "지원하지 않는 요청입니다."
+    EDIT_CONFLICT = (
+        409,
+        "그 사이에 내용이 바뀌었습니다. 새로 불러온 뒤 다시 수정해 주세요.",
+    )
     LAST_ADMIN = 409, "마지막 관리자는 정지할 수 없습니다."
     MAIL_CONFIGURED = 409, "메일 서버가 있어 재설정 링크를 직접 만들 수 없습니다."
     VALIDATION_ERROR = 422, "입력한 내용을 확인해 주세요."

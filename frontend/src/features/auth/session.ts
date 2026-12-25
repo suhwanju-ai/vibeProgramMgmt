@@ -10,6 +10,7 @@ import { type NavigateOptions, useLocation, useNavigate } from "react-router";
 
 import { api } from "../../api/client";
 import { ApiError } from "../../api/errors";
+import { dropFormDraft, dropFormDraftOfOthers } from "./form-draft";
 import { loginPath } from "./next-path";
 
 export type GithubToken =
@@ -58,6 +59,7 @@ const meQuery = queryOptions({
   queryKey: ["me"],
   queryFn: async ({ client, queryKey, signal }) => {
     const me = await fetchMe(signal);
+    if (me) dropFormDraftOfOthers(client, me.id);
     const previous = client.getQueryData<Me | null>(queryKey);
     // 다른 탭에서 로그인한 사람이 바뀌었으면 새 사람을 보여 주기 전에 이전 캐시를 버린다.
     if (previous !== undefined && previous?.id !== me?.id) {
@@ -94,6 +96,7 @@ export function useSession(): Session {
 export async function replaceSession(queryClient: QueryClient, me: Me | null) {
   // 진행 중이던 조회가 나중에 끝나 새 상태를 덮어쓰지 않게 한다.
   await queryClient.cancelQueries();
+  if (me) dropFormDraftOfOthers(queryClient, me.id);
   queryClient.removeQueries({ predicate: isOtherQuery });
   queryClient.setQueryData(meQuery.queryKey, me);
 }
@@ -103,15 +106,49 @@ export async function replaceSession(queryClient: QueryClient, me: Me | null) {
  * 확인에 실패한 상태에서 다시 조회하면 화면이 '불러오는 중'으로 바뀌어 입력을 잃는다.
  */
 export function recheckMember(queryClient: QueryClient) {
-  if (!queryClient.getQueryData(meQuery.queryKey)) return;
+  if (!isSignedIn(queryClient)) return;
   void queryClient.invalidateQueries({ queryKey: meQuery.queryKey });
+}
+
+/**
+ * 만료된 쿠키의 조회는 방문자로 처리되어 `UNAUTHENTICATED` 대신 404가 온다(API 계약 2.1).
+ * 그래서 404를 받으면 아직 로그인되어 있는지 확인한 뒤에 믿는다.
+ */
+export async function confirmMember(queryClient: QueryClient) {
+  if (!isSignedIn(queryClient)) return;
+  await queryClient.refetchQueries({ queryKey: meQuery.queryKey }, { cancelRefetch: false });
+}
+
+/** 프로그램 화면을 열 때 로그인이 이미 끝나지 않았는지 확인한다. */
+export function useRecheckMember() {
+  const queryClient = useQueryClient();
+  useEffect(() => recheckMember(queryClient), [queryClient]);
+}
+
+export function isSignedIn(queryClient: QueryClient): boolean {
+  return Boolean(queryClient.getQueryData(meQuery.queryKey));
+}
+
+/**
+ * 늦게 온 응답을 화면이나 캐시에 반영해도 되는지. 기다리는 동안 다른 탭에서 로그인한 사람이
+ * 바뀌었으면 이전 회원의 내용이므로 버려야 한다.
+ */
+export function isCurrentMember(queryClient: QueryClient, memberId: string): boolean {
+  return queryClient.getQueryData(meQuery.queryKey)?.id === memberId;
+}
+
+/** 직접 로그아웃하지 않았는데 로그인이 끝났는지. 이때만 입력하던 내용을 남긴다. */
+export function isSessionLost(queryClient: QueryClient): boolean {
+  if (queryClient.getQueryData(meQuery.queryKey) !== null) return false;
+  const notice = getLoginNotice(queryClient);
+  return notice === undefined || notice === "session-ended";
 }
 
 /** 화면이 아는 회원과 지금 로그인한 회원이 다르다. */
 export class MemberChangedError extends Error {}
 
 /**
- * 회원의 비밀 값을 바꾸기 직전에 부른다. 다른 창에서 로그인한 사람이 바뀌었어도 쿠키는 함께 쓰므로
+ * 회원의 비밀 값이나 프로그램을 바꾸기 직전에 부른다. 다른 창에서 로그인한 사람이 바뀌었어도 쿠키는 함께 쓰므로
  * 그대로 보내면 다른 회원의 계정이 바뀐다. 다르면 지금 로그인한 사람으로 화면을 바꾸고 던진다.
  * 확인과 요청 사이에 바뀌는 짧은 틈은 막지 못한다.
  */
@@ -141,6 +178,7 @@ export async function updateGithubToken(
  * 알림이 남아 있으면 이미 로그인 화면으로 옮기는 중이라는 뜻이다.
  */
 export function setLoginNotice(queryClient: QueryClient, notice: LoginNotice) {
+  if (notice !== "session-ended") dropFormDraft(queryClient);
   queryClient.setQueryData<LoginNotice>(loginNoticeKey, notice);
 }
 
@@ -172,7 +210,7 @@ export function useSessionExpiry() {
 
   useEffect(() => {
     function handle(error: unknown) {
-      if (!isUnauthenticated(error) || !queryClient.getQueryData(meQuery.queryKey)) return;
+      if (!isUnauthenticated(error) || !isSignedIn(queryClient)) return;
       void endSession("session-ended", loginPath(location));
     }
     const unsubscribers = [

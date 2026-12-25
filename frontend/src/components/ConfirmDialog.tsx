@@ -7,9 +7,10 @@ interface ConfirmDialogProps {
   title: string;
   description: ReactNode;
   confirmLabel: string;
-  pendingLabel: string;
+  cancelLabel?: string;
+  pendingLabel?: string;
   /** 처리하는 동안은 닫히지 않는다. */
-  pending: boolean;
+  pending?: boolean;
   /** 실패한 이유. 새 오류마다 `key`를 바꿔 초점을 다시 준다. */
   failure?: { key: number; error: unknown };
   onConfirm: () => void;
@@ -24,8 +25,9 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel,
-  pendingLabel,
-  pending,
+  cancelLabel = "취소",
+  pendingLabel = confirmLabel,
+  pending = false,
   failure,
   onConfirm,
   onCancel,
@@ -76,7 +78,7 @@ export function ConfirmDialog({
           {title}
         </h2>
         {failure && <FormAlert key={failure.key} error={failure.error} />}
-        <p id={`${id}-description`}>{description}</p>
+        <div id={`${id}-description`}>{description}</div>
         <div className="mt-2 flex flex-col gap-3 md:flex-row md:justify-end">
           <button
             ref={cancelRef}
@@ -85,7 +87,7 @@ export function ConfirmDialog({
             className={`${buttonClass("secondary")} ${buttonState}`}
             onClick={cancel}
           >
-            취소
+            {cancelLabel}
           </button>
           <button
             type="button"

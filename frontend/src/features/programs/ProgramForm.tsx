@@ -1,0 +1,610 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { type Control, type FieldPath, useForm, useWatch } from "react-hook-form";
+import { Link, useBlocker, useLocation, useNavigate } from "react-router";
+
+import { ApiError, isNotFound, isOutcomeUnknown } from "../../api/errors";
+import { isFieldError, showFieldErrors } from "../../api/field-errors";
+import { buttonClass } from "../../components/button-class";
+import { Choice, FieldGroup } from "../../components/ChoiceGroup";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { focusFirstError } from "../../components/Field";
+import { FormAlert } from "../../components/FormAlert";
+import { PageHeading } from "../../components/PageHeading";
+import { Panel } from "../../components/Panel";
+import { SelectField } from "../../components/SelectField";
+import { StatusNotice } from "../../components/StatusNotice";
+import { SubmitButton } from "../../components/SubmitButton";
+import { TextAreaField } from "../../components/TextAreaField";
+import { TextField } from "../../components/TextField";
+import { setPageNotice } from "../../page-notice";
+import { countCharacters } from "../auth/fields";
+import { dropFormDraft, getFormDraft, keepFormDraft } from "../auth/form-draft";
+import {
+  assertSameMember,
+  isSessionLost,
+  isSignedIn,
+  MemberChangedError,
+} from "../auth/session";
+import { ConflictAlert } from "./ConflictAlert";
+import { ItemsField } from "./ItemsField";
+import {
+  createProgram,
+  fetchProgram,
+  operatingSystems,
+  osNames,
+  type Program,
+  programStatuses,
+  programTypes,
+  type ProgramType,
+  statusNames,
+  storeNames,
+  storeSavedProgram,
+  stores,
+  typeNames,
+  updateProgram,
+} from "./program";
+import {
+  changesFor,
+  fieldListWithParticle,
+  fieldsOf,
+  findDroppedFields,
+  inputFor,
+  isAlreadySaved,
+  isEdited,
+  limits,
+  type ProgramFormValues,
+  programResolver,
+  rebaseValues,
+  toFormValues,
+} from "./program-form";
+
+const typeHelp: Record<ProgramType, string> = {
+  website: "주소로 접속해 쓰는 서비스",
+  local: "PC에 설치하거나 내려받아 쓰는 프로그램",
+  app: "휴대폰이나 태블릿에서 쓰는 앱",
+};
+const typePanelTitles: Record<ProgramType, string> = {
+  website: "접속 주소",
+  local: "설치와 실행",
+  app: "앱 받기",
+};
+const MARKDOWN_HELP =
+  "Markdown을 쓸 수 있습니다. HTML과 이미지는 표시되지 않습니다. 문단은 빈 줄로 나눕니다.";
+const urlInput = {
+  type: "url",
+  inputMode: "url",
+  autoCapitalize: "none",
+  spellCheck: false,
+} as const;
+
+/** 로그인이 끝났을 때 남겨 두는 내용. 기준값도 함께 두어 돌아온 뒤에도 충돌을 놓치지 않는다. */
+interface Draft {
+  values: ProgramFormValues;
+  base: Program | undefined;
+}
+
+/** `EDIT_CONFLICT`. 최신 내용을 받지 못했으면 `latest`가 없다. */
+class ConflictError extends Error {
+  readonly latest: Program | undefined;
+  constructor(latest: Program | undefined, cause: unknown) {
+    super("EDIT_CONFLICT", { cause });
+    this.latest = latest;
+  }
+}
+
+/** 입력할 때마다 양식 전체를 다시 그리지 않게 따로 둔다. */
+function CharacterCount({
+  control,
+  name,
+  limit,
+}: {
+  control: Control<ProgramFormValues>;
+  name: "summary" | "description" | "usage_guide" | "install_guide";
+  limit: number;
+}) {
+  const count = countCharacters(useWatch({ control, name }).trim());
+  return `${count.toLocaleString("ko-KR")} / ${limit.toLocaleString("ko-KR")}자`;
+}
+
+interface ProgramFormProps {
+  memberId: string;
+  /** 있으면 수정이다. 양식을 연 뒤에 바뀐 값은 쓰지 않는다. */
+  program?: Program;
+}
+
+/** 등록과 수정이 함께 쓰는 화면 */
+export function ProgramForm({ memberId, program }: ProgramFormProps) {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [path] = useState(location.pathname);
+
+  const [draft] = useState(() => getFormDraft<Draft>(queryClient, memberId, path));
+  const [base, setBase] = useState(draft ? draft.base : program);
+  const [notice, setNotice] = useState(
+    draft && "로그인하기 전에 입력하던 내용을 되살렸습니다.",
+  );
+  const [unchanged, setUnchanged] = useState(false);
+  const [confirmingType, setConfirmingType] = useState(false);
+  const [serverErrors, setServerErrors] = useState(0);
+
+  const form = useForm<ProgramFormValues>({
+    resolver: programResolver,
+    defaultValues: draft?.values ?? toFormValues(base),
+    // 묶음과 항목 입력까지 화면 순서로 찾으려고 직접 옮긴다.
+    shouldFocusError: false,
+  });
+  const { control, register, handleSubmit, setError, clearErrors, getValues, setValue, reset } =
+    form;
+  const { errors, submitCount } = form.formState;
+  const type = useWatch({ control, name: "type" });
+  const supportedOs = useWatch({ control, name: "supported_os" });
+
+  const formRef = useRef<HTMLFormElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const noticeRef = useRef<HTMLParagraphElement>(null);
+  const conflictRef = useRef<HTMLDivElement>(null);
+  /** 다시 그리기 전에 연달아 제출해도 한 번만 보낸다. 저장한 뒤에는 옮길 때까지 풀지 않는다. */
+  const sending = useRef(false);
+  /** 저장해서 떠나는 중이면 묻거나 남기지 않는다. */
+  const saved = useRef(false);
+  /** 저장 요청이 실제로 나갔는지. 그 앞의 회원 확인에서 실패한 것과 나눈다. */
+  const requested = useRef(false);
+
+  const mutation = useMutation({
+    mutationFn: async (values: ProgramFormValues): Promise<Program> => {
+      requested.current = false;
+      await assertSameMember(queryClient, memberId);
+      requested.current = true;
+      if (!base) return createProgram(inputFor(values));
+      try {
+        return await updateProgram(base.id, {
+          ...changesFor(base, values),
+          expected_updated_at: base.updated_at,
+        });
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.code !== "EDIT_CONFLICT") throw error;
+        let latest: Program;
+        try {
+          latest = await fetchProgram(queryClient, base.id);
+        } catch (reason) {
+          if (isNotFound(reason)) throw reason;
+          throw new ConflictError(undefined, error);
+        }
+        // 앞선 저장이 됐는데 응답만 잃은 것이다.
+        if (isAlreadySaved(latest, values)) return latest;
+        throw new ConflictError(latest, error);
+      }
+    },
+    onSuccess: (result) => storeSavedProgram(queryClient, memberId, result),
+  });
+  const conflict =
+    mutation.error instanceof ConflictError && mutation.error.latest && base
+      ? { base, latest: mutation.error.latest, values: mutation.variables! }
+      : undefined;
+
+  const hasUnsavedInput = () =>
+    !saved.current && isEdited(toFormValues(base), getValues());
+
+  // 로그인이 끝나 옮길 때는 묻지 않는다. 입력은 아래에서 남긴다.
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      currentLocation.pathname !== nextLocation.pathname &&
+      isSignedIn(queryClient) &&
+      hasUnsavedInput(),
+  );
+
+  useEffect(() => {
+    function handleBeforeUnload(event: BeforeUnloadEvent) {
+      if (hasUnsavedInput()) event.preventDefault();
+    }
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  });
+
+  // 되살린 내용은 한 번만 쓴다.
+  useEffect(() => {
+    if (draft) dropFormDraft(queryClient);
+  }, [draft, queryClient]);
+
+  const keepInput = useRef(() => {});
+  useLayoutEffect(() => {
+    keepInput.current = () => {
+      if (!isSessionLost(queryClient) || !hasUnsavedInput()) return;
+      const content: Draft = { values: getValues(), base };
+      keepFormDraft(queryClient, { memberId, path, content });
+    };
+  });
+  useLayoutEffect(() => () => keepInput.current(), []);
+
+  useEffect(() => {
+    if (submitCount > 0 || serverErrors > 0) focusFirstError(formRef.current);
+  }, [submitCount, serverErrors]);
+
+  const visibleFields = fieldsOf(type);
+
+  function send() {
+    if (sending.current) return;
+    sending.current = true;
+    mutation.mutate(getValues(), {
+      onSuccess: (result) => {
+        saved.current = true;
+        setPageNotice(queryClient, {
+          memberId,
+          message: base ? "저장했습니다." : "프로그램을 등록했습니다.",
+        });
+        void navigate(`/programs/${result.id}`, { replace: true });
+      },
+      onError: (error) => {
+        sending.current = false;
+        showFieldErrors(error, visibleFields as FieldPath<ProgramFormValues>[], setError);
+        if (isFieldError(error, visibleFields)) setServerErrors((count) => count + 1);
+      },
+    });
+  }
+
+  const submit = handleSubmit(
+    () => {
+      if (base && Object.keys(changesFor(base, getValues())).length === 0) {
+        mutation.reset();
+        setUnchanged(true);
+      } else if (base && findDroppedFields(base, getValues()).erased.length > 0) {
+        setConfirmingType(true);
+      } else {
+        send();
+      }
+    },
+    () => mutation.reset(),
+  );
+
+  function handleFormSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (sending.current) return;
+    if (conflict) {
+      conflictRef.current?.focus();
+      return;
+    }
+    setNotice(undefined);
+    setUnchanged(false);
+    void submit(event);
+  }
+
+  function closeTypeDialog() {
+    // 대화 상자가 닫혀야 뒤쪽 버튼이 초점을 받을 수 있다.
+    flushSync(() => setConfirmingType(false));
+    formRef.current?.querySelector<HTMLElement>("[type=submit]")?.focus();
+  }
+
+  function resolveConflict(latest: Program, values: ProgramFormValues, message?: string) {
+    flushSync(() => {
+      setBase(latest);
+      reset(values);
+      mutation.reset();
+      setNotice(message);
+    });
+    (message ? noticeRef : headingRef).current?.focus();
+  }
+
+  function cancelNew() {
+    // 주소로 바로 열었거나 로그인을 거쳐 온 첫 화면이면 돌아갈 곳이 없다.
+    const index = (window.history.state as { idx?: number } | null)?.idx;
+    if (location.key === "default" || index === 0) void navigate("/");
+    else void navigate(-1);
+  }
+
+  const markdownField = (name: "description" | "usage_guide" | "install_guide", label: string) => (
+    <TextAreaField
+      label={label}
+      help={MARKDOWN_HELP}
+      rows={8}
+      error={errors[name]?.message}
+      counter={<CharacterCount control={control} name={name} limit={limits.markdown} />}
+      {...register(name)}
+    />
+  );
+
+  const { error } = mutation;
+  const showAlert =
+    error !== null &&
+    !conflict &&
+    !(error instanceof MemberChangedError) &&
+    !isFieldError(error, visibleFields);
+  const pending = mutation.isPending || mutation.isSuccess;
+  const title = base ? "프로그램 수정" : "프로그램 등록";
+
+  return (
+    <div className="flex max-w-settings flex-col gap-6">
+      <div className="flex flex-col gap-2">
+        <PageHeading ref={headingRef} screenName={title}>
+          {title}
+        </PageHeading>
+        <p className="text-muted">
+          {base ? (
+            <bdi>{base.name}</bdi>
+          ) : (
+            "'필수' 표시가 있는 항목만 채워도 등록할 수 있습니다."
+          )}
+        </p>
+      </div>
+      {notice && (
+        <StatusNotice ref={noticeRef} tone="info">
+          {notice}
+        </StatusNotice>
+      )}
+      <form
+        ref={formRef}
+        noValidate
+        autoComplete="off"
+        className="flex flex-col gap-6"
+        onSubmit={handleFormSubmit}
+      >
+        {conflict && (
+          <ConflictAlert
+            key={mutation.submittedAt}
+            ref={conflictRef}
+            {...conflict}
+            onKeep={() =>
+              resolveConflict(
+                conflict.latest,
+                rebaseValues(conflict.base, conflict.latest, getValues()),
+                "확인한 뒤 저장을 눌러 주세요.",
+              )
+            }
+            onDiscard={() => resolveConflict(conflict.latest, toFormValues(conflict.latest))}
+          />
+        )}
+        {showAlert && (
+          <FormAlert
+            key={mutation.submittedAt}
+            error={
+              error instanceof ConflictError
+                ? error.cause
+                : base && isNotFound(error)
+                  ? new ApiError({
+                      status: 404,
+                      code: "NOT_FOUND",
+                      message: "삭제되었거나 볼 수 없는 프로그램입니다.",
+                    })
+                  : error
+            }
+          >
+            {error instanceof ConflictError && (
+              <div className="mt-2 flex flex-col gap-3">
+                <p>최신 내용을 불러오지 못했습니다. 입력한 내용은 그대로 있습니다.</p>
+                <div>
+                  <button type="button" className={buttonClass("secondary")} onClick={send}>
+                    다시 시도
+                  </button>
+                </div>
+              </div>
+            )}
+            {!base && requested.current && isOutcomeUnknown(error) && (
+              <p className="mt-2">
+                이미 등록되었을 수 있습니다. 다시 누르면 하나 더 등록될 수 있습니다.
+              </p>
+            )}
+          </FormAlert>
+        )}
+
+        <Panel title="기본 정보">
+          <div className="flex flex-col gap-2">
+            <FieldGroup legend="종류" required radio error={errors.type?.message}>
+              {programTypes.map((value) => (
+                <Choice
+                  key={value}
+                  type="radio"
+                  value={value}
+                  label={typeNames[value]}
+                  help={typeHelp[value]}
+                  {...register("type")}
+                />
+              ))}
+            </FieldGroup>
+            <DroppedFields control={control} base={base} getValues={getValues} />
+          </div>
+          <TextField
+            label="이름"
+            required
+            error={errors.name?.message}
+            {...register("name")}
+          />
+          <TextField
+            label="한 줄 소개"
+            required
+            help="목록과 검색에 표시됩니다."
+            error={errors.summary?.message}
+            counter={<CharacterCount control={control} name="summary" limit={limits.summary} />}
+            {...register("summary")}
+          />
+          <SelectField
+            label="상태"
+            required
+            error={errors.status?.message}
+            {...register("status")}
+          >
+            <option value="">선택해 주세요</option>
+            {programStatuses.map((value) => (
+              <option key={value} value={value}>
+                {statusNames[value]}
+              </option>
+            ))}
+          </SelectField>
+        </Panel>
+
+        {type === "" ? (
+          <p className="text-muted">종류를 고르면 필요한 항목이 나타납니다.</p>
+        ) : (
+          <Panel title={typePanelTitles[type]}>
+            {type === "website" ? (
+              <TextField
+                key="website_url"
+                label="접속 주소"
+                required
+                error={errors.website_url?.message}
+                {...urlInput}
+                {...register("website_url")}
+              />
+            ) : (
+              <FieldGroup legend="지원 OS" error={errors.supported_os?.message}>
+                {operatingSystems.map((os) => (
+                  <Choice
+                    key={os}
+                    type="checkbox"
+                    name="supported_os"
+                    value={os}
+                    label={osNames[os]}
+                    checked={supportedOs.includes(os)}
+                    onChange={() =>
+                      setValue(
+                        "supported_os",
+                        operatingSystems.filter(
+                          (other) => supportedOs.includes(other) !== (other === os),
+                        ),
+                      )
+                    }
+                  />
+                ))}
+              </FieldGroup>
+            )}
+            {type === "local" && (
+              <>
+                <TextField
+                  key="download_url"
+                  label="다운로드 주소"
+                  help="설치 파일을 올리는 대신 받을 수 있는 페이지를 적을 수 있습니다."
+                  error={errors.download_url?.message}
+                  {...urlInput}
+                  {...register("download_url")}
+                />
+                {markdownField("install_guide", "설치와 실행 방법")}
+              </>
+            )}
+            {type === "app" && (
+              <FieldGroup legend="스토어 주소" error={errors.store_urls?.message}>
+                <div className="flex flex-col gap-6">
+                  {stores.map((store) => (
+                    <TextField
+                      key={store}
+                      label={`${storeNames[store]} 주소`}
+                      error={errors.store_urls?.[store]?.message}
+                      {...urlInput}
+                      {...register(`store_urls.${store}`, {
+                        // 서버 오류는 묶음에 하나로 온다. 어느 것이든 고치면 지운다.
+                        onChange: () => {
+                          if (errors.store_urls?.message) clearErrors("store_urls");
+                        },
+                      })}
+                    />
+                  ))}
+                </div>
+              </FieldGroup>
+            )}
+          </Panel>
+        )}
+
+        <Panel title="소개와 사용 정보">
+          {markdownField("description", "상세 소개")}
+          <TextAreaField
+            label="주요 기능"
+            help="한 줄에 하나씩, 20개까지 적어 주세요."
+            error={errors.features?.message}
+            {...register("features")}
+          />
+          {markdownField("usage_guide", "사용법")}
+        </Panel>
+
+        <Panel title="분류와 추가 정보">
+          <ItemsField
+            form={form}
+            name="tags"
+            help="10개까지. 대소문자만 다르면 같은 태그입니다."
+          />
+          <ItemsField form={form} name="tech_stack" help="30개까지. 예: React" />
+          <TextField
+            label="버전"
+            help="예: 1.2.0"
+            error={errors.version?.message}
+            {...register("version")}
+          />
+          <TextField
+            label="GitHub 주소"
+            help="예: https://github.com/소유자/저장소"
+            error={errors.github_url?.message}
+            {...urlInput}
+            {...register("github_url")}
+          />
+        </Panel>
+
+        <div className="flex flex-col gap-3 md:flex-row md:items-center">
+          <SubmitButton
+            pending={pending}
+            label={base ? "저장" : "프로그램 등록"}
+            pendingLabel={base ? "저장 중…" : "프로그램 등록 중…"}
+          />
+          {base ? (
+            <Link to={`/programs/${base.id}`} replace className={buttonClass("secondary")}>
+              취소
+            </Link>
+          ) : (
+            <button type="button" className={buttonClass("secondary")} onClick={cancelNew}>
+              취소
+            </button>
+          )}
+          <p role="status" className="text-muted">
+            {unchanged && "바뀐 내용이 없습니다."}
+          </p>
+        </div>
+      </form>
+
+      {confirmingType && (
+        <ConfirmDialog
+          title="종류를 바꿔 저장할까요?"
+          description={`${fieldListWithParticle(findDroppedFields(base, getValues()).erased)} 지워지며 되돌릴 수 없습니다.`}
+          confirmLabel="바꿔서 저장"
+          onConfirm={() => {
+            closeTypeDialog();
+            send();
+          }}
+          onCancel={closeTypeDialog}
+        />
+      )}
+      {blocker.state === "blocked" && (
+        <ConfirmDialog
+          title="저장하지 않고 나갈까요?"
+          description="입력한 내용이 사라집니다."
+          cancelLabel="계속 작성"
+          confirmLabel="나가기"
+          onConfirm={() => blocker.proceed()}
+          onCancel={() => blocker.reset()}
+        />
+      )}
+    </div>
+  );
+}
+
+/** 고른 종류에 맞지 않아 저장되지 않는 값을 저장하기 전에 알린다. */
+function DroppedFields({
+  control,
+  base,
+  getValues,
+}: {
+  control: Control<ProgramFormValues>;
+  base: Program | undefined;
+  getValues: () => ProgramFormValues;
+}) {
+  useWatch({ control });
+  const values = getValues();
+  const { erased, unsaved } = findDroppedFields(base, values);
+  return (
+    <div role="status" className="text-caption text-warning">
+      {erased.length > 0 && <p>저장하면 {fieldListWithParticle(erased)} 지워집니다.</p>}
+      {unsaved.length > 0 && values.type !== "" && (
+        <p>
+          {typeNames[values.type]}에는 {fieldListWithParticle(unsaved)} 저장되지 않습니다.
+        </p>
+      )}
+    </div>
+  );
+}

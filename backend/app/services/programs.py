@@ -1,0 +1,179 @@
+"""프로그램 등록, 수정, 삭제 (API 계약 3.3, 4장, TRD 8.2).
+
+잠금 순서는 회원 행 → 프로그램 행 → 나머지다.
+"""
+
+import uuid
+from collections.abc import Mapping
+from datetime import datetime, timedelta
+from typing import Any
+
+from sqlalchemy import delete, select
+from sqlalchemy.dialects.mysql import insert
+from sqlalchemy.orm import Session
+
+from app.access import find_editable_program, lock_member
+from app.db import run_transaction
+from app.errors import AppError, ErrorCode
+from app.inputs import NO_CATEGORY
+from app.models import Category, DeletedFile, Program, ProgramFile, ProgramTag, Tag, utcnow
+from app.services.github import parse_github_url
+
+NO_STORE_URLS = {"google_play": None, "app_store": None, "other": None}
+# 종류에 맞지 않아 저장할 때 비우는 항목 [K-15]
+CLEARED_BY_TYPE: dict[str, dict[str, Any]] = {
+    "website": {
+        "supported_os": [],
+        "download_url": None,
+        "install_guide": "",
+        "store_urls": NO_STORE_URLS,
+    },
+    "local": {"website_url": None, "store_urls": NO_STORE_URLS},
+    "app": {"website_url": None, "download_url": None, "install_guide": ""},
+}
+
+
+def create_program(
+    session: Session, *, owner_id: uuid.UUID, values: Mapping[str, Any], tags: list[str]
+) -> Program:
+    """`values`에는 등록할 때 받는 항목이 모두 있어야 한다."""
+
+    def create(session: Session) -> Program:
+        lock_member(session, owner_id)
+        now = utcnow()
+        program = Program(
+            owner_id=owner_id, created_at=now, updated_at=now, **_resolve(session, values, None)
+        )
+        session.add(program)
+        session.flush()
+        _save_tags(session, program.id, tags)
+        return program
+
+    return run_transaction(session, create)
+
+
+def update_program(
+    session: Session,
+    *,
+    actor_id: uuid.UUID,
+    program_id: uuid.UUID,
+    expected_updated_at: datetime,
+    values: Mapping[str, Any],
+    tags: list[str] | None,
+) -> Program:
+    """`values`에 있는 항목만 바꾼다. `tags`가 None이면 태그는 그대로 둔다."""
+
+    def update(session: Session) -> Program:
+        actor = lock_member(session, actor_id)
+        program = find_editable_program(session, actor, program_id, for_update=True)
+        resolved = _resolve(session, values, program)
+        if program.updated_at != expected_updated_at:
+            raise AppError(ErrorCode.EDIT_CONFLICT)
+
+        changed = tags is not None and _save_tags(session, program.id, tags)
+        for name, value in resolved.items():
+            if getattr(program, name) != value:
+                setattr(program, name, value)
+                changed = True
+        if changed:
+            # 같은 밀리초에 두 번 고치거나 시계가 뒤로 가도 값이 달라져야 충돌을 알 수 있다 [K-18].
+            program.updated_at = max(utcnow(), program.updated_at + timedelta(milliseconds=1))
+        return program
+
+    return run_transaction(session, update)
+
+
+def delete_program(session: Session, *, actor_id: uuid.UUID, program_id: uuid.UUID) -> None:
+    def remove(session: Session) -> None:
+        actor = lock_member(session, actor_id)
+        program = find_editable_program(session, actor, program_id, for_update=True)
+        # program_files는 외래 키로 함께 지워진다. 먼저 옮겨 적어야 실제 파일을 지울 수 있다.
+        stored_names = session.scalars(
+            select(ProgramFile.stored_name).where(ProgramFile.program_id == program.id)
+        )
+        now = utcnow()
+        session.add_all([DeletedFile(stored_name=name, deleted_at=now) for name in stored_names])
+        session.execute(delete(Program).where(Program.id == program.id))
+
+    run_transaction(session, remove)
+
+
+def _resolve(
+    session: Session, values: Mapping[str, Any], current: Program | None
+) -> dict[str, Any]:
+    """저장된 값과 합친 결과를 검사하고, 저장할 열의 값을 준다."""
+    result = dict(values)
+
+    def merged(name: str) -> Any:
+        return result[name] if name in result or not current else getattr(current, name)
+
+    program_type = merged("type")
+    errors: dict[str, str] = {}
+    if program_type == "website":
+        if not merged("website_url"):
+            errors["website_url"] = "웹사이트는 접속 주소가 필요합니다."
+        if current and current.type != "website" and _has_installer(session, current.id):
+            errors["type"] = "설치 파일을 먼저 삭제해 주세요."
+    category_id = result.get("category_id")
+    if category_id and not _lock_category(session, category_id):
+        errors["category_id"] = NO_CATEGORY
+    if errors:
+        raise AppError(ErrorCode.VALIDATION_ERROR, fields=errors)
+
+    if result.get("github_url"):
+        result["github_url"] = _normalize_github_url(result["github_url"])
+    return result | CLEARED_BY_TYPE[program_type]
+
+
+def _has_installer(session: Session, program_id: uuid.UUID) -> bool:
+    statement = select(ProgramFile.id).where(
+        ProgramFile.program_id == program_id, ProgramFile.kind == "installer"
+    )
+    return session.scalar(statement.limit(1)) is not None
+
+
+def _lock_category(session: Session, category_id: uuid.UUID) -> bool:
+    """있는 분류인지 확인하고, 저장할 때까지 지워지지 않게 한다."""
+    statement = select(Category.id).where(Category.id == category_id)
+    return session.scalar(statement.with_for_update(read=True)) is not None
+
+
+def _normalize_github_url(raw: str) -> str:
+    try:
+        owner, repo = parse_github_url(raw)
+    except ValueError:
+        message = "https://github.com/소유자/저장소 형식의 주소를 입력해 주세요."
+        raise AppError(ErrorCode.GITHUB_URL_INVALID, fields={"github_url": message}) from None
+    return f"https://github.com/{owner}/{repo}"
+
+
+def _save_tags(session: Session, program_id: uuid.UUID, names: list[str]) -> bool:
+    """프로그램의 태그를 `names`로 바꾼다. 달라진 것이 있으면 True."""
+    wanted = _tag_ids(session, names)
+    current = set(
+        session.scalars(select(ProgramTag.tag_id).where(ProgramTag.program_id == program_id))
+    )
+    if wanted == current:
+        return False
+    session.execute(
+        delete(ProgramTag).where(
+            ProgramTag.program_id == program_id, ProgramTag.tag_id.in_(current - wanted)
+        )
+    )
+    session.add_all([ProgramTag(program_id=program_id, tag_id=id) for id in wanted - current])
+    return True
+
+
+def _tag_ids(session: Session, names: list[str]) -> set[uuid.UUID]:
+    """이름에 맞는 태그. 없으면 만든다. 같은 이름인지는 DB의 정렬 규칙이 정한다 (TRD 5.1)."""
+    if not names:
+        return set()
+    find = select(Tag.name, Tag.id).where(Tag.name.in_(names))
+    known = {name.casefold() for name, _ in session.execute(find)}
+    # 이름순으로 넣어 동시에 저장하는 요청끼리 잠금 순서가 엇갈리지 않게 한다.
+    for name in sorted(names, key=str.casefold):
+        if name.casefold() not in known:
+            statement = insert(Tag).values(id=uuid.uuid7(), name=name)
+            # 다른 요청이 먼저 만들었으면 그 태그를 그대로 쓴다.
+            session.execute(statement.on_duplicate_key_update(name=Tag.name))
+    return {id for _, id in session.execute(find)}

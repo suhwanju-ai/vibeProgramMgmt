@@ -1,13 +1,17 @@
-"""입력 규칙 (API 계약 2.1, 2.7). 오류 문구는 UX 스펙 3.4와 같다."""
+"""입력 규칙 (1단계 API 계약 2.1, 2.7과 2단계 3.3~3.5, 3.8)."""
 
 import re
 import unicodedata
-from typing import Annotated
+import uuid
+from collections.abc import Callable
+from typing import Annotated, Any, Literal, get_args
+from urllib.parse import urlsplit
 
 from fastapi import Query
-from pydantic import AfterValidator, BaseModel, ConfigDict, SecretStr
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, SecretStr
 
 from app.errors import FieldError
+from app.models import ProgramStatus, ProgramType
 
 EMAIL_PATTERN = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
 GITHUB_TOKEN_PATTERN = re.compile(r"[\x21-\x7E]{20,512}")
@@ -25,7 +29,7 @@ class RequestModel(BaseModel):
 
 def _nfc(value: str, limit: int) -> str:
     """NFC로 맞추고 글자 수를 확인한다. 정규식처럼 느릴 수 있는 처리는 이 뒤에 한다."""
-    too_long = FieldError(f"{limit}자까지 입력할 수 있습니다.")
+    too_long = FieldError(f"{limit:,}자까지 입력할 수 있습니다.")
     # NFC는 길이를 1/4보다 더 줄이지 못하므로, 4배를 넘으면 바꿔 보지 않아도 한도를 넘는다.
     if len(value) > limit * 4:
         raise too_long
@@ -74,11 +78,11 @@ def _check_login_password(value: str) -> str:
     return value
 
 
-def _check_user_name(value: str) -> str:
-    value = _nfc(value.strip(), 50)
+def check_name(value: str, limit: int, message: str = "이름을 입력해 주세요.") -> str:
+    value = _nfc(value.strip(), limit)
     # 비어 보이거나 다른 이름처럼 보이게 할 수 있는 이름을 막는다.
     if all(map(_is_invisible, value)) or any(map(_is_control, value)):
-        raise FieldError("이름을 입력해 주세요.")
+        raise FieldError(message)
     return value
 
 
@@ -103,9 +107,148 @@ def _check_github_token(secret: SecretStr) -> SecretStr:
 Email = Annotated[str, AfterValidator(_check_email)]
 NewPassword = Annotated[str, AfterValidator(_check_new_password)]
 LoginPassword = Annotated[str, AfterValidator(_check_login_password)]
-UserName = Annotated[str, AfterValidator(_check_user_name)]
+UserName = Annotated[str, AfterValidator(lambda value: check_name(value, 50))]
 ResetToken = Annotated[str, AfterValidator(_check_reset_token)]
 GithubTokenText = Annotated[SecretStr, AfterValidator(_check_github_token)]
+
+# --- 프로그램 (2단계 계약 3.3~3.5, 3.8) ---
+
+LINE_BREAK = re.compile("[\n\v\f\r\x1c-\x1e\x85\u2028\u2029]")
+# 브라우저가 호스트를 다르게 읽을 수 있는 문자. "@"는 사용자 이름이나 비밀번호가 든 주소다.
+BAD_AUTHORITY = re.compile(r"[@\\\"<>^`{|}%]")
+URL_MESSAGE = "http:// 또는 https://로 시작하는 주소를 입력해 주세요."
+NO_CATEGORY = "없는 분류입니다. 다시 골라 주세요."
+
+
+def _one_line(value: str, limit: int) -> str:
+    value = _nfc(value.strip(), limit)
+    if LINE_BREAK.search(value):
+        raise FieldError("한 줄로 입력해 주세요.")
+    return value
+
+
+def _check_summary(value: str) -> str:
+    value = _one_line(value, 120)
+    if all(map(_is_invisible, value)):
+        raise FieldError("한 줄 소개를 입력해 주세요.")
+    return value
+
+
+def _null_as_empty(value: Any) -> Any:
+    """필수 문자열의 `null`은 빈 값과 같은 문구로 답한다."""
+    return "" if value is None else value
+
+
+def _blank_as_null(value: Any) -> Any:
+    """`null`이 될 수 있는 문자열은 빈 값을 `null`로 저장한다."""
+    return None if isinstance(value, str) and not value.strip() else value
+
+
+def _choice(allowed: Any, message: str) -> BeforeValidator:
+    def check(value: Any) -> Any:
+        if value not in get_args(allowed):
+            raise FieldError(message)
+        return value
+
+    return BeforeValidator(check)
+
+
+def _check_url(value: str | None) -> str | None:
+    if value is None:
+        return None
+    try:
+        value = _nfc(value.strip(), 2048)
+        parts = urlsplit(value)
+        _ = parts.port  # 틀린 포트면 ValueError
+    except ValueError:
+        raise FieldError(URL_MESSAGE) from None
+    if (
+        parts.scheme not in ("http", "https")
+        or not parts.hostname
+        or BAD_AUTHORITY.search(parts.netloc)
+        or any(map(_is_invisible, value))
+    ):
+        raise FieldError(URL_MESSAGE)
+    return value
+
+
+def _check_category_id(value: Any) -> Any:
+    value = _blank_as_null(value)
+    if isinstance(value, str):
+        try:
+            return uuid.UUID(value.strip())
+        except ValueError:
+            raise FieldError(NO_CATEGORY) from None
+    return value
+
+
+def _check_items(
+    limit: int, max_length: int, too_many: str, *, merge: bool = False
+) -> BeforeValidator:
+    """문자열 배열. 첫 오류에서 멈춰, 항목이 아주 많은 본문도 끝까지 검사하지 않는다.
+
+    `merge`(태그)는 대소문자만 다른 항목을 먼저 온 표기로 합친 뒤 개수를 센다. 태그는 여러 회원이
+    함께 쓰므로, 같아 보이는 다른 표기가 저장되지 않게 제어 문자와 보이지 않는 문자도 거절한다.
+    """
+
+    def check(value: Any) -> Any:
+        if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+            raise FieldError("입력값이 올바르지 않습니다.")
+        items: list[str] = []
+        seen: set[str] = set()
+        for raw in value:
+            item = _one_line(raw, max_length)
+            if all(map(_is_invisible, item)):
+                raise FieldError("빈 항목은 넣을 수 없습니다.")
+            if merge:
+                if any(map(_is_control, item)) or BLANK_PATTERN.search(item):
+                    raise FieldError("입력값이 올바르지 않습니다.")
+                if item.casefold() in seen:
+                    continue
+                seen.add(item.casefold())
+            items.append(item)
+            if len(items) > limit:
+                raise FieldError(too_many)
+        return items
+
+    return BeforeValidator(check)
+
+
+def _unique[T](values: list[T]) -> list[T]:
+    return list(dict.fromkeys(values))
+
+
+def _text(limit: int) -> Callable[[str], str]:
+    return lambda value: _nfc(value.strip(), limit)
+
+
+ProgramName = Annotated[
+    str, BeforeValidator(_null_as_empty), AfterValidator(lambda value: check_name(value, 100))
+]
+ProgramTypeChoice = Annotated[ProgramType, _choice(ProgramType, "종류를 골라 주세요.")]
+ProgramSummary = Annotated[str, BeforeValidator(_null_as_empty), AfterValidator(_check_summary)]
+ProgramStatusChoice = Annotated[ProgramStatus, _choice(ProgramStatus, "상태를 골라 주세요.")]
+CategoryId = Annotated[uuid.UUID | None, BeforeValidator(_check_category_id)]
+Markdown = Annotated[str, AfterValidator(_text(10_000))]
+Features = Annotated[list[str], _check_items(20, 200, "20개까지 입력할 수 있습니다.")]
+TechStack = Annotated[list[str], _check_items(30, 50, "기술 스택은 30개까지 넣을 수 있습니다.")]
+Tags = Annotated[list[str], _check_items(10, 30, "태그는 10개까지 넣을 수 있습니다.", merge=True)]
+Version = Annotated[
+    Annotated[str, AfterValidator(_text(50))] | None, BeforeValidator(_blank_as_null)
+]
+WebUrl = Annotated[str | None, BeforeValidator(_blank_as_null), AfterValidator(_check_url)]
+SupportedOs = Annotated[
+    list[Literal["windows", "macos", "linux", "android", "ios"]], AfterValidator(_unique)
+]
+# 형식은 다른 입력 오류가 없을 때 서비스가 검사한다. 422가 GITHUB_URL_INVALID보다 먼저다.
+GithubUrlText = Annotated[str | None, BeforeValidator(_blank_as_null)]
+
+
+class StoreUrls(RequestModel):
+    google_play: WebUrl = None
+    app_store: WebUrl = None
+    other: WebUrl = None
+
 
 # 목록의 쿼리 (API 계약 2.6)
 PageNumber = Annotated[int, Query(ge=1)]

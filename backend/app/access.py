@@ -1,23 +1,35 @@
 """공개 범위와 권한 판단. 라우터에서 따로 비교하지 않고 이 모듈만 쓴다 (TRD 6.5)."""
 
+import uuid
 from typing import Annotated
 
 from fastapi import Depends, Request
+from sqlalchemy import ColumnElement, and_, or_, select, true
+from sqlalchemy.orm import Session
 
 from app.db import SessionDep
 from app.errors import AppError, ErrorCode
-from app.models import User
+from app.models import Program, User
 from app.services.sessions import find_session_user, read_session_cookie
 
 
-def require_member(request: Request, session: SessionDep) -> User:
-    """로그인한 활성 회원(관리자 포함). 아니면 401."""
+def get_viewer(request: Request, session: SessionDep) -> User | None:
+    """요청한 활성 회원. 쿠키가 없거나 만료되었거나 틀리면 방문자(None)다."""
     token = read_session_cookie(request)
     user = find_session_user(session, token) if token else None
-    if not user:
-        raise AppError(ErrorCode.UNAUTHENTICATED)
-    request.state.user_id = str(user.id)  # 접속 로그에 남는다.
+    if user:
+        request.state.user_id = str(user.id)  # 접속 로그에 남는다.
     return user
+
+
+CurrentViewer = Annotated[User | None, Depends(get_viewer)]
+
+
+def require_member(viewer: CurrentViewer) -> User:
+    """로그인한 활성 회원(관리자 포함). 아니면 401."""
+    if not viewer:
+        raise AppError(ErrorCode.UNAUTHENTICATED)
+    return viewer
 
 
 CurrentMember = Annotated[User, Depends(require_member)]
@@ -33,9 +45,77 @@ def require_admin(user: CurrentMember) -> User:
 CurrentAdmin = Annotated[User, Depends(require_admin)]
 
 
-def recheck_admin(user: User | None) -> None:
-    """요청을 확인한 뒤에 정지된 관리자를 막는다. 행을 잠그고 다시 읽은 회원을 넘긴다."""
+def recheck_member(user: User | None) -> User:
+    """요청을 확인한 뒤에 정지된 회원을 막는다. 행을 잠그고 다시 읽은 회원을 넘긴다."""
     if not user or user.status != "active":
         raise AppError(ErrorCode.UNAUTHENTICATED)
-    if user.role != "admin":
+    return user
+
+
+def lock_member(session: Session, member_id: uuid.UUID) -> User:
+    """쓰기 트랜잭션의 첫 단계. 요청한 회원의 행을 잠그고 아직 활성인지 확인한다."""
+    return recheck_member(session.get(User, member_id, with_for_update=True))
+
+
+def recheck_admin(user: User | None) -> None:
+    """`recheck_member`에 더해 관리자인지 확인한다."""
+    if recheck_member(user).role != "admin":
         raise AppError(ErrorCode.FORBIDDEN)
+
+
+# --- 프로그램 (API 계약 2장) ---
+
+
+def visible_to(viewer: User | None) -> ColumnElement[bool]:
+    """`viewer`가 볼 수 있는 `Program`의 조건. 상세, 목록, 개수, 파일, 같은 주소 확인이 함께 쓴다.
+
+    `Program`이 들어 있는 조회의 `where`에 그대로 넣는다. 파일은 `Program`과 조인해서 쓴다.
+    소유자의 상태는 조건 안에서 확인하므로 `User`를 조인하지 않아도 된다.
+    """
+    if viewer and viewer.role == "admin":
+        return true()
+    shown = ("public", "members") if viewer else ("public",)
+    active_owners = select(User.id).where(User.status == "active")
+    condition = and_(Program.visibility.in_(shown), Program.owner_id.in_(active_owners))
+    return or_(Program.owner_id == viewer.id, condition) if viewer else condition
+
+
+def can_edit(viewer: User | None, program: Program) -> bool:
+    """볼 수 있는 프로그램을 바꿀 수도 있는지. 소유자와 관리자만 바꾼다."""
+    return viewer is not None and (viewer.role == "admin" or viewer.id == program.owner_id)
+
+
+def find_visible_program(
+    session: Session, viewer: User | None, program_id: uuid.UUID, *, for_update: bool = False
+) -> Program:
+    """없거나 볼 수 없으면 똑같이 404."""
+    statement = select(Program).where(Program.id == program_id, visible_to(viewer))
+    if for_update:
+        statement = statement.with_for_update()
+    program = session.scalar(statement)
+    if not program:
+        raise AppError(ErrorCode.NOT_FOUND)
+    return program
+
+
+def find_editable_program(
+    session: Session, member: User, program_id: uuid.UUID, *, for_update: bool = False
+) -> Program:
+    """볼 수 없으면 404, 볼 수만 있으면 403.
+
+    쓰기 트랜잭션에서는 `lock_member`로 회원 행을 먼저 잠근 뒤 `for_update=True`로 부른다.
+    """
+    program = find_visible_program(session, member, program_id, for_update=for_update)
+    if not can_edit(member, program):
+        raise AppError(ErrorCode.FORBIDDEN)
+    return program
+
+
+def require_editable_program(
+    program_id: uuid.UUID, member: CurrentMember, session: SessionDep
+) -> Program:
+    """본문을 검사하기 전에 401, 404, 403으로 답한다. 쓰기 전에 트랜잭션 안에서 다시 확인한다."""
+    return find_editable_program(session, member, program_id)
+
+
+EditableProgram = Annotated[Program, Depends(require_editable_program)]
