@@ -505,14 +505,18 @@ class ModelDraft(BaseModel):
 | HTTP | 코드 | 뜻 |
 |---|---|---|
 | 400 | `GITHUB_URL_INVALID` | GitHub 저장소 주소가 아님 |
+| 400 | `RESET_TOKEN_INVALID` | 재설정 링크가 틀렸거나 만료됨 |
 | 401 | `UNAUTHENTICATED`, `INVALID_CREDENTIALS` | 로그인 필요, 로그인 실패 |
 | 403 | `FORBIDDEN`, `ORIGIN_MISMATCH`, `ACCOUNT_PENDING`, `ACCOUNT_SUSPENDED` | 권한 없음, 출처 불일치, 승인 대기, 정지 |
 | 404 | `NOT_FOUND` | 없거나 볼 수 없음 |
-| 409 | `IMPORT_IN_PROGRESS`, `DUPLICATE_GITHUB_URL`, `EDIT_CONFLICT`, `PRIVATE_SOURCE_CONFIRM_REQUIRED`, `LAST_ADMIN` | 현재 상태와 충돌 |
+| 405 | `METHOD_NOT_ALLOWED` | 지원하지 않는 메서드 |
+| 409 | `IMPORT_IN_PROGRESS`, `DUPLICATE_GITHUB_URL`, `EDIT_CONFLICT`, `PRIVATE_SOURCE_CONFIRM_REQUIRED`, `LAST_ADMIN`, `MAIL_CONFIGURED` | 현재 상태와 충돌 |
 | 413 | `FILE_TOO_LARGE`, `QUOTA_EXCEEDED` | 파일 크기, 회원 용량 초과 |
 | 415 | `FILE_TYPE_NOT_ALLOWED` | 허용하지 않는 형식 |
 | 422 | `VALIDATION_ERROR` | 입력 오류 |
 | 429 | `RATE_LIMITED`, `IMPORT_DAILY_LIMIT` | 횟수 초과 |
+| 500 | `INTERNAL_ERROR` | 서버 오류 |
+| 503 | `SERVICE_UNAVAILABLE` | 상태 점검 실패 |
 
 GitHub와 ModelDock 오류는 HTTP 오류가 아니라 작업의 `error_code`로 전달합니다.
 
