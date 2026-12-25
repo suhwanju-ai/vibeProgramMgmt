@@ -16,8 +16,9 @@ from app.config import Settings
 from app.db import make_engine, make_session_factory
 from app.errors import AppError, ErrorCode, error_response, register_error_handlers
 from app.logs import configure_logging, request_id_var
-from app.routers import auth, health, me
+from app.routers import admin, auth, health, me
 from app.security import OriginMiddleware, RateLimiter
+from app.services.mailer import MailQueue
 from app.spa import SpaFiles
 
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
@@ -110,7 +111,9 @@ def create_app(settings: Settings | None = None, frontend_dist: Path = FRONTEND_
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        app.state.mail_queue = MailQueue()
         yield
+        app.state.mail_queue.close()
         engine.dispose()
 
     # API 문서는 개발 환경(COOKIE_SECURE=false)에서만 연다.
@@ -134,6 +137,7 @@ def create_app(settings: Settings | None = None, frontend_dist: Path = FRONTEND_
     app.include_router(health.router)
     app.include_router(auth.router)
     app.include_router(me.router)
+    app.include_router(admin.router)
 
     # 맞는 경로가 없을 때만 화면을 준다. 화면을 빌드하지 않은 개발 환경에서는 404다.
     if (frontend_dist / "index.html").is_file():

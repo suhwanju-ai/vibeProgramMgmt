@@ -1,23 +1,12 @@
 import { z } from "zod";
 
 import { api } from "../../api/client";
-import {
-  countCharacters,
-  emailField,
-  maxCharacters,
-  requiredPassword,
-  requiredText,
-} from "./fields";
+import { emailField, maxCharacters, newPasswordField, requiredText } from "./fields";
 
 export const signupSchema = z.object({
   name: requiredText("이름을 입력해 주세요.").check(maxCharacters(50)),
   email: emailField,
-  password: requiredPassword
-    .refine((value) => countCharacters(value) >= 10, {
-      error: "10자 이상 입력해 주세요.",
-      abort: true,
-    })
-    .check(maxCharacters(128)),
+  password: newPasswordField,
 });
 
 export type SignupInput = z.output<typeof signupSchema>;

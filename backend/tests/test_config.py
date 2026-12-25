@@ -122,7 +122,33 @@ def test_smtp_needs_from(env: pytest.MonkeyPatch) -> None:
     assert "SMTP_FROM" in str(caught.value)
     assert "sensitive" not in str(caught.value)
     env.setenv("SMTP_FROM", "portal@example.com")
+    with pytest.raises(ValidationError, match="SMTP_USER"):
+        Settings()
+    env.setenv("SMTP_USER", "portal")
     assert Settings().smtp_host == "smtp.example.com"
+
+
+@pytest.mark.parametrize("value", ["portal@example.com", "프로그램 포털 <portal@example.com>"])
+def test_valid_mail_from(env: pytest.MonkeyPatch, value: str) -> None:
+    env.setenv("SMTP_FROM", value)
+    assert Settings().smtp_from == value
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "portal",
+        "포털@example.com",
+        "a@example.com, b@example.com",
+        "a@example.com\r\nBcc: b@example.com",
+        "포털\r\nBcc: b <a@example.com>",
+        "포털 <a@example.com> x",
+    ],
+)
+def test_invalid_mail_from(env: pytest.MonkeyPatch, value: str) -> None:
+    env.setenv("SMTP_FROM", value)
+    with pytest.raises(ValidationError):
+        Settings()
 
 
 def test_secrets_are_hidden_in_repr(env: pytest.MonkeyPatch) -> None:

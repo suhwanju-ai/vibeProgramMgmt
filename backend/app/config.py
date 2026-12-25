@@ -1,5 +1,6 @@
 """환경 변수 (TRD 12.2). 필수 값이 없거나 형식이 틀리면 서버가 시작되지 않는다."""
 
+import re
 from ipaddress import ip_network
 from pathlib import Path
 from typing import Annotated, Self
@@ -10,6 +11,12 @@ from pydantic import AfterValidator, BeforeValidator, Field, SecretStr, model_va
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 DEFAULT_PORTS = {"http": 80, "https": 443}
+# 메일 헤더에서 다른 뜻이 있는 문자(괄호, 쉼표, 따옴표 등)가 없는 주소
+_ATOM = r"""[^\s\x00-\x1f\x7f@<>()\[\],;:\\"]+"""
+MAIL_ADDRESS = f"{_ATOM}@{_ATOM}"
+MAIL_FROM = re.compile(
+    rf"""(?P<bare>{MAIL_ADDRESS})|(?P<name>[^\x00-\x1f\x7f@<>"]*?) *<(?P<address>{MAIL_ADDRESS})>"""
+)
 
 
 def _check_origin(value: str) -> str:
@@ -58,6 +65,13 @@ def _check_proxies(value: str) -> str:
     return value
 
 
+def _check_mail_from(value: str) -> str:
+    match = MAIL_FROM.fullmatch(value)
+    if not match or not (match["address"] or match["bare"]).isascii():
+        raise ValueError("portal@example.com 또는 포털 <portal@example.com>처럼 써야 합니다.")
+    return value
+
+
 FernetKey = Annotated[SecretStr, AfterValidator(_check_fernet_key)]
 Port = Annotated[int, Field(ge=1, le=65535)]
 
@@ -89,7 +103,7 @@ class Settings(BaseSettings):
     smtp_port: Port = 587
     smtp_user: str | None = None
     smtp_password: SecretStr | None = None
-    smtp_from: str | None = None
+    smtp_from: Annotated[str, AfterValidator(_check_mail_from)] | None = None
 
     @model_validator(mode="after")
     def _check_cookie(self) -> Self:
@@ -102,4 +116,6 @@ class Settings(BaseSettings):
     def _check_smtp(self) -> Self:
         if self.smtp_host and not self.smtp_from:
             raise ValueError("SMTP_HOST를 쓰려면 SMTP_FROM이 필요합니다.")
+        if bool(self.smtp_user) != bool(self.smtp_password):
+            raise ValueError("SMTP_USER와 SMTP_PASSWORD는 함께 써야 합니다.")
         return self

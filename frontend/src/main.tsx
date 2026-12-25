@@ -7,9 +7,11 @@ import { createBrowserRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
 
 import { createQueryClient } from "./api/query-client";
+import { watchResetLink } from "./features/auth/reset-link";
 import { routes } from "./routes";
 
 const queryClient = createQueryClient();
+watchResetLink();
 const router = createBrowserRouter(routes);
 
 const root = document.getElementById("root");

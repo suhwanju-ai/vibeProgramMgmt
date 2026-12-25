@@ -1,13 +1,16 @@
-"""가입, 로그인, 로그아웃 (API 계약 3.2~3.4)."""
+"""가입, 로그인, 로그아웃, 비밀번호 재설정 (API 계약 3.2~3.4, 3.6, 3.7)."""
 
-from fastapi import APIRouter, Request, Response
+from functools import partial
+
+from fastapi import APIRouter, BackgroundTasks, Request, Response
 from pydantic import Field
 
 from app.db import SessionDep
 from app.errors import AppError, ErrorCode
-from app.inputs import Email, LoginPassword, NewPassword, RequestModel, UserName
+from app.inputs import Email, LoginPassword, NewPassword, RequestModel, ResetToken, UserName
 from app.routers.me import Me, describe_me
 from app.security import ClientIpDep, HashBusyError, RateLimiterDep, RateRule
+from app.services.password_reset import mail_reset_link, reset_password
 from app.services.sessions import (
     delete_session_cookie,
     log_in,
@@ -24,6 +27,8 @@ SIGNUP_IP = RateRule("signup-ip", limit=5, window_seconds=3600)
 LOGIN_ATTEMPT_IP = RateRule("login-attempt-ip", limit=100, window_seconds=900)
 LOGIN_IP = RateRule("login-ip", limit=50, window_seconds=900)
 LOGIN_IP_EMAIL = RateRule("login-ip-email", limit=5, window_seconds=900)
+RESET_EMAIL = RateRule("reset-email", limit=3, window_seconds=3600)
+RESET_IP = RateRule("reset-ip", limit=10, window_seconds=3600)
 LOGIN_LIMITED = "로그인 시도가 많습니다. 잠시 뒤 다시 시도해 주세요."
 
 
@@ -36,6 +41,15 @@ class SignupRequest(RequestModel):
 class LoginRequest(RequestModel):
     email: Email
     password: LoginPassword = Field(repr=False)
+
+
+class ResetRequest(RequestModel):
+    email: Email
+
+
+class ResetConfirmRequest(RequestModel):
+    token: ResetToken = Field(repr=False)
+    password: NewPassword = Field(repr=False)
 
 
 @router.post("/signup", status_code=202)
@@ -108,3 +122,35 @@ def logout(request: Request, response: Response, session: SessionDep) -> None:
     if token := read_session_cookie(request):
         log_out(session, token)
     delete_session_cookie(response, request.app.state.settings)
+
+
+@router.post("/password-reset", status_code=202)
+def request_password_reset(
+    body: ResetRequest,
+    request: Request,
+    background: BackgroundTasks,
+    limiter: RateLimiterDep,
+    ip: ClientIpDep,
+) -> dict[str, str]:
+    # 가입 여부와 관계없이 세고, 여기서는 회원을 조회하지 않는다.
+    limiter.acquire((RESET_EMAIL, body.email), (RESET_IP, ip))
+    state = request.app.state
+    if not state.settings.smtp_host:
+        return {
+            "delivery": "admin",
+            "message": "메일을 보낼 수 없습니다. 관리자에게 재설정 링크를 요청해 주세요.",
+        }
+    job = partial(mail_reset_link, state.session_factory, state.settings, body.email)
+    background.add_task(state.mail_queue.submit, job)  # 응답을 보낸 뒤에 줄을 세운다.
+    return {
+        "delivery": "email",
+        "message": "가입된 이메일이면 재설정 링크를 보냈습니다. 30분 안에 사용해 주세요.",
+    }
+
+
+@router.post("/password-reset/confirm", status_code=204)
+def confirm_password_reset(
+    body: ResetConfirmRequest, request: Request, session: SessionDep
+) -> None:
+    user_id = reset_password(session, token=body.token, password=body.password)
+    request.state.user_id = str(user_id)

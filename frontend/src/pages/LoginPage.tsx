@@ -14,13 +14,16 @@ const notices = {
     message: "로그아웃했습니다.",
     className: "border-success bg-success-bg text-success",
   },
+  "password-changed": {
+    message: "비밀번호를 바꿨습니다. 새 비밀번호로 로그인해 주세요.",
+    className: "border-success bg-success-bg text-success",
+  },
   "session-ended": {
     message: "로그인이 끝났습니다. 다시 로그인해 주세요.",
     className: "border-info bg-info-bg text-info",
   },
 };
 
-/** 로그인. `비밀번호를 잊으셨나요?` 링크는 재설정 화면을 만드는 #4에서 더한다. */
 export function LoginPage() {
   const queryClient = useQueryClient();
   const [view, setView] = useState<"form" | "pending" | "returned">("form");
@@ -48,12 +51,19 @@ export function LoginPage() {
         onPending={() => setView("pending")}
         onFailure={() => setNoticeKind(undefined)}
       />
-      <p>
-        계정이 없나요?{" "}
-        <Link to="/signup" className={textLinkClass}>
-          가입 신청
-        </Link>
-      </p>
+      <div>
+        <p>
+          <Link to="/reset-password" className={textLinkClass}>
+            비밀번호를 잊으셨나요?
+          </Link>
+        </p>
+        <p>
+          계정이 없나요?{" "}
+          <Link to="/signup" className={textLinkClass}>
+            가입 신청
+          </Link>
+        </p>
+      </div>
     </AuthPanel>
   );
 }
