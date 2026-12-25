@@ -9,16 +9,19 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from starlette.datastructures import MutableHeaders
+from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.config import Settings
 from app.db import make_engine, make_session_factory
 from app.errors import AppError, ErrorCode, error_response, register_error_handlers
 from app.logs import configure_logging, request_id_var
-from app.routers import health
+from app.routers import auth, health
 from app.spa import SpaFiles
 
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+
+MAX_BODY_BYTES = 64 * 1024
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +73,35 @@ class RequestMiddleware:
             request_id_var.reset(token)
 
 
+class BodyLimitMiddleware:
+    """본문이 `MAX_BODY_BYTES`를 넘으면 읽기를 멈추고 422로 답한다.
+
+    본문을 직접 읽는 파일 올리기는 읽기 전에 `request.state.max_body_bytes`로 한도를 바꾼다.
+    FastAPI의 `max_body_size`는 오류를 일반 텍스트 413으로 바꿔 계약 2.4의 형식을 지킬 수 없다.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        state = scope.setdefault("state", {})
+        received = 0
+
+        async def receive_with_limit() -> Message:
+            nonlocal received
+            message = await receive()
+            received += len(message.get("body", b""))
+            if received > state.get("max_body_bytes", MAX_BODY_BYTES):
+                raise HTTPException(413)  # errors.py가 VALIDATION_ERROR로 바꾼다.
+            return message
+
+        await self.app(scope, receive_with_limit, send)
+
+
 def create_app(settings: Settings | None = None, frontend_dist: Path = FRONTEND_DIST) -> FastAPI:
     configure_logging()
     settings = settings or Settings()
@@ -93,9 +125,11 @@ def create_app(settings: Settings | None = None, frontend_dist: Path = FRONTEND_
     app.state.settings = settings
     app.state.session_factory = make_session_factory(engine)
 
-    app.add_middleware(RequestMiddleware)
+    app.add_middleware(BodyLimitMiddleware)
+    app.add_middleware(RequestMiddleware)  # 나중에 더한 것이 바깥이다.
     register_error_handlers(app)
     app.include_router(health.router)
+    app.include_router(auth.router)
 
     # 맞는 경로가 없을 때만 화면을 준다. 화면을 빌드하지 않은 개발 환경에서는 404다.
     if (frontend_dist / "index.html").is_file():

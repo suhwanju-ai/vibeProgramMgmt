@@ -66,3 +66,27 @@ export function describeError(error: unknown): { message: string; requestId?: st
   }
   return { message: error.message, requestId: error.requestId };
 }
+
+const seoulTime = new Intl.DateTimeFormat("ko-KR", {
+  timeZone: "Asia/Seoul",
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+});
+const seoulDate = new Intl.DateTimeFormat("ko-KR", {
+  timeZone: "Asia/Seoul",
+  dateStyle: "short",
+});
+
+/** `RATE_LIMITED`를 다시 시도할 수 있는 한국 시각(분 단위 올림). 알 수 없으면 `undefined`다. */
+export function describeRetryTime(error: unknown, now: Date): string | undefined {
+  if (!(error instanceof ApiError) || error.code !== "RATE_LIMITED") return undefined;
+  if (error.retryAfterSeconds === undefined) return undefined;
+
+  const minute = 60_000;
+  const retryAt = new Date(
+    Math.ceil((now.getTime() + error.retryAfterSeconds * 1000) / minute) * minute,
+  );
+  const tomorrow = seoulDate.format(retryAt) === seoulDate.format(now) ? "" : "내일 ";
+  return `${tomorrow}${seoulTime.format(retryAt)} 이후 다시 시도할 수 있습니다.`;
+}

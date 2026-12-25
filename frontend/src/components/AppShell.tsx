@@ -4,8 +4,8 @@ import { Link, Outlet, ScrollRestoration, useLocation } from "react-router";
 import { PORTAL_NAME } from "../brand";
 
 /**
- * 로그인 전 화면 틀. 로그인·가입 버튼은 그 화면을 만드는 이슈(#2, #3)에서,
- * 로그인 후의 사이드바와 아래쪽 탭은 세션이 생기는 이슈(#3)에서 더한다.
+ * 로그인 전 화면 틀. 로그인 버튼과 로그인 후의 사이드바, 아래쪽 탭은
+ * 로그인 화면과 세션을 만드는 #3에서 더한다.
  */
 export function AppShell() {
   const { pathname } = useLocation();
@@ -33,7 +33,7 @@ export function AppShell() {
         본문으로 건너뛰기
       </a>
       <header className="border-b border-line bg-surface">
-        <div className="mx-auto flex min-h-14 max-w-page items-center px-4 md:min-h-16 md:px-8">
+        <div className="mx-auto flex min-h-14 max-w-page items-center justify-between gap-4 px-4 md:min-h-16 md:px-8">
           <Link to="/" className="flex min-h-11 items-center gap-3 text-heading">
             <span
               aria-hidden="true"
@@ -43,6 +43,14 @@ export function AppShell() {
             </span>
             {PORTAL_NAME}
           </Link>
+          {pathname !== "/signup" && (
+            <Link
+              to="/signup"
+              className="inline-flex min-h-11 shrink-0 items-center rounded-control px-3 text-label text-primary transition-colors hover:bg-paper"
+            >
+              가입
+            </Link>
+          )}
         </div>
       </header>
       <main

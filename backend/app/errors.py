@@ -84,7 +84,7 @@ def error_response(error: AppError) -> JSONResponse:
     )
 
 
-def _field_message(error: Mapping[str, Any]) -> str:
+def field_message(error: Mapping[str, Any]) -> str:
     # 라이브러리가 던진 오류 문구에는 입력값이 섞일 수 있어 직접 쓴 문구만 내보낸다.
     cause = error.get("ctx", {}).get("error")
     if isinstance(cause, FieldError):
@@ -105,7 +105,7 @@ def _validation_error(errors: Sequence[Mapping[str, Any]]) -> AppError:
         loc = error["loc"]
         # 깨진 JSON의 loc에는 항목 이름 대신 글자 위치(숫자)가 온다.
         if len(loc) > 1 and isinstance(loc[1], str):
-            fields.setdefault(loc[1], _field_message(error))
+            fields.setdefault(loc[1], field_message(error))
     return AppError(ErrorCode.VALIDATION_ERROR, fields=fields)
 
 
