@@ -4,6 +4,7 @@ import re
 import unicodedata
 from typing import Annotated
 
+from fastapi import Query
 from pydantic import AfterValidator, BaseModel, ConfigDict
 
 from app.errors import FieldError
@@ -93,3 +94,8 @@ NewPassword = Annotated[str, AfterValidator(_check_new_password)]
 LoginPassword = Annotated[str, AfterValidator(_check_login_password)]
 UserName = Annotated[str, AfterValidator(_check_user_name)]
 ResetToken = Annotated[str, AfterValidator(_check_reset_token)]
+
+# 목록의 쿼리 (API 계약 2.6)
+PageNumber = Annotated[int, Query(ge=1)]
+PageSize = Annotated[int, Query(ge=1, le=100)]
+DEFAULT_PAGE_SIZE = 24

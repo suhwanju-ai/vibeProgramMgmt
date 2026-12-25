@@ -2,6 +2,9 @@
 
 토큰을 만들 때도 쓸 때도 회원 행을 먼저 잠근다. 그래서 한 회원의 일은 차례로 처리되고, 로그인과
 겹쳐도 지운 뒤에 옛 비밀번호로 만든 세션이 끼어들지 않는다.
+
+관리자를 정지하면 토큰의 회원 행을 잠그지 않고 모든 토큰을 지운다(`users.change_status`). 이와
+엇갈리지 않게 토큰 행은 기본 키로만 잠근다.
 """
 
 import logging
@@ -9,9 +12,10 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import ColumnElement, delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.access import recheck_admin
 from app.config import Settings
 from app.db import run_transaction
 from app.errors import AppError, ErrorCode
@@ -40,17 +44,30 @@ class ResetLink:
     expires_at: datetime
 
 
-def create_reset_link(session: Session, settings: Settings, user_id: uuid.UUID) -> ResetLink:
+def create_reset_link(
+    session: Session, settings: Settings, user_id: uuid.UUID, *, actor_id: uuid.UUID | None
+) -> ResetLink:
     """새 링크를 만들고 이전 링크를 무효로 한다. 회원이 없으면 NOT_FOUND를 던진다.
 
+    `actor_id`는 링크를 만드는 관리자다. 회원이 메일로 요청했으면 None이다.
     이전 토큰을 지우므로 만료된 행도 회원마다 하나를 넘지 않아 따로 정리하지 않는다.
     """
     token = new_token()
 
     def replace(session: Session) -> datetime:
-        if not session.get(User, user_id, with_for_update=True):
+        ids = [user_id, actor_id] if actor_id else [user_id]
+        locked = session.scalars(
+            select(User).where(User.id.in_(ids)).order_by(User.id).with_for_update()
+        )
+        users = {user.id: user for user in locked}
+        if actor_id:  # 기다리는 동안 정지된 관리자에게 링크를 주지 않는다.
+            recheck_admin(users.get(actor_id))
+        if user_id not in users:
             raise AppError(ErrorCode.NOT_FOUND)
-        session.execute(delete(PasswordResetToken).where(PasswordResetToken.user_id == user_id))
+        old = session.scalars(
+            select(PasswordResetToken.id).where(PasswordResetToken.user_id == user_id)
+        ).all()
+        session.execute(delete(PasswordResetToken).where(PasswordResetToken.id.in_(old)))
         expires_at = utcnow() + RESET_LIFETIME
         session.add(
             PasswordResetToken(user_id=user_id, token_hash=hash_token(token), expires_at=expires_at)
@@ -72,7 +89,7 @@ def mail_reset_link(factory: sessionmaker[Session], settings: Settings, email: s
         user_id = session.scalar(select(User.id).where(User.email == email))
         if not user_id:
             return
-        link = create_reset_link(session, settings, user_id)
+        link = create_reset_link(session, settings, user_id, actor_id=None)
     # 연결을 돌려준 뒤에 보낸다.
     extra = {"user_id": str(user_id)}
     try:
@@ -85,17 +102,17 @@ def mail_reset_link(factory: sessionmaker[Session], settings: Settings, email: s
 
 def reset_password(session: Session, *, token: str, password: str) -> uuid.UUID:
     """토큰을 써서 비밀번호를 바꾸고 회원의 세션을 모두 지운다. 회원 상태는 그대로다 [K-9]."""
-    token_hash = hash_token(token)
     # 틀린 토큰으로 비싼 해시를 시키지 못하게 먼저 확인한다.
-    user_id = _find_token(session, token_hash).user_id
+    found = _find_token(session, PasswordResetToken.token_hash == hash_token(token))
+    token_id, user_id = found.id, found.user_id
     session.rollback()  # 해시 자리를 기다리는 동안 DB 연결을 잡고 있지 않는다.
     # 토큰을 쓰기 전에 해시한다. 서버가 바빠 429가 되어도 링크를 다시 쓸 수 있다.
     password_hash = hash_password(password)
 
     def save(session: Session) -> None:
         user = session.get_one(User, user_id, with_for_update=True)
-        # 해시하는 사이에 다른 요청이 썼거나 새 링크로 바뀌었는지, 잠근 뒤 다시 확인한다.
-        found = _find_token(session, token_hash)
+        # 해시하는 사이에 쓰였거나, 새 링크로 바뀌었거나, 정지로 지워졌는지 잠근 뒤 다시 확인한다.
+        found = _find_token(session, PasswordResetToken.id == token_id, lock=True)
         found.used_at = utcnow()
         user.password_hash = password_hash
         session.execute(delete(UserSession).where(UserSession.user_id == user_id))
@@ -104,14 +121,15 @@ def reset_password(session: Session, *, token: str, password: str) -> uuid.UUID:
     return user_id
 
 
-def _find_token(session: Session, token_hash: bytes) -> PasswordResetToken:
-    found = session.scalar(
-        select(PasswordResetToken).where(
-            PasswordResetToken.token_hash == token_hash,
-            PasswordResetToken.used_at.is_(None),
-            PasswordResetToken.expires_at > utcnow(),
-        )
+def _find_token(
+    session: Session, condition: ColumnElement[bool], *, lock: bool = False
+) -> PasswordResetToken:
+    statement = select(PasswordResetToken).where(
+        condition,
+        PasswordResetToken.used_at.is_(None),
+        PasswordResetToken.expires_at > utcnow(),
     )
+    found = session.scalar(statement.with_for_update() if lock else statement)
     if not found:
         raise AppError(ErrorCode.RESET_TOKEN_INVALID)
     return found
