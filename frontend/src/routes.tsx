@@ -4,6 +4,7 @@ import { AppShell } from "./components/AppShell";
 import { CrashPage } from "./pages/CrashPage";
 import { HomePage } from "./pages/HomePage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { SignupPage } from "./pages/SignupPage";
 
 export const routes: RouteObject[] = [
   {
@@ -16,6 +17,7 @@ export const routes: RouteObject[] = [
         ErrorBoundary: CrashPage,
         children: [
           { index: true, Component: HomePage },
+          { path: "signup", Component: SignupPage },
           { path: "*", Component: NotFoundPage },
         ],
       },

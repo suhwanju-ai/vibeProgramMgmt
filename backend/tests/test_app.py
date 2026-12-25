@@ -8,14 +8,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, ConfigDict, field_validator
+from starlette.types import Message, Receive, Scope, Send
 
 from app.config import Settings
 from app.errors import AppError, ErrorCode, FieldError
 from app.logs import configure_logging
-from app.main import create_app
+from app.main import MAX_BODY_BYTES, create_app
 from tests.conftest import make_settings
 
 LogLines = list[dict[str, Any]]
@@ -185,6 +186,64 @@ def test_unhandled_error(error_client: TestClient, capsys: pytest.CaptureFixture
     assert (access["path"], access["status"]) == ("/api/test/crash", 500)
     request_id = response.json()["error"]["request_id"]
     assert crash["request_id"] == access["request_id"] == request_id
+
+
+# --- 본문 크기 ---
+
+
+@pytest.fixture
+def upload_client(error_client: TestClient, app: FastAPI) -> TestClient:
+    @app.put("/api/test/upload")
+    async def upload(request: Request) -> int:
+        request.state.max_body_bytes = 2 * MAX_BODY_BYTES
+        return sum([len(chunk) async for chunk in request.stream()])
+
+    return error_client
+
+
+def test_body_size_limit(error_client: TestClient) -> None:
+    body = b'{"name": "a"}'
+    headers = {"Content-Type": "application/json"}
+    exact = body.ljust(MAX_BODY_BYTES)
+    assert error_client.post("/api/test/items", content=exact, headers=headers).status_code == 200
+
+    response = error_client.post("/api/test/items", content=exact + b" ", headers=headers)
+    assert_error(response, 422, "VALIDATION_ERROR", {})
+
+
+def test_body_size_limit_stops_reading_without_content_length(error_client: TestClient) -> None:
+    sent = 0
+
+    async def app(scope: Scope, receive: Receive, send: Send) -> None:
+        async def endless() -> Message:
+            nonlocal sent
+            sent += 1
+            return {"type": "http.request", "body": b" " * 1024, "more_body": True}
+
+        await error_client.app(scope, endless, send)
+
+    response = TestClient(app).post(
+        "/api/test/items", content=b"", headers={"Content-Type": "application/json"}
+    )
+    assert_error(response, 422, "VALIDATION_ERROR", {})
+    assert sent == MAX_BODY_BYTES // 1024 + 1
+
+
+def test_upload_can_raise_body_limit(upload_client: TestClient) -> None:
+    size = 2 * MAX_BODY_BYTES
+    response = upload_client.put("/api/test/upload", content=b"x" * size)
+    assert (response.status_code, response.json()) == (200, size)
+    response = upload_client.put("/api/test/upload", content=b"x" * (size + 1))
+    assert_error(response, 422, "VALIDATION_ERROR", {})
+
+
+def test_deeply_nested_body(error_client: TestClient) -> None:
+    response = error_client.post(
+        "/api/test/items",
+        content=b"[" * MAX_BODY_BYTES,
+        headers={"Content-Type": "application/json"},
+    )
+    assert_error(response, 422, "VALIDATION_ERROR", {})
 
 
 # --- 로그 ---

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { api } from "./client";
-import { ApiError, describeError } from "./errors";
+import { ApiError, describeError, describeRetryTime } from "./errors";
 
 function stubFetch(result: Response | Error | DOMException) {
   const mock = vi.fn<typeof fetch>(() =>
@@ -134,5 +134,35 @@ describe("describeError", () => {
 
   it("API 오류가 아니면 내용을 숨긴다", () => {
     expect(describeError(new Error("x is undefined")).message).not.toContain("undefined");
+  });
+});
+
+describe("describeRetryTime", () => {
+  function rateLimited(retryAfterSeconds?: number) {
+    return new ApiError({
+      status: 429,
+      code: "RATE_LIMITED",
+      message: "문구",
+      retryAfterSeconds,
+    });
+  }
+
+  it("분 단위로 올린 한국 시각을 쓴다", () => {
+    const now = new Date("2026-12-25T06:10:10Z");
+    expect(describeRetryTime(rateLimited(540), now)).toBe(
+      "오후 3:20 이후 다시 시도할 수 있습니다.",
+    );
+  });
+
+  it("한국 날짜가 바뀌면 내일을 붙인다", () => {
+    const now = new Date("2026-12-25T14:50:00Z");
+    expect(describeRetryTime(rateLimited(900), now)).toBe(
+      "내일 오전 12:05 이후 다시 시도할 수 있습니다.",
+    );
+  });
+
+  it("헤더가 없거나 다른 오류면 붙이지 않는다", () => {
+    expect(describeRetryTime(rateLimited(), new Date())).toBeUndefined();
+    expect(describeRetryTime(new Error(), new Date())).toBeUndefined();
   });
 });

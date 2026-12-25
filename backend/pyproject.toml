@@ -5,6 +5,7 @@ description = "프로그램 관리 포털 백엔드"
 requires-python = ">=3.14"
 dependencies = [
     "alembic>=1.20,<1.21",
+    "argon2-cffi>=25.1,<25.2",
     "cryptography>=51,<52",
     "fastapi>=0.168,<0.169",
     "pydantic>=2.14,<2.15",

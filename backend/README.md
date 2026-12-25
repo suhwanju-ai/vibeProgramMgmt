@@ -15,6 +15,7 @@ mkdir ../data                # DATA_DIR
 
 ```bash
 uv run --env-file ../.env alembic upgrade head
+uv run --env-file ../.env python -m app.cli create-admin   # 첫 관리자. 이메일, 이름, 비밀번호를 묻는다
 uv run --env-file ../.env uvicorn app.main:create_app --factory --reload
 ```
 
