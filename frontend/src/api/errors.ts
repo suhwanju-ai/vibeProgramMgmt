@@ -55,6 +55,11 @@ export function isOutcomeUnknown(error: unknown): boolean {
   );
 }
 
+/** 없거나 볼 수 없다. 서버는 둘을 구분해 주지 않는다. */
+export function isNotFound(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "NOT_FOUND";
+}
+
 /** 오류 번호를 함께 보여 주지 않는 코드. 나머지는 모르는 코드까지 모두 보여 준다. */
 const CODES_WITHOUT_REQUEST_ID = new Set([
   "VALIDATION_ERROR",
@@ -66,6 +71,9 @@ const CODES_WITHOUT_REQUEST_ID = new Set([
   "ORIGIN_MISMATCH",
   "FORBIDDEN",
   "NOT_FOUND",
+  "GITHUB_URL_INVALID",
+  "EDIT_CONFLICT",
+  "DUPLICATE_GITHUB_URL",
 ]);
 
 /** UX 스펙 3.5의 공통 문구. API 오류가 아니면 기술적인 내용을 숨긴다. */

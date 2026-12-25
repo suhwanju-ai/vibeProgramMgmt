@@ -1,0 +1,150 @@
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
+
+import { api } from "../../api/client";
+import { isNotFound } from "../../api/errors";
+import { confirmMember, isCurrentMember } from "../auth/session";
+
+export const programTypes = ["website", "local", "app"] as const;
+export const programStatuses = ["developing", "operating", "stopped"] as const;
+export const operatingSystems = ["windows", "macos", "linux", "android", "ios"] as const;
+export const stores = ["google_play", "app_store", "other"] as const;
+
+export type ProgramType = (typeof programTypes)[number];
+export type ProgramStatus = (typeof programStatuses)[number];
+export type OperatingSystem = (typeof operatingSystems)[number];
+export type StoreUrls = Record<(typeof stores)[number], string | null>;
+
+/** 화면에 쓰는 말 (UX 스펙 3.2) */
+export const typeNames: Record<ProgramType, string> = {
+  website: "웹사이트",
+  local: "로컬 프로그램",
+  app: "앱",
+};
+export const statusNames: Record<ProgramStatus, string> = {
+  developing: "개발 중",
+  operating: "운영 중",
+  stopped: "중단",
+};
+export const osNames: Record<OperatingSystem, string> = {
+  windows: "Windows",
+  macos: "macOS",
+  linux: "Linux",
+  android: "Android",
+  ios: "iOS",
+};
+export const storeNames: Record<keyof StoreUrls, string> = {
+  google_play: "Google Play",
+  app_store: "App Store",
+  other: "다른 스토어",
+};
+
+/** API 계약 3.1의 파일 형식 */
+export interface ProgramFile {
+  id: string;
+  kind: "icon" | "screenshot" | "installer";
+  original_name: string | null;
+  size: number;
+  sha256: string;
+  created_at: string;
+}
+
+/** 등록과 수정으로 보낼 수 있는 값. 분류와 공개 범위는 화면이 생길 때 더한다(#8, #14). */
+export interface ProgramInput {
+  type: ProgramType;
+  name: string;
+  summary: string;
+  status: ProgramStatus;
+  website_url: string | null;
+  supported_os: OperatingSystem[];
+  download_url: string | null;
+  install_guide: string;
+  store_urls: StoreUrls;
+  description: string;
+  features: string[];
+  usage_guide: string;
+  tags: string[];
+  tech_stack: string[];
+  version: string | null;
+  github_url: string | null;
+}
+
+/** API 계약 3.1 */
+export interface Program extends ProgramInput {
+  id: string;
+  visibility: "public" | "members" | "private";
+  owner: { name: string };
+  category: { id: string; name: string } | null;
+  icon: ProgramFile | null;
+  screenshots: ProgramFile[];
+  installers: ProgramFile[];
+  can_edit: boolean;
+  is_owner: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+const programPath = (id: string) => `/api/programs/${encodeURIComponent(id)}` as const;
+
+/** 상세, 목록, 내 프로그램이 함께 쓰는 앞부분 */
+export const programsKey = ["programs"];
+
+/** 볼 수 없다는 답이 로그인이 끝났기 때문인지 확인한 뒤에 던진다. */
+export async function fetchProgram(
+  queryClient: QueryClient,
+  id: string,
+  signal?: AbortSignal,
+): Promise<Program> {
+  try {
+    return await api.get<Program>(programPath(id), signal);
+  } catch (error) {
+    if (isNotFound(error)) await confirmMember(queryClient);
+    throw error;
+  }
+}
+
+export const programQuery = (id: string) =>
+  queryOptions({
+    queryKey: [...programsKey, "detail", id],
+    queryFn: ({ client, signal }) => fetchProgram(client, id, signal),
+  });
+
+/**
+ * 수정 양식의 기준값. 상세의 캐시와 따로 두고, 양식을 연 뒤에는 다시 부르지 않는다.
+ * 저절로 바뀌면 남의 수정을 말없이 덮어쓰게 된다.
+ */
+export const programToEditQuery = (id: string) =>
+  queryOptions({
+    queryKey: ["program-to-edit", id],
+    queryFn: ({ client, signal }) => fetchProgram(client, id, signal),
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+
+export function createProgram(input: Partial<ProgramInput>): Promise<Program> {
+  return api.post("/api/programs", input);
+}
+
+export function updateProgram(
+  id: string,
+  input: Partial<ProgramInput> & { expected_updated_at: string },
+): Promise<Program> {
+  return api.patch(programPath(id), input);
+}
+
+export function deleteProgram(id: string): Promise<void> {
+  return api.delete(programPath(id));
+}
+
+/**
+ * 저장한 결과로 상세를 바꾸고, 목록은 다음에 열 때 다시 부르게 한다.
+ * 그사이 다른 사람으로 바뀌었으면 버린다.
+ */
+export function storeSavedProgram(
+  queryClient: QueryClient,
+  memberId: string,
+  program: Program,
+) {
+  if (!isCurrentMember(queryClient, memberId)) return;
+  void queryClient.invalidateQueries({ queryKey: programsKey, refetchType: "none" });
+  queryClient.setQueryData(programQuery(program.id).queryKey, program);
+}

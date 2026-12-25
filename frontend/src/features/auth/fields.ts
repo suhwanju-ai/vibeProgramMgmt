@@ -9,7 +9,7 @@ export const requiredText = (emptyMessage: string) =>
 
 export const maxCharacters = (limit: number) =>
   z.refine<string>((value) => countCharacters(value) <= limit, {
-    error: `${limit}자까지 입력할 수 있습니다.`,
+    error: `${limit.toLocaleString("ko-KR")}자까지 입력할 수 있습니다.`,
     abort: true,
   });
 

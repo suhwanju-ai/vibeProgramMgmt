@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
 import {
   matchPath,
   Navigate,
@@ -10,6 +10,7 @@ import {
 } from "react-router";
 
 import { ErrorScreen } from "../../components/ErrorScreen";
+import { LoadingScreen } from "../../components/LoadingScreen";
 import { loginPath, safeNextPath } from "./next-path";
 import { getLoginNotice, setLoginNotice, useSession } from "./session";
 
@@ -26,25 +27,42 @@ export function GuestOnly() {
 
   if (session.status !== "member") return <Outlet />;
   const next = matchPath("/login", pathname) ? searchParams.get("next") : null;
-  return <Navigate to={safeNextPath(next)} replace />;
+  return (
+    <>
+      <Navigate to={safeNextPath(next)} replace />
+      {/* 갈 화면의 파일을 받는 동안 비어 보이지 않게 한다. */}
+      <LoadingScreen />
+    </>
+  );
+}
+
+/**
+ * 방문자를 로그인 화면으로 보낸다. `always`가 아니면 보던 중에 로그인이 끝난 때만 보낸다.
+ * 보내는 중이면 `true`다.
+ */
+function useLoginRedirect(always: boolean): boolean {
+  const session = useSession();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [wasMember, setWasMember] = useState(false);
+  if (session.status === "member" && !wasMember) setWasMember(true);
+
+  const redirecting = session.status === "visitor" && (always || wasMember);
+  useEffect(() => {
+    if (!redirecting) return;
+    // 로그아웃이나 세션 만료를 처리하는 쪽이 이미 옮기는 중이다.
+    if (getLoginNotice(queryClient)) return;
+    if (wasMember) setLoginNotice(queryClient, "session-ended");
+    void navigate(loginPath(location), { replace: true });
+  }, [redirecting, wasMember, location, navigate, queryClient]);
+  return redirecting;
 }
 
 /** 회원 화면. 방문자는 로그인한 뒤 돌아온다. */
 export function RequireMember() {
   const session = useSession();
-  const location = useLocation();
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const wasMember = useRef(false);
-
-  useEffect(() => {
-    if (session.status === "member") wasMember.current = true;
-    if (session.status !== "visitor") return;
-    // 로그아웃이나 세션 만료를 처리하는 쪽이 이미 옮기는 중이다.
-    if (getLoginNotice(queryClient)) return;
-    if (wasMember.current) setLoginNotice(queryClient, "session-ended");
-    void navigate(loginPath(location), { replace: true });
-  }, [session.status, location, navigate, queryClient]);
+  useLoginRedirect(true);
 
   // 다른 탭에서 사람이 바뀌면 이전 사람이 입력하던 내용도 버린다.
   if (session.status === "member") return <Outlet key={session.me.id} />;
@@ -52,4 +70,12 @@ export function RequireMember() {
     return <ErrorScreen error={session.error} onRetry={session.retry} />;
   }
   return null;
+}
+
+/**
+ * 방문자도 볼 수 있지만 보는 사람마다 내용이 다른 화면. 보던 회원의 로그인이 끝나면 방문자용 내용을
+ * 말없이 보여 주지 않고 로그인 화면으로 보낸다.
+ */
+export function OpenToAll() {
+  return useLoginRedirect(false) ? <LoadingScreen /> : <Outlet />;
 }

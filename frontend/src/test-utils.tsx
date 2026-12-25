@@ -6,6 +6,7 @@ import { vi } from "vitest";
 
 import { createQueryClient } from "./api/query-client";
 import type { Me } from "./features/auth/session";
+import type { Program } from "./features/programs/program";
 import { routes } from "./routes";
 
 export const member: Me = {
@@ -15,6 +16,36 @@ export const member: Me = {
   role: "member",
   created_at: "2026-12-25T09:15:30.123Z",
   github_token: { registered: false, last4: null, updated_at: null },
+};
+
+export const program: Program = {
+  id: "0193f5a0-2222-7000-8000-000000000001",
+  name: "MyTool",
+  type: "local",
+  summary: "사진을 날짜별로 정리하는 도구",
+  status: "operating",
+  visibility: "private",
+  owner: { name: "홍길동" },
+  category: null,
+  tags: ["사진", "정리"],
+  description: "",
+  features: ["날짜별 폴더 만들기"],
+  usage_guide: "",
+  install_guide: "압축을 풀고 실행합니다.",
+  tech_stack: ["Python"],
+  version: "1.2.0",
+  website_url: null,
+  download_url: null,
+  store_urls: { google_play: null, app_store: null, other: null },
+  supported_os: ["windows", "macos"],
+  github_url: null,
+  icon: null,
+  screenshots: [],
+  installers: [],
+  can_edit: true,
+  is_owner: true,
+  created_at: "2026-12-25T09:15:30.123Z",
+  updated_at: "2026-12-25T10:00:00.000Z",
 };
 
 export function errorResponse(status: number, code: string, fields = {}, headers = {}) {

@@ -1,0 +1,83 @@
+"""전체 흐름 시험용 서버. playwright.config.ts가 실행한다.
+
+개발용 MariaDB에 시험 전용 데이터베이스를 새로 만들고, 관리자 한 명을 넣은 뒤 빌드한 화면과 API를
+함께 제공한다. 데이터베이스는 끝난 뒤가 아니라 다음에 시작할 때 지운다(Windows에서는 서버가 강제로 꺼진다).
+"""
+
+import os
+import socket
+import sys
+import tempfile
+from pathlib import Path
+
+import uvicorn
+from cryptography.fernet import Fernet
+from sqlalchemy import text
+
+BACKEND_DIR = Path(__file__).resolve().parents[2] / "backend"
+sys.path.insert(0, str(BACKEND_DIR))
+
+from alembic import command  # noqa: E402
+from alembic.config import Config  # noqa: E402
+from app.config import Settings  # noqa: E402
+from app.db import make_engine, make_session_factory  # noqa: E402
+from app.main import FRONTEND_DIST, create_app  # noqa: E402
+from app.services.users import create_user  # noqa: E402
+
+PORT = int(os.environ["E2E_PORT"])
+# 시작할 때 지우는 이름이다. 운영과 개발의 portal, 백엔드 시험의 portal_test_*와 겹치지 않는다.
+DB_NAME = f"portal_e2e_{PORT}"
+
+
+def make_settings(db_name: str, data_dir: Path) -> Settings:
+    return Settings.model_validate(
+        {
+            "public_origin": os.environ["E2E_ORIGIN"],
+            "cookie_secure": False,
+            "encryption_keys": Fernet.generate_key().decode(),
+            "db_host": os.environ.get("TEST_DB_HOST", "127.0.0.1"),
+            "db_port": os.environ.get("TEST_DB_PORT", "3399"),
+            "db_name": db_name,
+            "db_user": "root",
+            "db_password": os.environ.get("TEST_DB_ROOT_PASSWORD", "portal-dev-root"),
+            "data_dir": data_dir,
+        }
+    )
+
+
+def main() -> None:
+    if not (FRONTEND_DIST / "index.html").is_file():
+        raise SystemExit("frontend/dist가 없습니다. 먼저 npm run build를 실행해 주세요.")
+    # 포트를 먼저 차지한다. 이미 쓰는 실행이 있으면 그 데이터베이스를 지우기 전에 여기서 멈춘다.
+    listener = socket.create_server(("127.0.0.1", PORT))
+    data_dir = Path(tempfile.mkdtemp(prefix="portal-e2e-"))
+
+    server = make_engine(make_settings("mysql", data_dir))
+    with server.begin() as connection:
+        connection.execute(text(f"DROP DATABASE IF EXISTS {DB_NAME}"))
+        connection.execute(text(f"CREATE DATABASE {DB_NAME}"))
+    server.dispose()
+
+    settings = make_settings(DB_NAME, data_dir)
+    engine = make_engine(settings)
+    with engine.connect() as connection:
+        config = Config(BACKEND_DIR / "alembic.ini")
+        config.attributes["connection"] = connection
+        command.upgrade(config, "head")
+    # 관리자를 만드는 명령은 터미널에서 비밀번호를 물으므로 같은 함수를 직접 부른다.
+    with make_session_factory(engine)() as session:
+        create_user(
+            session,
+            email=os.environ["E2E_ADMIN_EMAIL"],
+            password=os.environ["E2E_PASSWORD"],
+            name="시험 관리자",
+            role="admin",
+            status="active",
+        )
+    engine.dispose()
+
+    uvicorn.Server(uvicorn.Config(create_app(settings))).run(sockets=[listener])
+
+
+if __name__ == "__main__":
+    main()

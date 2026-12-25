@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { buttonClass } from "../components/button-class";
 import { MessageScreen } from "../components/MessageScreen";
 
-/** 1단계에는 쓰는 화면이 없다. 볼 수 없는 프로그램에는 이 화면이 아니라 404를 쓴다. */
+/** 볼 수는 있지만 고칠 수 없는 프로그램의 수정 화면 등에 쓴다. 볼 수 없는 프로그램에는 이 화면이 아니라 404를 쓴다. */
 export function ForbiddenPage() {
   return (
     <MessageScreen

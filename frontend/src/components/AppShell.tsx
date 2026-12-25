@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, matchPath, Outlet, ScrollRestoration, useLocation } from "react-router";
 
 import { api } from "../api/client";
@@ -10,6 +10,7 @@ import {
   useSessionQuery,
 } from "../features/auth/session";
 import { Brand } from "./Brand";
+import { createHeadingFocus, HeadingFocusContext } from "./heading-focus";
 import { LoadingScreen } from "./LoadingScreen";
 import { MobileBar, MobileTabs, Sidebar } from "./MemberNav";
 
@@ -24,6 +25,7 @@ export function AppShell() {
   const mainRef = useRef<HTMLElement>(null);
   const lastPathname = useRef(pathname);
   const retried = useRef(false);
+  const [headingFocus] = useState(createHeadingFocus);
 
   const query = useSessionQuery();
   const session =
@@ -51,8 +53,15 @@ export function AppShell() {
     if (lastPathname.current === pathname && !retried.current) return;
     lastPathname.current = pathname;
     retried.current = false;
-    mainRef.current?.querySelector("h1")?.focus({ preventScroll: true });
-  }, [pathname, session.status]);
+    const heading = mainRef.current?.querySelector("h1");
+    if (heading) {
+      headingFocus.cancel();
+      heading.focus({ preventScroll: true });
+    } else {
+      // 데이터를 받은 뒤에 h1이 생기는 화면. PageHeading이 나타날 때 이어서 옮긴다.
+      headingFocus.expect();
+    }
+  }, [pathname, session.status, headingFocus]);
 
   // 로그아웃 실패 알림을 다음 화면까지 끌고 가지 않는다.
   useEffect(() => resetLogout(), [pathname, resetLogout]);
@@ -121,7 +130,9 @@ export function AppShell() {
               로그아웃하지 못했습니다. 다시 시도해 주세요.
             </p>
           )}
-          {session.status === "loading" ? <LoadingScreen /> : <Outlet />}
+          <HeadingFocusContext value={headingFocus}>
+            {session.status === "loading" ? <LoadingScreen /> : <Outlet />}
+          </HeadingFocusContext>
         </main>
         {showMemberNav && <MobileTabs />}
         <ScrollRestoration />

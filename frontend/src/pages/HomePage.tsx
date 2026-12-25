@@ -4,7 +4,9 @@ import { buttonClass, textLinkClass } from "../components/button-class";
 import { ErrorScreen } from "../components/ErrorScreen";
 import { PageHeading } from "../components/PageHeading";
 import { Panel } from "../components/Panel";
+import { StatusNotice } from "../components/StatusNotice";
 import { type GithubToken, useSession } from "../features/auth/session";
+import { usePageNotice } from "../page-notice";
 
 function GithubTokenSummary({ token }: { token: GithubToken }) {
   if (token.registered) {
@@ -38,6 +40,7 @@ function GithubTokenSummary({ token }: { token: GithubToken }) {
 /** 임시 홈. 2단계에서 프로그램 목록으로 바꾼다. */
 export function HomePage() {
   const session = useSession();
+  const notice = usePageNotice();
 
   if (session.status === "loading") return null;
   if (session.status === "unknown") {
@@ -47,7 +50,12 @@ export function HomePage() {
     return (
       <div className="flex flex-col gap-4 md:py-12">
         <PageHeading screenName="홈">{session.me.name}님, 안녕하세요</PageHeading>
-        <p className="text-muted">프로그램 등록과 목록은 준비 중입니다.</p>
+        {notice && <StatusNotice tone={notice.tone}>{notice.message}</StatusNotice>}
+        <div>
+          <Link to="/programs/new" className={buttonClass("primary")}>
+            프로그램 등록
+          </Link>
+        </div>
         <div className="mt-2 max-w-settings">
           <GithubTokenSummary token={session.me.github_token} />
         </div>

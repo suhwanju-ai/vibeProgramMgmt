@@ -1,6 +1,7 @@
 """앱 생성과 미들웨어. 실행: `uvicorn app.main:create_app --factory`"""
 
 import logging
+import re
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -16,7 +17,7 @@ from app.config import Settings
 from app.db import make_engine, make_session_factory
 from app.errors import AppError, ErrorCode, error_response, register_error_handlers
 from app.logs import configure_logging, request_id_var
-from app.routers import admin, auth, health, me
+from app.routers import admin, auth, health, me, programs
 from app.security import OriginMiddleware, RateLimiter, SecretBox
 from app.services.mailer import MailQueue
 from app.spa import SpaFiles
@@ -24,6 +25,9 @@ from app.spa import SpaFiles
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
 MAX_BODY_BYTES = 64 * 1024
+# Markdown 세 항목을 한글로 채우면 64KiB를 넘는다 [K-20].
+MAX_PROGRAM_BODY_BYTES = 512 * 1024
+PROGRAM_PATH = re.compile(r"/api/programs/[^/]+")
 
 logger = logging.getLogger(__name__)
 
@@ -75,8 +79,15 @@ class RequestMiddleware:
             request_id_var.reset(token)
 
 
+def _body_limit(method: str, path: str) -> int:
+    """FastAPI는 JSON 본문을 의존성보다 먼저 읽으므로 한도를 경로로 고른다 (API 계약 3.6)."""
+    creates = method == "POST" and path == "/api/programs"
+    updates = method == "PATCH" and PROGRAM_PATH.fullmatch(path)
+    return MAX_PROGRAM_BODY_BYTES if creates or updates else MAX_BODY_BYTES
+
+
 class BodyLimitMiddleware:
-    """본문이 `MAX_BODY_BYTES`를 넘으면 읽기를 멈추고 422로 답한다.
+    """본문이 한도를 넘으면 읽기를 멈추고 422로 답한다.
 
     본문을 직접 읽는 파일 올리기는 읽기 전에 `request.state.max_body_bytes`로 한도를 바꾼다.
     FastAPI의 `max_body_size`는 오류를 일반 텍스트 413으로 바꿔 계약 2.4의 형식을 지킬 수 없다.
@@ -91,13 +102,14 @@ class BodyLimitMiddleware:
             return
 
         state = scope.setdefault("state", {})
+        limit = _body_limit(scope["method"], scope["path"])
         received = 0
 
         async def receive_with_limit() -> Message:
             nonlocal received
             message = await receive()
             received += len(message.get("body", b""))
-            if received > state.get("max_body_bytes", MAX_BODY_BYTES):
+            if received > state.get("max_body_bytes", limit):
                 raise HTTPException(413)  # errors.py가 VALIDATION_ERROR로 바꾼다.
             return message
 
@@ -139,6 +151,7 @@ def create_app(settings: Settings | None = None, frontend_dist: Path = FRONTEND_
     app.include_router(auth.router)
     app.include_router(me.router)
     app.include_router(admin.router)
+    app.include_router(programs.router)
 
     # 맞는 경로가 없을 때만 화면을 준다. 화면을 빌드하지 않은 개발 환경에서는 404다.
     if (frontend_dist / "index.html").is_file():
