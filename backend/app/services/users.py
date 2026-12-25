@@ -1,10 +1,17 @@
-"""회원 계정 만들기 (TRD 6.1)."""
+"""회원 계정 만들기, 조회, 승인과 정지 (TRD 6.1, 6.2)."""
 
+import uuid
+from collections.abc import Sequence
+from typing import Literal
+
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.access import recheck_admin
 from app.db import run_transaction
-from app.models import Role, User, UserStatus
+from app.errors import AppError, ErrorCode
+from app.models import PasswordResetToken, Role, User, UserSession, UserStatus
 from app.security import hash_password
 
 DUPLICATE_ENTRY = 1062
@@ -32,3 +39,70 @@ def create_user(
             return False
         raise
     return True
+
+
+def list_users(
+    session: Session, *, status: UserStatus | None, page: int, size: int
+) -> tuple[Sequence[User], int]:
+    """최근 가입순 회원과 전체 수."""
+    conditions = [User.status == status] if status else []
+    total = session.scalar(select(func.count()).select_from(User).where(*conditions)) or 0
+    offset = (page - 1) * size
+    if offset >= total:  # DB가 받지 못하는 큰 값도 여기서 걸러진다.
+        return [], total
+    users = session.scalars(
+        select(User)
+        .where(*conditions)
+        .order_by(User.created_at.desc(), User.id.desc())
+        .offset(offset)
+        .limit(size)
+    ).all()
+    return users, total
+
+
+def change_status(
+    session: Session,
+    *,
+    actor_id: uuid.UUID,
+    user_id: uuid.UUID,
+    status: Literal["active", "suspended"],
+) -> User:
+    """승인, 정지, 정지 해제. 이미 그 상태면 그대로 둔다. 없는 회원이면 NOT_FOUND를 던진다.
+
+    회원 행을 ID순으로 먼저 잠근다. 관리자 행을 모두 잠그므로 서로 정지하는 요청이 차례로
+    처리되고, 회원 행의 잠금 순서는 로그인, 재설정, 링크 만들기와 엇갈리지 않는다. 회원 행을 잠그지
+    않고 세션을 지우는 로그아웃 등과는 세션 행에서 교착 상태가 날 수 있으며, 그때는
+    `run_transaction`이 다시 시도한다.
+    """
+
+    def change(session: Session) -> User:
+        locked = session.scalars(
+            select(User)
+            .where(or_(User.role == "admin", User.id == user_id))
+            .order_by(User.id)
+            .with_for_update()
+        ).all()
+        users = {user.id: user for user in locked}
+        # 기다리는 동안 정지된 관리자가 스스로 정지를 풀지 못하게 한다.
+        recheck_admin(users.get(actor_id))
+        user = users.get(user_id)
+        if not user:
+            raise AppError(ErrorCode.NOT_FOUND)
+        if status == "suspended" and user.status != "suspended":
+            active_admins = [
+                item.id for item in locked if item.role == "admin" and item.status == "active"
+            ]
+            if active_admins == [user_id]:
+                raise AppError(ErrorCode.LAST_ADMIN)
+            # 관리자는 남의 재설정 링크도 만들 수 있고 누가 만들었는지는 저장하지 않는다. 정지된
+            # 관리자가 만들어 둔 링크로 다른 계정을 차지하지 못하게 모든 회원의 링크를 지운다.
+            links = delete(PasswordResetToken).where(PasswordResetToken.used_at.is_(None))
+            if user.role != "admin":
+                links = links.where(PasswordResetToken.user_id == user_id)
+            session.execute(links)
+            session.execute(delete(UserSession).where(UserSession.user_id == user_id))
+            # 3단계: 진행 중인 자동 정리(import_jobs)도 여기서, 같은 트랜잭션으로 취소한다.
+        user.status = status
+        return user
+
+    return run_transaction(session, change)

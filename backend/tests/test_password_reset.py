@@ -105,7 +105,7 @@ def confirm(client: TestClient, token: str, password: str = NEW_PASSWORD) -> Any
 
 def make_token(session_factory: SessionFactory, settings: Settings, user_id: uuid.UUID) -> str:
     with session_factory() as session:
-        link = reset_service.create_reset_link(session, settings, user_id)
+        link = reset_service.create_reset_link(session, settings, user_id, actor_id=None)
     return link.url.partition("#token=")[2]
 
 

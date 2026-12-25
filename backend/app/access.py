@@ -31,3 +31,11 @@ def require_admin(user: CurrentMember) -> User:
 
 
 CurrentAdmin = Annotated[User, Depends(require_admin)]
+
+
+def recheck_admin(user: User | None) -> None:
+    """요청을 확인한 뒤에 정지된 관리자를 막는다. 행을 잠그고 다시 읽은 회원을 넘긴다."""
+    if not user or user.status != "active":
+        raise AppError(ErrorCode.UNAUTHENTICATED)
+    if user.role != "admin":
+        raise AppError(ErrorCode.FORBIDDEN)
