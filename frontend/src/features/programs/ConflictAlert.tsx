@@ -8,6 +8,7 @@ import {
   storeNames,
   stores,
   typeNames,
+  visibilityNames,
 } from "./program";
 import {
   compareEdits,
@@ -25,6 +26,8 @@ function describeValue(program: Program, key: FieldKey): string {
       return typeNames[program.type];
     case "status":
       return statusNames[program.status];
+    case "visibility":
+      return visibilityNames[program.visibility];
     case "supported_os":
       return program.supported_os.map((os) => osNames[os]).join(", ");
     case "store_urls":
@@ -47,6 +50,8 @@ interface ConflictAlertProps {
   latest: Program;
   /** 충돌을 알았을 때의 입력 */
   values: ProgramFormValues;
+  /** 앞서 보냈지만 저장됐는지 모르는 항목 */
+  unsettled: FieldKey[];
   onKeep: () => void;
   onDiscard: () => void;
   ref: Ref<HTMLDivElement>;
@@ -57,6 +62,7 @@ export function ConflictAlert({
   base,
   latest,
   values,
+  unsettled,
   onKeep,
   onDiscard,
   ref: outerRef,
@@ -64,7 +70,7 @@ export function ConflictAlert({
   const ref = useRef<HTMLDivElement>(null);
   useImperativeHandle(outerRef, () => ref.current!);
   useEffect(() => ref.current?.focus(), []);
-  const [changes] = useState(() => compareEdits(base, latest, values));
+  const [changes] = useState(() => compareEdits(base, latest, values, unsettled));
 
   return (
     <div

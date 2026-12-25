@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { program } from "../../test-utils";
 import {
   addItems,
+  affectedKeys,
   changesFor,
   compareEdits,
   findDroppedFields,
@@ -166,6 +167,29 @@ describe("동시 수정", () => {
       summary: "내 소개",
       version: "1.3.0",
       tags_draft: "쓰는 중",
+    });
+  });
+
+  it("종류를 바꾼 저장의 결과를 모르면 되돌릴 때 서버가 지웠을 값도 함께 되살린다", () => {
+    const website = values({ type: "website", website_url: "https://example.com" });
+    const unsettled = affectedKeys(program, website, changesFor(program, website));
+    const stored = {
+      ...program,
+      type: "website" as const,
+      website_url: "https://example.com",
+      supported_os: [],
+      install_guide: "",
+    };
+
+    expect(changesFor(program, values({}), unsettled)).toEqual({
+      type: "local",
+      supported_os: ["windows", "macos"],
+      install_guide: "압축을 풀고 실행합니다.",
+    });
+    expect(rebaseValues(program, stored, values({}), unsettled)).toMatchObject({
+      type: "local",
+      supported_os: ["windows", "macos"],
+      install_guide: "압축을 풀고 실행합니다.",
     });
   });
 

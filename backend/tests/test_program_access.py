@@ -199,6 +199,51 @@ def test_tables_cover_every_row() -> None:
     assert {row[:2] for row in WRITE_TABLE} == rows
 
 
+@pytest.mark.parametrize("who", ["visitor", "other", "owner", "admin"])
+def test_who_can_create(world: World, who: str) -> None:
+    values = {"name": "MyTool", "type": "local", "summary": "사진 정리", "status": "operating"}
+    response = world.client(who).post(PROGRAMS, json=values)
+    if who == "visitor":
+        assert_error(response, 401, "UNAUTHENTICATED", {})
+        assert world.count() == 3
+    else:
+        assert (response.status_code, response.json()["is_owner"]) == (201, True)
+
+
+def test_changing_visibility_changes_who_can_read(world: World) -> None:
+    """등록과 수정으로 보낸 공개 범위가 저장되고, 다음 요청부터 볼 수 있는 사람이 달라진다."""
+    owner = world.client("owner")
+    readers = {who: world.client(who) for who in world.users}
+    active_rows = [(who, seen) for status, who, seen in READ_TABLE if status == "active"]
+
+    def assert_readers(program: Any, visibility: Visibility) -> None:
+        assert program["visibility"] == visibility
+        for who, seen in active_rows:
+            response = readers[who].get(f"{PROGRAMS}/{program['id']}")
+            if visibility in seen:
+                assert response.status_code == 200, (visibility, who)
+                assert response.json()["visibility"] == visibility
+            else:
+                assert_error(response, 404, "NOT_FOUND", {})
+
+    values = {"name": "MyTool", "type": "local", "summary": "사진 정리", "status": "operating"}
+    for visibility in VISIBILITIES:
+        created = owner.post(PROGRAMS, json=values | {"visibility": visibility})
+        assert created.status_code == 201
+        assert_readers(created.json(), visibility)
+
+    program = owner.post(PROGRAMS, json=values).json()
+    assert_readers(program, "private")
+    # 넓히기와 좁히기를 모두 거친다.
+    steps: tuple[Visibility, ...] = ("members", "public", "members", "private", "public", "private")
+    for visibility in steps:
+        body = {"expected_updated_at": program["updated_at"], "visibility": visibility}
+        response = owner.patch(f"{PROGRAMS}/{program['id']}", json=body)
+        assert response.status_code == 200
+        program = response.json()
+        assert_readers(program, visibility)
+
+
 def test_suspended_owner_is_a_visitor_until_restored(world: World) -> None:
     client = world.client("owner")
     url = f"{PROGRAMS}/{world.programs['private']}"

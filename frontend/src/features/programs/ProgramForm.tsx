@@ -44,9 +44,14 @@ import {
   stores,
   typeNames,
   updateProgram,
+  visibilities,
+  type Visibility,
+  visibilityNames,
 } from "./program";
 import {
+  affectedKeys,
   changesFor,
+  type FieldKey,
   fieldListWithParticle,
   fieldsOf,
   findDroppedFields,
@@ -64,6 +69,11 @@ const typeHelp: Record<ProgramType, string> = {
   website: "주소로 접속해 쓰는 서비스",
   local: "PC에 설치하거나 내려받아 쓰는 프로그램",
   app: "휴대폰이나 태블릿에서 쓰는 앱",
+};
+const visibilityHelp: Record<Visibility, string> = {
+  private: "등록한 회원과 관리자만 볼 수 있습니다.",
+  members: "로그인한 회원이 볼 수 있습니다.",
+  public: "로그인하지 않은 사람도 볼 수 있습니다. 등록자 이름도 함께 보입니다.",
 };
 const typePanelTitles: Record<ProgramType, string> = {
   website: "접속 주소",
@@ -83,6 +93,7 @@ const urlInput = {
 interface Draft {
   values: ProgramFormValues;
   base: Program | undefined;
+  unsettled: FieldKey[];
 }
 
 /** `EDIT_CONFLICT`. 최신 내용을 받지 못했으면 `latest`가 없다. */
@@ -123,6 +134,8 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
 
   const [draft] = useState(() => getFormDraft<Draft>(queryClient, memberId, path));
   const [base, setBase] = useState(draft ? draft.base : program);
+  /** 수정을 보냈지만 저장됐는지 모르는 항목. 최신 내용을 기준값으로 삼을 때까지 다시 보낸다. */
+  const [unsettled, setUnsettled] = useState(draft?.unsettled ?? []);
   const [notice, setNotice] = useState(
     draft && "로그인하기 전에 입력하던 내용을 되살렸습니다.",
   );
@@ -152,6 +165,8 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
   const saved = useRef(false);
   /** 저장 요청이 실제로 나갔는지. 그 앞의 회원 확인에서 실패한 것과 나눈다. */
   const requested = useRef(false);
+  /** 응답을 기다리는 수정이 바꿀 항목. 기다리는 중에 화면을 떠나도 남긴다. */
+  const inFlight = useRef<FieldKey[]>([]);
 
   const mutation = useMutation({
     mutationFn: async (values: ProgramFormValues): Promise<Program> => {
@@ -159,12 +174,17 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
       await assertSameMember(queryClient, memberId);
       requested.current = true;
       if (!base) return createProgram(inputFor(values));
+      const changes = changesFor(base, values, unsettled);
+      const affected = affectedKeys(base, values, changes);
+      inFlight.current = affected;
       try {
         return await updateProgram(base.id, {
-          ...changesFor(base, values),
+          ...changes,
           expected_updated_at: base.updated_at,
         });
       } catch (error) {
+        inFlight.current = [];
+        if (isOutcomeUnknown(error)) setUnsettled((keys) => [...new Set([...keys, ...affected])]);
         if (!(error instanceof ApiError) || error.code !== "EDIT_CONFLICT") throw error;
         let latest: Program;
         try {
@@ -182,11 +202,14 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
   });
   const conflict =
     mutation.error instanceof ConflictError && mutation.error.latest && base
-      ? { base, latest: mutation.error.latest, values: mutation.variables! }
+      ? { base, latest: mutation.error.latest, values: mutation.variables!, unsettled }
       : undefined;
 
   const hasUnsavedInput = () =>
-    !saved.current && isEdited(toFormValues(base), getValues());
+    !saved.current &&
+    (unsettled.length > 0 ||
+      inFlight.current.length > 0 ||
+      isEdited(toFormValues(base), getValues()));
 
   // 로그인이 끝나 옮길 때는 묻지 않는다. 입력은 아래에서 남긴다.
   const blocker = useBlocker(
@@ -213,7 +236,11 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
   useLayoutEffect(() => {
     keepInput.current = () => {
       if (!isSessionLost(queryClient) || !hasUnsavedInput()) return;
-      const content: Draft = { values: getValues(), base };
+      const content: Draft = {
+        values: getValues(),
+        base,
+        unsettled: [...new Set([...unsettled, ...inFlight.current])],
+      };
       keepFormDraft(queryClient, { memberId, path, content });
     };
   });
@@ -228,6 +255,11 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
   function send() {
     if (sending.current) return;
     sending.current = true;
+    // 보내는 동안 막히는 라디오에 초점이 있으면 잃지 않게 옮긴다.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLInputElement && focused.name === "visibility") {
+      formRef.current?.querySelector<HTMLElement>("[type=submit]")?.focus();
+    }
     mutation.mutate(getValues(), {
       onSuccess: (result) => {
         saved.current = true;
@@ -247,7 +279,7 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
 
   const submit = handleSubmit(
     () => {
-      if (base && Object.keys(changesFor(base, getValues())).length === 0) {
+      if (base && Object.keys(changesFor(base, getValues(), unsettled)).length === 0) {
         mutation.reset();
         setUnchanged(true);
       } else if (base && findDroppedFields(base, getValues()).erased.length > 0) {
@@ -280,6 +312,7 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
   function resolveConflict(latest: Program, values: ProgramFormValues, message?: string) {
     flushSync(() => {
       setBase(latest);
+      setUnsettled([]);
       reset(values);
       mutation.reset();
       setNotice(message);
@@ -348,7 +381,7 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
             onKeep={() =>
               resolveConflict(
                 conflict.latest,
-                rebaseValues(conflict.base, conflict.latest, getValues()),
+                rebaseValues(conflict.base, conflict.latest, getValues(), unsettled),
                 "확인한 뒤 저장을 눌러 주세요.",
               )
             }
@@ -431,6 +464,29 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
               </option>
             ))}
           </SelectField>
+        </Panel>
+
+        <Panel title="공개 범위">
+          <FieldGroup
+            legend="공개 범위"
+            required
+            radio
+            help="관리자는 운영을 위해 비공개 프로그램도 볼 수 있습니다."
+            error={errors.visibility?.message}
+          >
+            {visibilities.map((value) => (
+              <Choice
+                key={value}
+                type="radio"
+                value={value}
+                label={visibilityNames[value]}
+                help={visibilityHelp[value]}
+                {...register("visibility")}
+                // 보낸 뒤에 바꾼 선택은 저장되지 않으므로 막는다.
+                disabled={pending}
+              />
+            ))}
+          </FieldGroup>
         </Panel>
 
         {type === "" ? (

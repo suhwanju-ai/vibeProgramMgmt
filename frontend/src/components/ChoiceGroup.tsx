@@ -4,6 +4,8 @@ import { RequiredMark } from "./Field";
 
 interface GroupProps {
   legend: string;
+  /** 묶음 아래에 항상 보이는 설명 */
+  help?: string;
   error?: string;
   required?: boolean;
   /** 라디오 묶음이면 켠다. */
@@ -12,14 +14,18 @@ interface GroupProps {
 }
 
 /** 이름이 있는 입력 묶음. 묶음 전체의 오류는 이름 바로 아래에 둔다. */
-export function FieldGroup({ legend, error, required, radio, children }: GroupProps) {
-  const errorId = useId();
+export function FieldGroup({ legend, help, error, required, radio, children }: GroupProps) {
+  const id = useId();
+  const helpId = `${id}-help`;
+  const errorId = `${id}-error`;
   return (
     <fieldset
       role={radio ? "radiogroup" : undefined}
       aria-required={(radio && required) || undefined}
       aria-invalid={(radio && error !== undefined) || undefined}
-      aria-describedby={error ? errorId : undefined}
+      aria-describedby={
+        [help && helpId, error && errorId].filter(Boolean).join(" ") || undefined
+      }
       data-invalid={error ? "" : undefined}
       className="min-w-0"
     >
@@ -38,6 +44,11 @@ export function FieldGroup({ legend, error, required, radio, children }: GroupPr
         </p>
       )}
       <div className="mt-2 flex flex-col gap-2">{children}</div>
+      {help && (
+        <p id={helpId} className="mt-2 text-caption text-muted">
+          {help}
+        </p>
+      )}
     </fieldset>
   );
 }
@@ -52,7 +63,7 @@ interface ChoiceProps extends Omit<ComponentProps<"input">, "id" | "className"> 
 export function Choice({ label, help, ...input }: ChoiceProps) {
   const helpId = useId();
   return (
-    <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-control border border-line-strong px-3 py-2 transition-colors hover:bg-paper has-checked:border-primary has-checked:bg-success-bg">
+    <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-control border border-line-strong px-3 py-2 transition-colors hover:bg-paper has-checked:border-primary has-checked:bg-success-bg has-disabled:cursor-default has-disabled:opacity-70">
       <input
         {...input}
         aria-describedby={help ? helpId : undefined}
