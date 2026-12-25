@@ -1,0 +1,39 @@
+[project]
+name = "portal-backend"
+version = "0.1.0"
+description = "프로그램 관리 포털 백엔드"
+requires-python = ">=3.14"
+dependencies = [
+    "alembic>=1.20,<1.21",
+    "cryptography>=51,<52",
+    "fastapi>=0.168,<0.169",
+    "pydantic>=2.14,<2.15",
+    "pydantic-settings>=2.16,<2.17",
+    "pymysql>=1.2,<1.3",
+    "sqlalchemy>=2.1,<2.2",
+    "uvicorn>=0.58,<0.59",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18.2",
+    "mypy>=2.5.0",
+    "pytest>=9.2,<9.3",
+    "ruff>=0.17.8",
+]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+files = ["app", "migrations", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+filterwarnings = ["error"]

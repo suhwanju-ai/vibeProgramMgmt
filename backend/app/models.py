@@ -1,0 +1,281 @@
+"""SQLAlchemy 모델 (TRD 5.2).
+
+실제 스키마는 `migrations/`가 만든다. CHECK 제약과 `ix_programs_updated`의 내림차순은
+마이그레이션에만 있다. Alembic이 읽어 올 수 없어 모델에 적으면 늘 다르다고 나온다.
+"""
+
+import uuid
+from datetime import UTC, datetime
+from typing import Any, Literal, get_args
+
+from sqlalchemy import (
+    JSON,
+    Computed,
+    Dialect,
+    Enum,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    TypeDecorator,
+    text,
+)
+from sqlalchemy.dialects import mysql
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+Role = Literal["admin", "member"]
+UserStatus = Literal["pending", "active", "suspended"]
+ProgramType = Literal["website", "local", "app"]
+ProgramStatus = Literal["developing", "operating", "stopped"]
+Visibility = Literal["public", "members", "private"]
+FileKind = Literal["icon", "screenshot", "installer"]
+ImportStatus = Literal[
+    "queued",
+    "fetching",
+    "awaiting_consent",
+    "summarizing",
+    "succeeded",
+    "partial",
+    "failed",
+    "cancelled",
+]
+
+
+def utcnow() -> datetime:
+    """DB와 같은 밀리초 정밀도의 현재 시각."""
+    now = datetime.now(UTC)
+    return now.replace(microsecond=now.microsecond // 1000 * 1000)
+
+
+class UtcDateTime(TypeDecorator[datetime]):
+    """`DATETIME(3)`에 UTC로 저장하고, 시간대가 있는 값으로 읽는다."""
+
+    impl = mysql.DATETIME(fsp=3)
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | None, dialect: Dialect) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            raise ValueError("시간대가 없는 시각은 저장할 수 없습니다.")
+        return value.astimezone(UTC).replace(tzinfo=None)
+
+    def process_result_value(self, value: datetime | None, dialect: Dialect) -> datetime | None:
+        return None if value is None else value.replace(tzinfo=UTC)
+
+
+class Base(DeclarativeBase):
+    type_annotation_map = {
+        datetime: UtcDateTime(),
+        Role: Enum(*get_args(Role)),
+        UserStatus: Enum(*get_args(UserStatus)),
+        ProgramType: Enum(*get_args(ProgramType)),
+        ProgramStatus: Enum(*get_args(ProgramStatus)),
+        Visibility: Enum(*get_args(Visibility)),
+        FileKind: Enum(*get_args(FileKind)),
+        ImportStatus: Enum(*get_args(ImportStatus)),
+    }
+
+
+def _stored_name() -> mysql.CHAR:
+    return mysql.CHAR(36, charset="ascii", collation="ascii_bin")
+
+
+class User(Base):
+    __tablename__ = "users"
+    __table_args__ = (Index("ux_users_email", "email", unique=True),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
+    email: Mapped[str] = mapped_column(
+        mysql.VARCHAR(254, charset="utf8mb4", collation="utf8mb4_bin")
+    )
+    password_hash: Mapped[str] = mapped_column(String(255))
+    name: Mapped[str] = mapped_column(String(50))
+    role: Mapped[Role] = mapped_column(default="member", server_default="member")
+    status: Mapped[UserStatus] = mapped_column(default="pending", server_default="pending")
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class UserSession(Base):
+    __tablename__ = "sessions"
+    __table_args__ = (
+        Index("ux_sessions_token", "token_hash", unique=True),
+        Index("ix_sessions_user", "user_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", name="fk_sessions_user", ondelete="CASCADE")
+    )
+    token_hash: Mapped[bytes] = mapped_column(mysql.BINARY(32))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
+    expires_at: Mapped[datetime]
+
+
+class PasswordResetToken(Base):
+    __tablename__ = "password_reset_tokens"
+    __table_args__ = (
+        Index("ux_reset_token", "token_hash", unique=True),
+        Index("ix_reset_user", "user_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", name="fk_reset_user", ondelete="CASCADE")
+    )
+    token_hash: Mapped[bytes] = mapped_column(mysql.BINARY(32))
+    expires_at: Mapped[datetime]
+    used_at: Mapped[datetime | None]
+
+
+class Category(Base):
+    __tablename__ = "categories"
+    __table_args__ = (Index("ux_categories_name", "name", unique=True),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
+    name: Mapped[str] = mapped_column(String(50))
+    sort_order: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+
+
+class Program(Base):
+    __tablename__ = "programs"
+    __table_args__ = (
+        Index("ix_programs_updated", "updated_at", "id"),
+        Index("ix_programs_owner", "owner_id"),
+        Index("ix_programs_category", "category_id"),
+        Index("ix_programs_github", "github_url"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
+    owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", name="fk_programs_owner"))
+    category_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("categories.id", name="fk_programs_category", ondelete="SET NULL")
+    )
+    name: Mapped[str] = mapped_column(String(100))
+    type: Mapped[ProgramType]
+    summary: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(mysql.MEDIUMTEXT)
+    features: Mapped[list[Any]] = mapped_column(JSON)
+    usage_guide: Mapped[str] = mapped_column(mysql.MEDIUMTEXT)
+    install_guide: Mapped[str] = mapped_column(mysql.MEDIUMTEXT)
+    tech_stack: Mapped[list[Any]] = mapped_column(JSON)
+    version: Mapped[str | None] = mapped_column(String(50))
+    status: Mapped[ProgramStatus]
+    visibility: Mapped[Visibility] = mapped_column(default="private", server_default="private")
+    website_url: Mapped[str | None] = mapped_column(String(2048))
+    download_url: Mapped[str | None] = mapped_column(String(2048))
+    store_urls: Mapped[Any] = mapped_column(JSON)
+    supported_os: Mapped[list[Any]] = mapped_column(JSON)
+    github_url: Mapped[str | None] = mapped_column(String(255))
+    source_private: Mapped[bool] = mapped_column(default=False, server_default=text("0"))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class Tag(Base):
+    __tablename__ = "tags"
+    __table_args__ = (Index("ux_tags_name", "name", unique=True),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
+    name: Mapped[str] = mapped_column(String(30))
+
+
+class ProgramTag(Base):
+    __tablename__ = "program_tags"
+    __table_args__ = (Index("ix_program_tags_tag", "tag_id"),)
+
+    program_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("programs.id", name="fk_program_tags_program", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    tag_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tags.id", name="fk_program_tags_tag", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class ProgramFile(Base):
+    __tablename__ = "program_files"
+    __table_args__ = (
+        Index("ux_files_stored", "stored_name", unique=True),
+        Index("ux_files_one_icon", "program_id", "icon_slot", unique=True),
+        Index("ix_files_program", "program_id", "kind", "sort_order"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
+    program_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("programs.id", name="fk_files_program", ondelete="CASCADE")
+    )
+    kind: Mapped[FileKind]
+    original_name: Mapped[str] = mapped_column(String(255))
+    stored_name: Mapped[str] = mapped_column(_stored_name())
+    size: Mapped[int] = mapped_column(mysql.BIGINT(unsigned=True))
+    sha256: Mapped[bytes] = mapped_column(mysql.BINARY(32))
+    sort_order: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    # 프로그램당 아이콘을 1개로 제한하는 가상 열
+    icon_slot: Mapped[bool | None] = mapped_column(
+        Computed("IF(kind = 'icon', 1, NULL)", persisted=False)
+    )
+
+
+class DeletedFile(Base):
+    __tablename__ = "deleted_files"
+
+    stored_name: Mapped[str] = mapped_column(_stored_name(), primary_key=True)
+    deleted_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class ImportJob(Base):
+    __tablename__ = "import_jobs"
+    __table_args__ = (
+        Index("ux_jobs_one_active", "requested_by", "active_slot", unique=True),
+        Index("ix_jobs_user_day", "requested_by", "created_at"),
+        Index("ix_jobs_queue", "status", "created_at"),
+        Index("ix_jobs_program", "program_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
+    requested_by: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", name="fk_jobs_user", ondelete="CASCADE")
+    )
+    program_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("programs.id", name="fk_jobs_program", ondelete="SET NULL")
+    )
+    github_url: Mapped[str] = mapped_column(String(255))
+    is_private: Mapped[bool | None]
+    consented_at: Mapped[datetime | None]
+    status: Mapped[ImportStatus]
+    # None은 JSON의 null이 아니라 SQL NULL로 저장한다.
+    draft: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
+    error_code: Mapped[str | None] = mapped_column(String(50))
+    retry_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    finished_at: Mapped[datetime | None]
+    # 회원당 진행 중 작업을 1개로 제한하는 가상 열
+    active_slot: Mapped[bool | None] = mapped_column(
+        Computed(
+            "IF(status IN ('queued','fetching','awaiting_consent','summarizing'), 1, NULL)",
+            persisted=False,
+        )
+    )
+
+
+class GithubToken(Base):
+    __tablename__ = "github_tokens"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", name="fk_tokens_user", ondelete="CASCADE"), primary_key=True
+    )
+    encrypted_token: Mapped[str] = mapped_column(Text)
+    last4: Mapped[str] = mapped_column(mysql.CHAR(4))
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+
+
+class Setting(Base):
+    __tablename__ = "settings"
+
+    setting_key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    setting_value: Mapped[str] = mapped_column(Text)  # is_secret이면 암호문
+    is_secret: Mapped[bool] = mapped_column(default=False, server_default=text("0"))
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
