@@ -1,4 +1,4 @@
-"""해시, 토큰, Origin 검사, 횟수 제한 (TRD 6장)."""
+"""해시, 토큰, 비밀 값 암호화, Origin 검사, 횟수 제한 (TRD 6장)."""
 
 import hashlib
 import ipaddress
@@ -8,14 +8,16 @@ import secrets
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Annotated
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from fastapi import Depends, Request
+from pydantic import SecretStr
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.errors import AppError, ErrorCode, error_response
@@ -97,6 +99,42 @@ def new_token() -> str:
 
 def hash_token(token: str) -> bytes:
     return hashlib.sha256(token.encode()).digest()
+
+
+# --- 비밀 값 암호화 (TRD 6.6) ---
+
+
+class SecretUnreadableError(Exception):
+    """저장된 암호문을 지금의 `ENCRYPTION_KEYS`로 읽을 수 없다. 값을 다시 등록해야 한다."""
+
+
+class SecretBox:
+    """GitHub 토큰과 ModelDock 키를 DB에 넣고 꺼낼 때 쓴다. 앱마다 하나다.
+
+    첫 키로 암호화하고, 복호화는 모든 키로 해 본다. 원문은 로그나 `repr`에 드러나지 않게
+    `SecretStr`로만 주고받는다. `get_secret_value()`는 외부 요청의 헤더를 만들 때만 부른다.
+    """
+
+    def __init__(self, keys: Iterable[SecretStr]) -> None:
+        self._fernet = MultiFernet([Fernet(key.get_secret_value()) for key in keys])
+
+    def encrypt(self, value: SecretStr) -> str:
+        return self._fernet.encrypt(value.get_secret_value().encode()).decode("ascii")
+
+    def decrypt(self, encrypted: str) -> SecretStr:
+        """키가 없거나 암호문이 깨졌으면 `SecretUnreadableError`를 던진다."""
+        try:
+            return SecretStr(self._fernet.decrypt(encrypted.encode()).decode())
+        except InvalidToken:
+            raise SecretUnreadableError from None
+
+
+async def _get_secret_box(request: Request) -> SecretBox:
+    box: SecretBox = request.app.state.secret_box
+    return box
+
+
+SecretBoxDep = Annotated[SecretBox, Depends(_get_secret_box)]
 
 
 # --- Origin 검사 (API 계약 2.3) ---

@@ -1,15 +1,20 @@
 import type { ReactNode } from "react";
 import { NavLink } from "react-router";
 
-import type { Me } from "../features/auth/session";
+import { type Me, roleNames } from "../features/auth/session";
 import { Brand } from "./Brand";
 
-/** `내 설정`은 #6, 관리자 메뉴는 4단계에서 더한다. */
+/** 관리자 메뉴는 4단계에서 더한다. */
 const menu: { to: string; label: string; icon: ReactNode }[] = [
   {
     to: "/",
     label: "홈",
     icon: <path d="M3 11 12 4l9 7M5.5 9.5V20h13V9.5M10 20v-6h4v6" />,
+  },
+  {
+    to: "/my/settings",
+    label: "내 설정",
+    icon: <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 20c.8-3.6 4-5.5 8-5.5s7.2 1.9 8 5.5" />,
   },
 ];
 
@@ -56,7 +61,7 @@ export function Sidebar({ me, ...logout }: { me: Me } & LogoutProps) {
       <div className="mt-auto flex flex-col gap-3">
         <div className="px-3">
           <p className="truncate text-label text-white">{me.name}</p>
-          <p className="text-caption">{me.role === "admin" ? "관리자" : "회원"}</p>
+          <p className="text-caption">{roleNames[me.role]}</p>
         </div>
         <LogoutButton
           {...logout}

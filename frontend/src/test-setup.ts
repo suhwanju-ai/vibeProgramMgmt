@@ -5,4 +5,12 @@ import { afterEach, vi } from "vitest";
 // jsdom에는 scrollTo가 없다.
 window.scrollTo = vi.fn();
 
+// jsdom에는 대화 상자를 여닫는 기능도 없다. 뒤쪽을 막거나 초점을 가두는 동작은 흉내 내지 않는다.
+HTMLDialogElement.prototype.showModal = function () {
+  this.open = true;
+};
+HTMLDialogElement.prototype.close = function () {
+  this.open = false;
+};
+
 afterEach(cleanup);

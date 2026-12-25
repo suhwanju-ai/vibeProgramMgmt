@@ -5,11 +5,12 @@ import unicodedata
 from typing import Annotated
 
 from fastapi import Query
-from pydantic import AfterValidator, BaseModel, ConfigDict
+from pydantic import AfterValidator, BaseModel, ConfigDict, SecretStr
 
 from app.errors import FieldError
 
 EMAIL_PATTERN = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
+GITHUB_TOKEN_PATTERN = re.compile(r"[\x21-\x7E]{20,512}")
 # 유니코드 분류로는 글자나 기호지만 보이지 않는 문자: 한글 채움 문자, 빈 점자, 변형 선택자 등
 BLANK_PATTERN = re.compile(
     "[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]"
@@ -89,11 +90,22 @@ def _check_reset_token(value: str) -> str:
     return value
 
 
+def _check_github_token(secret: SecretStr) -> SecretStr:
+    # ASCII만 받으므로 NFC로 맞출 것이 없다.
+    value = secret.get_secret_value().strip()
+    if not value:
+        raise FieldError("토큰을 입력해 주세요.")
+    if not GITHUB_TOKEN_PATTERN.fullmatch(value):
+        raise FieldError("토큰 형식이 올바르지 않습니다. 공백 없이 전체를 붙여 넣어 주세요.")
+    return SecretStr(value)
+
+
 Email = Annotated[str, AfterValidator(_check_email)]
 NewPassword = Annotated[str, AfterValidator(_check_new_password)]
 LoginPassword = Annotated[str, AfterValidator(_check_login_password)]
 UserName = Annotated[str, AfterValidator(_check_user_name)]
 ResetToken = Annotated[str, AfterValidator(_check_reset_token)]
+GithubTokenText = Annotated[SecretStr, AfterValidator(_check_github_token)]
 
 # 목록의 쿼리 (API 계약 2.6)
 PageNumber = Annotated[int, Query(ge=1)]

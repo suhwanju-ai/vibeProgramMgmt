@@ -1,14 +1,18 @@
 import type { RouteObject } from "react-router";
 
 import { AppShell } from "./components/AppShell";
-import { GuestOnly } from "./features/auth/guards";
+import { LoadingScreen } from "./components/LoadingScreen";
+import { GuestOnly, RequireMember } from "./features/auth/guards";
 import { CrashPage } from "./pages/CrashPage";
 import { HomePage } from "./pages/HomePage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
-import { ResetPasswordPage } from "./pages/ResetPasswordPage";
-import { SignupPage } from "./pages/SignupPage";
 
+/*
+ * 로그인이 끝나면 회원 화면은 비고 로그인 화면으로 옮긴다. 그 사이가 벌어지지 않게 로그인 화면은 바로 받는다.
+ * 양식이 있는 나머지 화면은 열 때 받는다. 받은 뒤에 경로가 바뀌므로 h1로 초점을 옮기는 AppShell의 동작은 같다.
+ * 재설정 링크의 토큰은 화면이 아니라 main.tsx가 받아 두므로 화면을 늦게 받아도 잃지 않는다.
+ */
 export const routes: RouteObject[] = [
   {
     Component: AppShell,
@@ -18,17 +22,39 @@ export const routes: RouteObject[] = [
       {
         // 화면만 멈추면 틀은 남긴다.
         ErrorBoundary: CrashPage,
+        // 처음 연 화면을 받는 동안에도 틀은 보여 준다.
+        HydrateFallback: LoadingScreen,
         children: [
           { index: true, Component: HomePage },
           {
             Component: GuestOnly,
             children: [
-              { path: "signup", Component: SignupPage },
+              {
+                path: "signup",
+                lazy: async () => ({
+                  Component: (await import("./pages/SignupPage")).SignupPage,
+                }),
+              },
               { path: "login", Component: LoginPage },
             ],
           },
-          { path: "reset-password", Component: ResetPasswordPage },
-          // 회원 화면은 RequireMember 아래에 둔다. 첫 화면은 #6의 내 설정이다.
+          {
+            path: "reset-password",
+            lazy: async () => ({
+              Component: (await import("./pages/ResetPasswordPage")).ResetPasswordPage,
+            }),
+          },
+          {
+            Component: RequireMember,
+            children: [
+              {
+                path: "my/settings",
+                lazy: async () => ({
+                  Component: (await import("./pages/SettingsPage")).SettingsPage,
+                }),
+              },
+            ],
+          },
           { path: "*", Component: NotFoundPage },
         ],
       },

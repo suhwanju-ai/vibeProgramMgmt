@@ -4,6 +4,7 @@ const base =
 const variants = {
   primary: "bg-primary text-white hover:bg-primary-hover",
   secondary: "border border-line-strong bg-surface text-ink hover:bg-paper",
+  danger: "border border-danger bg-surface text-danger hover:bg-danger-bg",
 };
 
 /** 버튼과 버튼 모양 링크가 같은 모양을 쓴다. */

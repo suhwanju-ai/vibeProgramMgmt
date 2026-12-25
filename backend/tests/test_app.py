@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 from starlette.types import Message, Receive, Scope, Send
 
 from app.config import Settings
-from app.errors import AppError, ErrorCode, FieldError
+from app.errors import AppError, ErrorCode, FieldError, _validation_error
 from app.logs import configure_logging
 from app.main import MAX_BODY_BYTES, create_app
 from tests.conftest import ORIGIN, make_settings
@@ -336,3 +336,9 @@ def test_docs_only_in_development(client: TestClient, tmp_path: Path) -> None:
     with TestClient(app, headers=ORIGIN) as dev_client:
         assert "/api/health" in dev_client.get("/openapi.json").json()["paths"]
         assert dev_client.get("/docs").status_code == 200
+
+
+def test_long_unknown_field_name_is_not_echoed() -> None:
+    errors = [{"type": "extra_forbidden", "loc": ("body", "ghp_" + "a" * 36)}]
+
+    assert _validation_error(errors).fields == {}
