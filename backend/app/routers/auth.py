@@ -150,7 +150,10 @@ def request_password_reset(
 
 @router.post("/password-reset/confirm", status_code=204)
 def confirm_password_reset(
-    body: ResetConfirmRequest, request: Request, session: SessionDep
+    body: ResetConfirmRequest, request: Request, session: SessionDep, limiter: RateLimiterDep
 ) -> None:
-    user_id = reset_password(session, token=body.token, password=body.password)
-    request.state.user_id = str(user_id)
+    user = reset_password(session, token=body.token, password=body.password)
+    request.state.user_id = str(user.id)
+    # 링크를 연 곳과 로그인이 막힌 곳의 IP가 다를 수 있어 모든 IP에서 지운다. 이메일에는 공백이
+    # 없으므로 다른 계정의 횟수는 지워지지 않는다. IP만으로 세는 한도는 그대로 둔다.
+    limiter.reset_suffix(LOGIN_IP_EMAIL, f" {user.email}")

@@ -85,6 +85,7 @@ SELECT COUNT(*) FROM github_tokens WHERE updated_at < '1에서 다시 시작한 
 ### 비밀번호 재설정 메일
 
 - `SMTP_HOST`가 있으면 링크를 메일로 보내고, 없으면 관리자가 `POST /api/admin/users/{id}/reset-link`로 만든다. 둘을 함께 쓸 수는 없다.
+- 메일은 활성 회원에게만 보낸다. 승인 대기나 정지 회원이 메일을 받지 못했다고 하면 회원 상태를 먼저 확인한다. 응답과 로그에는 보내지 않은 사실이 나오지 않는다.
 - 메일은 응답 뒤에 보내므로 실패해도 요청한 사람은 알 수 없다. 로그에서 `password reset mail failed`(회원 ID와 오류 종류), `mail job failed`, `mail queue is full`을 확인한다. 다시 보내지 않는다.
 - 메일 서버가 오래 멈추면 `SMTP_HOST`를 비우고 다시 시작해 관리자 링크로 바꾼다.
 - 사설 인증서를 쓰는 메일 서버는 `SSL_CERT_FILE`에 CA 묶음 파일 경로를 준다. 기본 CA를 대신하므로 공용 CA도 함께 넣는다.

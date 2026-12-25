@@ -94,6 +94,17 @@ def test_release_and_reset(limiter: RateLimiter) -> None:
     assert retry_after(limiter, (RULE, "x")) == 60
 
 
+def test_reset_suffix(limiter: RateLimiter) -> None:
+    limiter.reset_suffix(RULE, " x")  # 아직 센 적이 없어도 된다
+    for key in ("1 x", "2 x", "1 xx", "1 y x@z"):
+        for _ in range(3):
+            limiter.acquire((RULE, key))
+    limiter.acquire((WIDE, "1 x"))
+    limiter.reset_suffix(RULE, " x")
+    assert set(limiter._hits[RULE]) == {"1 xx", "1 y x@z"}
+    assert set(limiter._hits[WIDE]) == {"1 x"}
+
+
 def test_release_only_some_rules(limiter: RateLimiter) -> None:
     for _ in range(5):
         limiter.acquire((RULE, "x"), (WIDE, "ip")).release(RULE)
