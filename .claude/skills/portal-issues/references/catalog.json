@@ -1,0 +1,135 @@
+{
+  "repo": "suhwanju-ai/vibeProgramMgmt",
+  "milestones": {
+    "1": "1단계: 회원과 권한",
+    "2": "2단계: 프로그램 관리",
+    "3": "3단계: GitHub 자동 정리",
+    "4": "4단계: 관리 화면과 배포"
+  },
+  "labels": {
+    "feature": ["1d76db", "PRD·TRD 기능"],
+    "backend": ["5319e7", "FastAPI, DB, 연동"],
+    "frontend": ["0e8a16", "React 화면"],
+    "deploy": ["fbca04", "배포와 운영"],
+    "blocked": ["b60205", "답변이나 선행 작업 대기"],
+    "next-version": ["c5def5", "첫 버전 범위 밖"]
+  },
+  "items": [
+    {"key": "F01", "stage": 1, "title": "프로젝트 골격과 DB 스키마", "labels": ["backend", "frontend"], "reqs": [], "trd": "2, 3, 4, 5장", "deps": [], "done": [
+      "TRD 4장 구조로 backend/, frontend/, deploy/를 만들고 잠금 파일(uv.lock, package-lock.json)을 커밋한다",
+      "TRD 5.2의 전체 스키마가 Alembic 변경으로 MariaDB 12.3에 적용된다",
+      "GET /api/health가 DB 조회와 파일 볼륨 쓰기를 확인한다",
+      "ruff, mypy, pytest, tsc, vitest 명령이 빈 프로젝트에서 통과한다"]},
+    {"key": "F02", "stage": 1, "title": "가입, 승인 대기, 첫 관리자", "labels": ["backend", "frontend"], "reqs": ["U-1", "U-3", "U-6"], "trd": "6.1", "deps": ["F01"], "done": [
+      "이메일, 비밀번호(10~128자), 이름으로 가입하면 승인 대기 상태가 된다",
+      "이미 있는 이메일도 같은 202 응답을 주고 기존 계정은 바뀌지 않는다",
+      "첫 관리자는 python -m app.cli create-admin으로만 만든다"]},
+    {"key": "F03", "stage": 1, "title": "로그인, 세션, CSRF, 횟수 제한", "labels": ["backend", "frontend"], "reqs": ["U-2"], "trd": "6.1, 6.2, 6.4", "deps": ["F02"], "done": [
+      "로그인과 로그아웃이 동작하고 승인 대기 회원은 로그인할 수 없다",
+      "세션 쿠키는 HttpOnly, Secure, SameSite=Lax이고 DB에는 SHA-256만 저장한다",
+      "Origin이 PUBLIC_ORIGIN과 다른 변경 요청은 403이다",
+      "TRD 6.4의 로그인·가입 횟수 제한이 동작한다"]},
+    {"key": "F04", "stage": 1, "title": "비밀번호 재설정", "labels": ["backend", "frontend"], "reqs": ["U-4", "U-5"], "trd": "6.3, 6.4", "deps": ["F03"], "done": [
+      "30분짜리 1회용 링크(/reset-password#token=)로 재설정한다",
+      "요청 응답은 가입 여부와 관계없이 202다",
+      "SMTP가 없으면 관리자가 링크를 만들어 한 번만 볼 수 있다",
+      "재설정하면 그 회원의 세션이 모두 지워진다"]},
+    {"key": "F05", "stage": 1, "title": "회원 승인과 정지 API", "labels": ["backend"], "reqs": ["U-7", "M-1"], "trd": "6.2", "deps": ["F03"], "done": [
+      "관리자가 회원을 조회, 승인, 정지, 정지 해제한다",
+      "정지하면 세션이 지워지고 로그인할 수 없다",
+      "마지막 활성 관리자는 정지할 수 없다",
+      "회원이 관리자 API를 부르면 거절된다"]},
+    {"key": "F06", "stage": 1, "title": "GitHub 토큰 설정과 비밀 값 암호화", "labels": ["backend", "frontend"], "reqs": ["G-7", "M-6"], "trd": "6.6", "deps": ["F03"], "done": [
+      "회원이 /my/settings에서 본인 토큰을 등록, 교체, 삭제한다",
+      "토큰은 MultiFernet으로 암호화하고 응답에는 등록 여부와 끝 4자리만 준다",
+      "토큰이 로그에 남지 않는다"]},
+    {"key": "F07", "stage": 2, "title": "프로그램 등록, 수정, 삭제", "labels": ["backend", "frontend"], "reqs": ["P-1", "P-2", "P-3", "P-6"], "trd": "8.2", "deps": ["F03"], "done": [
+      "웹사이트, 로컬 프로그램, 앱을 각각 등록할 수 있다",
+      "삭제 전에 확인을 받는다",
+      "남의 프로그램을 수정하거나 삭제하면 거절된다",
+      "주소는 http와 https만 저장하고, 동시 수정은 409 EDIT_CONFLICT다"]},
+    {"key": "F08", "stage": 2, "title": "공개 범위와 권한 판단", "labels": ["backend", "frontend"], "reqs": ["P-4"], "trd": "6.5", "deps": ["F07", "F05"], "done": [
+      "전체, 회원, 비공개를 정할 수 있고 기본값은 비공개다",
+      "access.py 한곳에서 판단하고, 볼 수 없으면 404, 고칠 수 없으면 403이다",
+      "PRD 3장 권한 표와 정지된 소유자 조합이 자동 시험으로 통과한다",
+      "선택 화면에 관리자는 비공개도 볼 수 있다고 표시한다"]},
+    {"key": "F09", "stage": 2, "title": "같은 GitHub 주소 알림", "labels": ["backend", "frontend"], "reqs": ["P-5"], "trd": "7.2, 8.2", "deps": ["F08"], "done": [
+      "parse_github_url로 정리한 주소를 저장한다",
+      "볼 수 있는 프로그램에 같은 주소가 있으면 409를 주고 계속할지 묻는다",
+      "볼 수 없는 프로그램의 존재는 드러나지 않는다"]},
+    {"key": "F10", "stage": 2, "title": "파일 올리기, 내려받기, 용량 한도", "labels": ["backend", "frontend"], "reqs": ["P-8"], "trd": "9장", "deps": ["F08"], "done": [
+      "아이콘, 스크린샷(10장까지), 설치 파일을 형식과 크기 검사 후 저장한다",
+      "다운로드는 프로그램 공개 범위를 따르고, 설치 파일은 첨부로만 보낸다",
+      "동시에 올려도 회원 용량 한도를 넘지 않는다",
+      "삭제한 파일은 24시간 뒤에 실제로 지운다"]},
+    {"key": "F11", "stage": 2, "title": "목록, 검색, 필터, 정렬", "labels": ["backend", "frontend"], "reqs": ["L-1", "L-2", "L-3", "L-4"], "trd": "8.2, 10장", "deps": ["F08"], "done": [
+      "볼 권한이 있는 프로그램만 카드로 보인다",
+      "이름과 한 줄 소개 검색, 종류·분류·태그·상태 필터를 함께 쓸 수 있다",
+      "최근 수정순(기본)과 이름순 정렬, 조건은 주소 쿼리에 남는다",
+      "너비 360px에서 볼 수 있다"]},
+    {"key": "F12", "stage": 2, "title": "프로그램 상세 페이지", "labels": ["backend", "frontend"], "reqs": ["D-1", "D-2"], "trd": "9.2, 10장", "deps": ["F08", "F10"], "done": [
+      "등록자, 소개, 스크린샷, 사용법, 기술 스택, 버전을 보여 준다",
+      "종류에 맞는 바로 가기, 다운로드, 스토어 버튼을 보여 준다",
+      "Markdown은 SafeMarkdown으로만 표시하고, 다운로드 옆에 SHA-256을 보여 준다",
+      "너비 360px에서 볼 수 있다"]},
+    {"key": "F13", "stage": 2, "title": "내 프로그램", "labels": ["backend", "frontend"], "reqs": ["P-7"], "trd": "8.2", "deps": ["F07"], "done": [
+      "/my/programs에서 본인 프로그램을 공개 범위와 관계없이 모아 본다"]},
+    {"key": "F14", "stage": 2, "title": "분류 관리", "labels": ["backend", "frontend"], "reqs": ["M-3"], "trd": "5.2", "deps": ["F07"], "done": [
+      "관리자가 분류를 추가, 수정, 삭제한다",
+      "삭제한 분류의 프로그램은 분류 없음이 된다"]},
+    {"key": "F15", "stage": 3, "title": "ModelDock 연동과 한도 설정", "labels": ["backend", "frontend"], "reqs": ["M-4", "M-5"], "trd": "5.3, 7.4", "deps": ["F06"], "done": [
+      "주소, API 키, 모델, 제한 시간을 저장하고 연결 시험을 할 수 있다",
+      "저장된 주소와 다른 주소를 시험하거나 저장하려면 키를 다시 입력해야 한다",
+      "http는 내부 주소에만 허용한다",
+      "자동 정리 횟수와 회원별 용량 한도를 바꿀 수 있다"]},
+    {"key": "F16", "stage": 3, "title": "GitHub 주소 검사와 저장소 읽기", "labels": ["backend"], "reqs": ["G-2", "G-3"], "trd": "7.2, 7.3", "deps": ["F06", "F09"], "done": [
+      "GitHub 외 주소는 외부 호출 없이 거절한다",
+      "기본 정보, README, 언어, 최신 릴리스, 폴더 구조, 의존성 파일 3개까지 읽는다",
+      "README나 릴리스가 없어도 나머지로 진행한다",
+      "TRD 7.3의 오류 코드로 변환하고, 한도 초과는 retry_at을 남긴다"]},
+    {"key": "F17", "stage": 3, "title": "ModelDock 호출과 초안 생성", "labels": ["backend"], "reqs": ["G-4", "G-11"], "trd": "7.4, 7.5", "deps": ["F15", "F16"], "done": [
+      "응답을 ModelDraft로 검증하고 형식이 틀리면 한 번만 다시 요청한다",
+      "입력이 상한을 넘으면 TRD 7.4 순서로 줄인다",
+      "확인되지 않은 항목은 비운다",
+      "README의 지시문은 자료로만 다루고 모델에 도구를 주지 않는다"]},
+    {"key": "F18", "stage": 3, "title": "자동 정리 작업자, 진행 상태, 화면", "labels": ["backend", "frontend"], "reqs": ["G-1", "G-5", "G-10"], "trd": "7.1, 7.5, 7.6, 8.3", "deps": ["F17", "F07"], "done": [
+      "자동 정리를 누르면 작업 ID를 바로 받고 2초마다 상태를 확인한다",
+      "초안은 빈 양식 항목만 채우고 저장 전에는 프로그램이 바뀌지 않는다",
+      "읽는 중, 정리하는 중, 완료, 실패와 다시 시도 버튼을 보여 준다",
+      "서버가 다시 시작되면 진행 중 작업은 INTERRUPTED가 된다"]},
+    {"key": "F19", "stage": 3, "title": "자동 정리 실패 처리와 하루 횟수", "labels": ["backend", "frontend"], "reqs": ["G-9", "G-12"], "trd": "7.1, 7.5, 8.3", "deps": ["F18"], "done": [
+      "ModelDock이 실패하거나 설정되지 않으면 partial 초안으로 직접 등록할 수 있다",
+      "회원은 하루 20회(한국 시간 기준, 설정 가능), 동시에 하나만 실행한다",
+      "횟수를 다 쓰면 작업을 만들지 않고 남은 횟수를 안내한다",
+      "관리자는 횟수 제한이 없다"]},
+    {"key": "F20", "stage": 3, "title": "비공개 저장소 전송 동의", "labels": ["backend", "frontend"], "reqs": ["G-8"], "trd": "7.3, 8.2, 11장", "deps": ["F18"], "done": [
+      "동의 전에는 저장소 내용을 읽지 않고 ModelDock에 아무것도 보내지 않는다",
+      "본인 토큰으로 볼 수 없으면 저장소가 없거나 권한이 없다고 안내한다",
+      "비공개 저장소로 만든 프로그램의 공개 범위를 넓힐 때 다시 확인한다"]},
+    {"key": "F21", "stage": 3, "title": "다시 정리와 항목별 적용", "labels": ["backend", "frontend"], "reqs": ["G-6"], "trd": "7.6, 8.2", "deps": ["F18"], "done": [
+      "달라진 항목만 기존과 새 초안으로 나란히 보여 준다",
+      "처음에는 아무것도 선택하지 않고, 고른 항목만 바뀐다"]},
+    {"key": "F22", "stage": 4, "title": "회원·프로그램 관리 화면", "labels": ["backend", "frontend"], "reqs": ["M-1", "M-2"], "trd": "8.2, 10장", "deps": ["F05", "F08"], "done": [
+      "/admin/members에서 회원을 조회, 승인, 정지한다",
+      "/admin/programs에서 모든 프로그램을 조회, 수정, 삭제한다"]},
+    {"key": "F23", "stage": 4, "title": "Docker Compose와 HTTPS 배포", "labels": ["deploy"], "reqs": [], "trd": "11, 12.1, 12.2, 12.4", "deps": ["F01"], "done": [
+      "Compose로 db, app, caddy가 뜨고 시작할 때 alembic upgrade head를 실행한다",
+      "컨테이너는 일반 사용자로 실행하고 MariaDB 포트를 열지 않는다",
+      "CSP, HSTS를 적용하고 /docs와 /openapi.json을 끈다",
+      "필수 환경 변수가 없으면 시작하지 않고 .env.example만 커밋한다"]},
+    {"key": "F24", "stage": 4, "title": "백업, 복원, 설치 안내", "labels": ["deploy"], "reqs": [], "trd": "12.3", "deps": ["F23", "F10"], "done": [
+      "backup.sh가 서비스를 멈추지 않고 DB와 파일을 백업한다",
+      "restore.sh가 빈 환경에 복원하고 verify-files가 통과한다",
+      "새 서버에서 README만 보고 설치할 수 있다"]},
+    {"key": "F25", "stage": 4, "title": "보안, 성능, 전체 흐름 시험", "labels": ["backend", "frontend"], "reqs": [], "trd": "11, 13장", "deps": ["F21", "F22", "F24"], "done": [
+      "PRD 12장의 자동 정리 시나리오가 모두 통과한다",
+      "Playwright 전체 흐름이 360px과 1280px에서 통과한다",
+      "프로그램 500개에서 목록과 검색의 95%가 1초 이내다",
+      "TRD 11장의 위협 표 항목을 점검한다"]},
+    {"key": "N01", "stage": null, "title": "웹사이트 접속 상태 점검과 장애 알림", "labels": ["next-version"], "reqs": [], "trd": null, "deps": [], "done": []},
+    {"key": "N02", "stage": null, "title": "버전별 변경 이력과 이전 파일 보관", "labels": ["next-version"], "reqs": [], "trd": null, "deps": [], "done": []},
+    {"key": "N03", "stage": null, "title": "즐겨찾기, 조회수와 다운로드 통계", "labels": ["next-version"], "reqs": [], "trd": null, "deps": [], "done": []},
+    {"key": "N04", "stage": null, "title": "사용자 의견과 개선 요청 접수", "labels": ["next-version"], "reqs": [], "trd": null, "deps": [], "done": []},
+    {"key": "N05", "stage": null, "title": "저장소 변경 감지 자동 재정리", "labels": ["next-version"], "reqs": [], "trd": null, "deps": [], "done": []}
+  ]
+}
