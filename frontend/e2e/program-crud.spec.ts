@@ -9,7 +9,7 @@ async function expectNoHorizontalScroll(page: Page) {
   expect(overflow).toBeLessThanOrEqual(0);
 }
 
-/** 이슈 #7: 등록 → 수정 → 삭제 */
+/** 이슈 #7, #8: 등록 → 공개 범위를 포함한 수정 → 삭제 */
 test("프로그램을 등록하고, 고치고, 지운다", async ({ page }, testInfo) => {
   const problems: string[] = [];
   page.on("pageerror", (error) => problems.push(error.message));
@@ -31,6 +31,8 @@ test("프로그램을 등록하고, 고치고, 지운다", async ({ page }, test
   await page.getByLabel("이름").fill(name);
   await page.getByLabel("한 줄 소개").fill("사진을 날짜별로 정리하는 도구");
   await page.getByLabel("상태").selectOption({ label: "개발 중" });
+  await expect(page.getByRole("radio", { name: "비공개" })).toBeChecked();
+  await page.getByRole("radio", { name: "회원 공개" }).check();
   await page.getByRole("checkbox", { name: "Windows" }).check();
   await page.getByRole("textbox", { name: "설치와 실행 방법" }).fill("압축을 풀고 실행합니다.");
   await page.getByRole("textbox", { name: "태그" }).fill("사진");
@@ -42,6 +44,7 @@ test("프로그램을 등록하고, 고치고, 지운다", async ({ page }, test
   await expect(heading(page, name)).toBeFocused();
   await expect(page.getByText("프로그램을 등록했습니다.")).toBeVisible();
   await expect(page.getByText("개발 중")).toBeVisible();
+  await expect(page.getByText("회원 공개")).toBeVisible();
   await expectNoHorizontalScroll(page);
   const detailUrl = page.url();
 
@@ -50,8 +53,10 @@ test("프로그램을 등록하고, 고치고, 지운다", async ({ page }, test
   await expect(page.getByLabel("한 줄 소개")).toHaveValue("사진을 날짜별로 정리하는 도구");
   await expect(page.getByRole("checkbox", { name: "Windows" })).toBeChecked();
   await expect(page.getByRole("list", { name: "넣은 태그" })).toContainText("사진");
+  await expect(page.getByRole("radio", { name: "회원 공개" })).toBeChecked();
   await page.getByLabel("한 줄 소개").fill("고친 소개");
   await page.getByLabel("상태").selectOption({ label: "운영 중" });
+  await page.getByRole("radio", { name: "전체 공개" }).check();
   await page.getByRole("button", { name: "저장" }).click();
 
   await expect(heading(page, name)).toBeFocused();
@@ -59,6 +64,7 @@ test("프로그램을 등록하고, 고치고, 지운다", async ({ page }, test
   await page.reload();
   await expect(page.getByText("고친 소개")).toBeVisible();
   await expect(page.getByText("운영 중")).toBeVisible();
+  await expect(page.getByText("전체 공개")).toBeVisible();
 
   const remove = page.getByRole("button", { name: "삭제" });
   await remove.click();

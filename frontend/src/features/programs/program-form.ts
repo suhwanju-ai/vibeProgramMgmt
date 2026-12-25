@@ -11,6 +11,7 @@ import {
   programTypes,
   type ProgramType,
   type StoreUrls,
+  visibilities,
 } from "./program";
 
 export type FieldKey = keyof ProgramInput;
@@ -21,6 +22,7 @@ export interface ProgramFormValues {
   name: string;
   summary: string;
   status: ProgramInput["status"] | "";
+  visibility: ProgramInput["visibility"];
   website_url: string;
   supported_os: ProgramInput["supported_os"];
   download_url: string;
@@ -45,6 +47,7 @@ export const fieldLabels: Record<FieldKey, string> = {
   name: "이름",
   summary: "한 줄 소개",
   status: "상태",
+  visibility: "공개 범위",
   website_url: "접속 주소",
   supported_os: "지원 OS",
   download_url: "다운로드 주소",
@@ -133,6 +136,7 @@ export function toFormValues(program?: Program): ProgramFormValues {
     name: program?.name ?? "",
     summary: program?.summary ?? "",
     status: program?.status ?? "",
+    visibility: program?.visibility ?? "private",
     website_url: program?.website_url ?? "",
     supported_os: program?.supported_os ?? [],
     download_url: program?.download_url ?? "",
@@ -166,6 +170,7 @@ export function cleanValues(values: ProgramFormValues): CleanValues {
     name: clean(values.name),
     summary: clean(values.summary),
     status: values.status,
+    visibility: values.visibility,
     website_url: optional(values.website_url),
     supported_os: operatingSystems.filter((os) => values.supported_os.includes(os)),
     download_url: optional(values.download_url),
@@ -242,6 +247,7 @@ const fieldSchemas = {
   name: required("이름을 입력해 주세요.", limits.name),
   summary: required("한 줄 소개를 입력해 주세요.", limits.summary),
   status: z.enum(programStatuses, "상태를 골라 주세요."),
+  visibility: z.enum(visibilities),
   website_url: z
     .string("웹사이트는 접속 주소가 필요합니다.")
     .refine(isWebUrl, URL_MESSAGE),
@@ -293,14 +299,38 @@ function changedKeys(from: CleanValues, to: CleanValues): FieldKey[] {
   return allFields.filter((key) => comparable(key, from) !== comparable(key, to));
 }
 
-/** 수정할 때 보내는 값. 바뀐 항목만 있다. */
-export function changesFor(base: Program, values: ProgramFormValues): Partial<ProgramInput> {
-  const input = cleanValues(values);
-  const changed = changedKeys(cleanValues(toFormValues(base)), input);
-  return pick(
-    input,
-    fieldsOf(values.type).filter((key) => changed.includes(key)),
+/**
+ * 내가 고친 항목. `unsettled`는 저장을 보냈지만 결과를 모르는 항목이다. 서버의 값이 이미
+ * 바뀌었을 수 있으므로 기준값으로 되돌렸어도 고친 것으로 본다.
+ */
+function editedKeys(base: Program, values: ProgramFormValues, unsettled: FieldKey[]): FieldKey[] {
+  const changed = changedKeys(cleanValues(toFormValues(base)), cleanValues(values));
+  const visible = fieldsOf(values.type);
+  return allFields.filter(
+    (key) => changed.includes(key) || (unsettled.includes(key) && visible.includes(key)),
   );
+}
+
+/** 수정할 때 보내는 값. 내가 고친 항목만 있다. */
+export function changesFor(
+  base: Program,
+  values: ProgramFormValues,
+  unsettled: FieldKey[] = [],
+): Partial<ProgramInput> {
+  const edited = editedKeys(base, values, unsettled);
+  return pick(
+    cleanValues(values),
+    fieldsOf(values.type).filter((key) => edited.includes(key)),
+  );
+}
+
+/** 이 저장으로 서버에서 바뀔 수 있는 항목. 종류가 바뀌어 서버가 지우는 것도 넣는다. */
+export function affectedKeys(
+  base: Program,
+  values: ProgramFormValues,
+  changes: Partial<ProgramInput>,
+): FieldKey[] {
+  return [...(Object.keys(changes) as FieldKey[]), ...findDroppedFields(base, values).erased];
 }
 
 /** 최신 내용이 내 입력과 같은지. 앞선 저장의 응답만 잃었다는 뜻이다. */
@@ -314,11 +344,16 @@ export function isAlreadySaved(latest: Program, values: ProgramFormValues): bool
 }
 
 /** 그 사이에 남이 바꾼 항목과, 그중 내가 고친 항목과 겹치는 것 */
-export function compareEdits(base: Program, latest: Program, values: ProgramFormValues) {
+export function compareEdits(
+  base: Program,
+  latest: Program,
+  values: ProgramFormValues,
+  unsettled: FieldKey[] = [],
+) {
   const before = cleanValues(toFormValues(base));
   const theirs = cleanValues(toFormValues(latest));
   const mine = cleanValues(values);
-  const myChanges = changedKeys(before, mine);
+  const myChanges = editedKeys(base, values, unsettled);
   const different = changedKeys(theirs, mine);
   return changedKeys(before, theirs).map((key) => ({
     key,
@@ -331,8 +366,9 @@ export function rebaseValues(
   base: Program,
   latest: Program,
   values: ProgramFormValues,
+  unsettled: FieldKey[] = [],
 ): ProgramFormValues {
-  const mine = changedKeys(cleanValues(toFormValues(base)), cleanValues(values));
+  const mine = editedKeys(base, values, unsettled);
   const kept = Object.fromEntries(mine.map((key) => [key, values[key]]));
   return {
     ...toFormValues(latest),

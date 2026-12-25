@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { errorResponse, member, program, renderApp, stubApi } from "../../test-utils";
-import type { Program } from "./program";
+import type { Program, Visibility } from "./program";
 
 const DETAIL = `/programs/${program.id}`;
 const EDIT = `${DETAIL}/edit`;
@@ -51,6 +51,13 @@ async function openEdit(answers: Parameters<typeof stubApi>[0] = {}) {
   return { ...stub, ...app };
 }
 
+/** 응답을 붙잡아 두었다가 `answer`로 보낸다. */
+function heldResponse() {
+  let resolve!: (response: Response) => void;
+  const promise = new Promise<Response>((done) => (resolve = done));
+  return { answer: (response: Response) => act(async () => resolve(response)), promise };
+}
+
 async function replaceText(name: string, text: string) {
   await userEvent.clear(field(name));
   await userEvent.type(field(name), text);
@@ -92,6 +99,7 @@ describe("등록", () => {
         name: "MyTool",
         summary: "소개",
         status: "operating",
+        visibility: "private",
         website_url: "https://example.com",
         description: "",
         features: [],
@@ -222,6 +230,275 @@ describe("등록", () => {
   });
 });
 
+const visibilityCases: [string, Visibility][] = [
+  ["비공개", "private"],
+  ["회원 공개", "members"],
+  ["전체 공개", "public"],
+];
+const radio = (name: string) => screen.getByRole("radio", { name });
+
+describe("공개 범위", () => {
+  it("등록은 비공개로 시작하고 도움말과 관리자 안내를 연결한다", async () => {
+    await openNew();
+
+    const group = screen.getByRole("radiogroup", { name: "공개 범위 필수" });
+    expect(group).toHaveAccessibleDescription(
+      "관리자는 운영을 위해 비공개 프로그램도 볼 수 있습니다.",
+    );
+    expect(
+      within(group)
+        .getAllByRole("radio")
+        .map((input) => input.getAttribute("aria-label")),
+    ).toEqual(["비공개", "회원 공개", "전체 공개"]);
+    expect(radio("비공개")).toBeChecked();
+    expect(radio("비공개")).toHaveAccessibleDescription(
+      "등록한 회원과 관리자만 볼 수 있습니다.",
+    );
+    expect(radio("회원 공개")).toHaveAccessibleDescription("로그인한 회원이 볼 수 있습니다.");
+    expect(radio("전체 공개")).toHaveAccessibleDescription(
+      "로그인하지 않은 사람도 볼 수 있습니다. 등록자 이름도 함께 보입니다.",
+    );
+
+    // 무엇을 골라도 안내는 남는다.
+    await userEvent.click(radio("전체 공개"));
+    expect(
+      screen.getByText("관리자는 운영을 위해 비공개 프로그램도 볼 수 있습니다."),
+    ).toBeInTheDocument();
+  });
+
+  it.each(visibilityCases)("%s로 등록한다", async (name, visibility) => {
+    const { calls } = await openNew({ [POST]: [created] });
+    await fillRequired("로컬 프로그램");
+    await userEvent.click(radio(name));
+
+    await userEvent.click(button("프로그램 등록"));
+
+    await heading("MyTool");
+    expect(sentBody(calls, "POST")[0]).toMatchObject({ visibility });
+  });
+
+  it.each(visibilityCases)("%s로 고치면 공개 범위만 보낸다", async (name, visibility) => {
+    const before = visibility === "private" ? "public" : "private";
+    const { calls } = await openEdit({
+      [GET]: [found({ visibility: before })],
+      [PATCH]: [found({ visibility })],
+    });
+    expect(radio(before === "public" ? "전체 공개" : "비공개")).toBeChecked();
+    await userEvent.click(radio(name));
+
+    await userEvent.click(button("저장"));
+
+    await heading("MyTool");
+    expect(screen.getByText(name)).toBeInTheDocument();
+    expect(sentBody(calls, "PATCH")).toEqual([
+      { visibility, expected_updated_at: program.updated_at },
+    ]);
+  });
+
+  it.each(visibilityCases)("상세에서 회원에게 %s를 보여 준다", async (name, visibility) => {
+    stubApi({ "GET /api/me": [signedIn], [GET]: [found({ visibility })] });
+    renderApp(DETAIL);
+    await heading("MyTool");
+    expect(screen.getByText(name)).toBeInTheDocument();
+  });
+
+  it("상세에서 방문자에게는 보여 주지 않는다", async () => {
+    stubApi({ [GET]: [found({ visibility: "public", can_edit: false, is_owner: false })] });
+    renderApp(DETAIL);
+    await heading("MyTool");
+    expect(screen.getByText("운영 중")).toBeInTheDocument();
+    expect(screen.queryByText("전체 공개")).not.toBeInTheDocument();
+  });
+
+  it("서버의 오류를 묶음에 보여 주고 첫 라디오로 초점을 옮긴다", async () => {
+    await openNew({
+      [POST]: [() => errorResponse(422, "VALIDATION_ERROR", { visibility: "공개 범위 오류" })],
+    });
+    await fillRequired("로컬 프로그램");
+
+    await userEvent.click(button("프로그램 등록"));
+
+    await waitFor(() => expect(radio("비공개")).toHaveFocus());
+    expect(
+      screen.getByRole("radiogroup", { name: "공개 범위 필수" }),
+    ).toHaveAccessibleDescription(
+      "관리자는 운영을 위해 비공개 프로그램도 볼 수 있습니다. 오류: 공개 범위 오류",
+    );
+  });
+});
+
+describe("저장됐는지 모르는 수정", () => {
+  const LATER = "2026-12-25T11:00:00.000Z";
+  const conflicted = () => errorResponse(409, "EDIT_CONFLICT");
+  /** 서버는 전체 공개로 저장했지만 응답을 잃었다. */
+  const lostSave = {
+    [GET]: [found(), found({ visibility: "public", updated_at: LATER })],
+    [PATCH]: [offline, conflicted, found({ updated_at: LATER })],
+  };
+
+  async function loseResponse() {
+    await userEvent.click(radio("전체 공개"));
+    await userEvent.click(button("저장"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("서버에 연결하지 못했습니다.");
+  }
+
+  it.each([
+    ["연결 실패", offline],
+    ["5xx", () => errorResponse(502, "BAD_GATEWAY")],
+  ])("%s 뒤 비공개로 되돌려도 보내고, 유지하면 비공개로 남는다", async (_name, lost) => {
+    const { calls } = await openEdit({
+      ...lostSave,
+      [PATCH]: [lost, ...lostSave[PATCH]!.slice(1)],
+    });
+    await userEvent.click(radio("전체 공개"));
+    await userEvent.click(button("저장"));
+    await screen.findByRole("alert");
+    await userEvent.click(radio("비공개"));
+    await userEvent.click(button("저장"));
+
+    expect(await screen.findByText(/공개 범위: /)).toHaveTextContent(
+      "공개 범위: 전체 공개 (내가 고친 항목과 겹침)",
+    );
+    expect(screen.queryByText("바뀐 내용이 없습니다.")).not.toBeInTheDocument();
+    expect(sentBody(calls, "PATCH")[1]).toEqual({
+      visibility: "private",
+      expected_updated_at: program.updated_at,
+    });
+
+    await userEvent.click(button("내 수정을 유지하고 계속"));
+    expect(radio("비공개")).toBeChecked();
+    await userEvent.click(button("저장"));
+    await heading("MyTool");
+    expect(sentBody(calls, "PATCH")[2]).toEqual({
+      visibility: "private",
+      expected_updated_at: LATER,
+    });
+  });
+
+  it("다른 항목과 함께 되돌려도 공개 범위를 보내고 내 선택을 남긴다", async () => {
+    const { calls } = await openEdit(lostSave);
+    await loseResponse();
+    await userEvent.click(radio("비공개"));
+    await replaceText("버전", "2");
+    await userEvent.click(button("저장"));
+
+    expect(await screen.findByText(/공개 범위: /)).toHaveTextContent("겹침");
+    expect(sentBody(calls, "PATCH")[1]).toMatchObject({ visibility: "private", version: "2" });
+
+    await userEvent.click(button("내 수정을 유지하고 계속"));
+    expect(radio("비공개")).toBeChecked();
+    await userEvent.click(button("저장"));
+    await heading("MyTool");
+    expect(sentBody(calls, "PATCH")[2]).toEqual({
+      visibility: "private",
+      version: "2",
+      expected_updated_at: LATER,
+    });
+  });
+
+  it("서버가 거절한 수정은 되돌리면 보내지 않는다", async () => {
+    const { calls } = await openEdit({ [PATCH]: [() => errorResponse(403, "FORBIDDEN")] });
+    await userEvent.click(radio("전체 공개"));
+    await userEvent.click(button("저장"));
+    await screen.findByRole("alert");
+    await userEvent.click(radio("비공개"));
+    await userEvent.click(button("저장"));
+    expect(await screen.findByText("바뀐 내용이 없습니다.")).toBeInTheDocument();
+    expect(sentBody(calls, "PATCH")).toHaveLength(1);
+  });
+
+  it("비공개로 되돌린 채 나가려 하면 묻는다", async () => {
+    await openEdit(lostSave);
+    await loseResponse();
+    await userEvent.click(radio("비공개"));
+    await userEvent.click(screen.getAllByRole("link", { name: "홈" })[0]!);
+    expect(
+      await screen.findByRole("dialog", { name: "저장하지 않고 나갈까요?" }),
+    ).toBeInTheDocument();
+  });
+
+  /** 로그인이 끝났다가 같은 회원이 돌아온다. */
+  function expiringSession() {
+    let expired = false;
+    const answers = {
+      "GET /api/me": [() => (expired ? signedOut() : signedIn())],
+      "POST /api/auth/login": [
+        () => {
+          expired = false;
+          return signedIn();
+        },
+      ],
+    };
+    async function expireAndReturn({ queryClient }: ReturnType<typeof renderApp>) {
+      expired = true;
+      await act(() => queryClient.refetchQueries({ queryKey: ["me"] }));
+      await heading("로그인");
+      await userEvent.type(screen.getByLabelText("이메일"), "user@example.com");
+      await userEvent.type(screen.getByLabelText("비밀번호"), "pw{Enter}");
+      await heading("프로그램 수정");
+    }
+    return { answers, expireAndReturn };
+  }
+
+  it("로그인이 끝났다가 돌아와도 되돌린 공개 범위를 보낸다", async () => {
+    const { answers, expireAndReturn } = expiringSession();
+    const app = await openEdit({ ...lostSave, ...answers });
+    await loseResponse();
+    await userEvent.click(radio("비공개"));
+
+    await expireAndReturn(app);
+
+    expect(radio("비공개")).toBeChecked();
+    await userEvent.click(button("저장"));
+    await screen.findByText(/공개 범위: /);
+    expect(sentBody(app.calls, "PATCH")[1]).toEqual({
+      visibility: "private",
+      expected_updated_at: program.updated_at,
+    });
+  });
+
+  it("응답을 기다리다 로그인이 끝나도 보낸 항목을 기억한다", async () => {
+    const { answers, expireAndReturn } = expiringSession();
+    const { promise } = heldResponse();
+    const app = await openEdit({
+      ...lostSave,
+      [PATCH]: [() => promise, conflicted],
+      ...answers,
+    });
+    await userEvent.click(radio("전체 공개"));
+    await userEvent.click(button("저장"));
+    await waitFor(() => expect(sentBody(app.calls, "PATCH")).toHaveLength(1));
+
+    await expireAndReturn(app);
+
+    await userEvent.click(radio("비공개"));
+    await userEvent.click(button("저장"));
+    await screen.findByText(/공개 범위: /);
+    expect(sentBody(app.calls, "PATCH")[1]).toMatchObject({ visibility: "private" });
+  });
+});
+
+describe("저장하는 동안", () => {
+  it("공개 범위를 바꿀 수 없고, 실패하면 다시 고를 수 있다", async () => {
+    const { answer, promise } = heldResponse();
+    await openEdit({ [PATCH]: [() => promise] });
+    await userEvent.click(radio("전체 공개"));
+    // 라디오에서 Enter로 제출한다.
+    await userEvent.keyboard("{Enter}");
+
+    await waitFor(() => expect(radio("비공개")).toBeDisabled());
+    expect(button("저장 중…")).toHaveFocus();
+    await userEvent.click(radio("비공개"));
+    expect(radio("전체 공개")).toBeChecked();
+
+    await answer(errorResponse(403, "FORBIDDEN"));
+    expect(await screen.findByRole("alert")).toHaveFocus();
+    expect(radio("전체 공개")).toBeChecked();
+    await userEvent.click(radio("비공개"));
+    expect(radio("비공개")).toBeChecked();
+  });
+});
+
 describe("태그", () => {
   it("Enter와 쉼표로 넣고 양식은 제출하지 않는다", async () => {
     const { calls } = await openNew();
@@ -306,6 +583,7 @@ describe("로그인이 끝났을 때", () => {
     });
     await fillRequired("로컬 프로그램");
     await userEvent.type(field("태그"), "사진{Enter}쓰는 중");
+    await userEvent.click(radio("회원 공개"));
 
     await userEvent.click(button("프로그램 등록"));
     await screen.findByText("로그인이 끝났습니다. 다시 로그인해 주세요.");
@@ -317,6 +595,7 @@ describe("로그인이 끝났을 때", () => {
     expect(field("이름 필수")).toHaveValue("MyTool");
     expect(screen.getByRole("radio", { name: "로컬 프로그램" })).toBeChecked();
     expect(screen.getByRole("combobox")).toHaveValue("operating");
+    expect(radio("회원 공개")).toBeChecked();
     expect(screen.getByRole("list", { name: "넣은 태그" })).toHaveTextContent("사진");
     expect(field("태그")).toHaveValue("쓰는 중");
     expect(calls.some(([path]) => path === "/api/programs")).toBe(false);
@@ -649,13 +928,6 @@ describe("다른 탭에서 로그인한 사람이 바뀌었을 때", () => {
     };
   }
 
-  /** 응답을 붙잡아 두었다가 `answer`로 보낸다. */
-  function heldResponse() {
-    let resolve!: (response: Response) => void;
-    const promise = new Promise<Response>((done) => (resolve = done));
-    return { answer: (response: Response) => act(async () => resolve(response)), promise };
-  }
-
   it("이전 회원의 삭제 알림을 보여 주지 않는다", async () => {
     const switchMember = stubTwoMembers({ [DELETE]: [noContent] });
     const app = renderApp(DETAIL);
@@ -747,6 +1019,42 @@ describe("동시 수정 충돌", () => {
     await heading("MyTool");
     expect(sentBody(calls, "PATCH")[1]).toEqual({
       summary: "내 소개",
+      expected_updated_at: LATER,
+    });
+  });
+
+  it("남이 바꾼 공개 범위를 알리고, 내가 고치지 않았으면 최신 값을 따른다", async () => {
+    const { alert, calls } = await openConflict({
+      [GET]: [found({ visibility: "public" }), found({ ...latest, visibility: "private" })],
+    });
+    expect(alert).toHaveTextContent("공개 범위: 비공개");
+
+    await userEvent.click(button("내 수정을 유지하고 계속"));
+    expect(radio("비공개")).toBeChecked();
+    await userEvent.click(button("저장"));
+
+    await heading("MyTool");
+    expect(sentBody(calls, "PATCH")[1]).not.toHaveProperty("visibility");
+  });
+
+  it("공개 범위를 함께 고쳤으면 겹침을 알리고 내 선택을 남긴다", async () => {
+    const { calls } = await openEdit({
+      [GET]: [found(), found({ visibility: "public", updated_at: LATER })],
+      [PATCH]: [conflicted, found({ visibility: "members" })],
+    });
+    await userEvent.click(radio("회원 공개"));
+    await userEvent.click(button("저장"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "공개 범위: 전체 공개 (내가 고친 항목과 겹침)",
+    );
+
+    await userEvent.click(button("내 수정을 유지하고 계속"));
+    expect(radio("회원 공개")).toBeChecked();
+    await userEvent.click(button("저장"));
+
+    await heading("MyTool");
+    expect(sentBody(calls, "PATCH")[1]).toEqual({
+      visibility: "members",
       expected_updated_at: LATER,
     });
   });

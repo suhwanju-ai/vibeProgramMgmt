@@ -6,11 +6,14 @@ import { confirmMember, isCurrentMember } from "../auth/session";
 
 export const programTypes = ["website", "local", "app"] as const;
 export const programStatuses = ["developing", "operating", "stopped"] as const;
+/** 화면에 보이는 순서. 기본값인 비공개부터 둔다. */
+export const visibilities = ["private", "members", "public"] as const;
 export const operatingSystems = ["windows", "macos", "linux", "android", "ios"] as const;
 export const stores = ["google_play", "app_store", "other"] as const;
 
 export type ProgramType = (typeof programTypes)[number];
 export type ProgramStatus = (typeof programStatuses)[number];
+export type Visibility = (typeof visibilities)[number];
 export type OperatingSystem = (typeof operatingSystems)[number];
 export type StoreUrls = Record<(typeof stores)[number], string | null>;
 
@@ -24,6 +27,11 @@ export const statusNames: Record<ProgramStatus, string> = {
   developing: "개발 중",
   operating: "운영 중",
   stopped: "중단",
+};
+export const visibilityNames: Record<Visibility, string> = {
+  private: "비공개",
+  members: "회원 공개",
+  public: "전체 공개",
 };
 export const osNames: Record<OperatingSystem, string> = {
   windows: "Windows",
@@ -48,12 +56,13 @@ export interface ProgramFile {
   created_at: string;
 }
 
-/** 등록과 수정으로 보낼 수 있는 값. 분류와 공개 범위는 화면이 생길 때 더한다(#8, #14). */
+/** 등록과 수정으로 보낼 수 있는 값. 분류는 화면이 생길 때 더한다(#14). */
 export interface ProgramInput {
   type: ProgramType;
   name: string;
   summary: string;
   status: ProgramStatus;
+  visibility: Visibility;
   website_url: string | null;
   supported_os: OperatingSystem[];
   download_url: string | null;
@@ -71,7 +80,6 @@ export interface ProgramInput {
 /** API 계약 3.1 */
 export interface Program extends ProgramInput {
   id: string;
-  visibility: "public" | "members" | "private";
   owner: { name: string };
   category: { id: string; name: string } | null;
   icon: ProgramFile | null;

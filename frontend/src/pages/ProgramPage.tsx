@@ -17,6 +17,7 @@ import {
   type ProgramStatus,
   statusNames,
   typeNames,
+  visibilityNames,
 } from "../features/programs/program";
 import { usePageNotice } from "../page-notice";
 
@@ -92,12 +93,18 @@ function ProgramDetail({ id }: { id: string }) {
       <p>
         <bdi>{program.summary}</bdi>
       </p>
-      <p>
+      <p className="flex flex-wrap gap-2">
         <span
-          className={`inline-block rounded-control px-3 py-1 text-label ${statusClasses[program.status]}`}
+          className={`rounded-control px-3 py-1 text-label ${statusClasses[program.status]}`}
         >
           {statusNames[program.status]}
         </span>
+        {/* 방문자에게는 모두 전체 공개이므로 보여 주지 않는다. */}
+        {session.status === "member" && (
+          <span className="rounded-control border border-line-strong px-3 py-1 text-label">
+            {visibilityNames[program.visibility]}
+          </span>
+        )}
       </p>
       {program.can_edit && session.status === "member" && (
         <div className="mt-2 flex flex-col gap-6 md:flex-row">
