@@ -10,6 +10,7 @@ const errorEnvelope = z.object({
     code: z.string(),
     message: z.string(),
     fields: z.record(z.string(), z.string()),
+    details: z.unknown().optional(),
     request_id: z.string(),
   }),
 });
@@ -33,13 +34,14 @@ function toApiError(response: Response, payload: unknown): ApiError {
   const parsed = errorEnvelope.safeParse(payload);
   if (!parsed.success) return invalidResponseError(response.status);
 
-  const { code, message, fields, request_id } = parsed.data.error;
+  const { code, message, fields, details, request_id } = parsed.data.error;
   const retryAfter = response.headers.get("Retry-After");
   return new ApiError({
     status: response.status,
     code,
     message,
     fields,
+    details,
     requestId: request_id,
     retryAfterSeconds:
       retryAfter !== null && /^\d+$/.test(retryAfter) ? Number(retryAfter) : undefined,

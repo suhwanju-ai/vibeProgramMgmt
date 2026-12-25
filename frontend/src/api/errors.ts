@@ -14,6 +14,7 @@ interface ApiErrorInit {
   code: string;
   message: string;
   fields?: Record<string, string>;
+  details?: unknown;
   requestId?: string;
   retryAfterSeconds?: number;
 }
@@ -23,6 +24,8 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly fields: Record<string, string>;
+  /** 일부 코드에만 있다. 형식은 코드마다 다르므로 쓰는 곳에서 검사한다. */
+  readonly details: unknown;
   readonly requestId: string | undefined;
   readonly retryAfterSeconds: number | undefined;
 
@@ -31,6 +34,7 @@ export class ApiError extends Error {
     this.status = init.status;
     this.code = init.code;
     this.fields = init.fields ?? {};
+    this.details = init.details;
     this.requestId = init.requestId;
     this.retryAfterSeconds = init.retryAfterSeconds;
   }

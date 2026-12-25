@@ -28,10 +28,12 @@ import {
   MemberChangedError,
 } from "../auth/session";
 import { ConflictAlert } from "./ConflictAlert";
+import { DuplicateAlert } from "./DuplicateAlert";
 import { ItemsField } from "./ItemsField";
 import {
   createProgram,
   fetchProgram,
+  findDuplicates,
   operatingSystems,
   osNames,
   type Program,
@@ -51,6 +53,7 @@ import {
 import {
   affectedKeys,
   changesFor,
+  cleanValues,
   type FieldKey,
   fieldListWithParticle,
   fieldsOf,
@@ -105,6 +108,12 @@ class ConflictError extends Error {
   }
 }
 
+interface SaveRequest {
+  values: ProgramFormValues;
+  /** `values`의 GitHub 주소가 겹쳐도 된다고 회원이 확인했는지 */
+  confirmed: boolean;
+}
+
 /** 입력할 때마다 양식 전체를 다시 그리지 않게 따로 둔다. */
 function CharacterCount({
   control,
@@ -140,7 +149,8 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
     draft && "로그인하기 전에 입력하던 내용을 되살렸습니다.",
   );
   const [unchanged, setUnchanged] = useState(false);
-  const [confirmingType, setConfirmingType] = useState(false);
+  /** 종류를 바꾸면 지워지는 값이 있어 묻는 중. 그 앞에서 확인한 GitHub 주소를 들고 있는다. */
+  const [typeQuestion, setTypeQuestion] = useState<{ confirmedUrl?: string }>();
   const [serverErrors, setServerErrors] = useState(0);
 
   const form = useForm<ProgramFormValues>({
@@ -149,8 +159,17 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
     // 묶음과 항목 입력까지 화면 순서로 찾으려고 직접 옮긴다.
     shouldFocusError: false,
   });
-  const { control, register, handleSubmit, setError, clearErrors, getValues, setValue, reset } =
-    form;
+  const {
+    control,
+    register,
+    handleSubmit,
+    setError,
+    setFocus,
+    clearErrors,
+    getValues,
+    setValue,
+    reset,
+  } = form;
   const { errors, submitCount } = form.formState;
   const type = useWatch({ control, name: "type" });
   const supportedOs = useWatch({ control, name: "supported_os" });
@@ -159,6 +178,7 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const noticeRef = useRef<HTMLParagraphElement>(null);
   const conflictRef = useRef<HTMLDivElement>(null);
+  const duplicateRef = useRef<HTMLDivElement>(null);
   /** 다시 그리기 전에 연달아 제출해도 한 번만 보낸다. 저장한 뒤에는 옮길 때까지 풀지 않는다. */
   const sending = useRef(false);
   /** 저장해서 떠나는 중이면 묻거나 남기지 않는다. */
@@ -169,17 +189,19 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
   const inFlight = useRef<FieldKey[]>([]);
 
   const mutation = useMutation({
-    mutationFn: async (values: ProgramFormValues): Promise<Program> => {
+    mutationFn: async ({ values, confirmed }: SaveRequest): Promise<Program> => {
       requested.current = false;
       await assertSameMember(queryClient, memberId);
       requested.current = true;
-      if (!base) return createProgram(inputFor(values));
+      const confirmation = confirmed ? { confirm_duplicate: true as const } : {};
+      if (!base) return createProgram({ ...inputFor(values), ...confirmation });
       const changes = changesFor(base, values, unsettled);
       const affected = affectedKeys(base, values, changes);
       inFlight.current = affected;
       try {
         return await updateProgram(base.id, {
           ...changes,
+          ...confirmation,
           expected_updated_at: base.updated_at,
         });
       } catch (error) {
@@ -202,8 +224,9 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
   });
   const conflict =
     mutation.error instanceof ConflictError && mutation.error.latest && base
-      ? { base, latest: mutation.error.latest, values: mutation.variables!, unsettled }
+      ? { base, latest: mutation.error.latest, values: mutation.variables!.values, unsettled }
       : undefined;
+  const duplicates = findDuplicates(mutation.error);
 
   const hasUnsavedInput = () =>
     !saved.current &&
@@ -252,15 +275,22 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
 
   const visibleFields = fieldsOf(type);
 
-  function send() {
+  /** `confirmedUrl`은 겹쳐도 된다고 회원이 확인한 GitHub 주소. 지금 입력과 다르면 확인으로 보지 않는다. */
+  function send(confirmedUrl?: string) {
     if (sending.current) return;
     sending.current = true;
-    // 보내는 동안 막히는 라디오에 초점이 있으면 잃지 않게 옮긴다.
+    // 보내는 동안 막히는 라디오나 사라지는 알림에 초점이 있으면 잃지 않게 옮긴다.
     const focused = document.activeElement;
-    if (focused instanceof HTMLInputElement && focused.name === "visibility") {
+    if (
+      (focused instanceof HTMLInputElement && focused.name === "visibility") ||
+      duplicateRef.current?.contains(focused)
+    ) {
       formRef.current?.querySelector<HTMLElement>("[type=submit]")?.focus();
     }
-    mutation.mutate(getValues(), {
+    const values = getValues();
+    const confirmed =
+      confirmedUrl !== undefined && cleanValues(values).github_url === confirmedUrl;
+    mutation.mutate({ values, confirmed }, {
       onSuccess: (result) => {
         saved.current = true;
         setPageNotice(queryClient, {
@@ -277,19 +307,24 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
     });
   }
 
-  const submit = handleSubmit(
-    () => {
-      if (base && Object.keys(changesFor(base, getValues(), unsettled)).length === 0) {
-        mutation.reset();
-        setUnchanged(true);
-      } else if (base && findDroppedFields(base, getValues()).erased.length > 0) {
-        setConfirmingType(true);
-      } else {
-        send();
-      }
-    },
-    () => mutation.reset(),
-  );
+  /** 입력을 검사하고, 지워지는 값이 있으면 물은 뒤 보낸다. */
+  function submit(confirmedUrl?: string) {
+    setNotice(undefined);
+    setUnchanged(false);
+    void handleSubmit(
+      () => {
+        if (base && Object.keys(changesFor(base, getValues(), unsettled)).length === 0) {
+          mutation.reset();
+          setUnchanged(true);
+        } else if (base && findDroppedFields(base, getValues()).erased.length > 0) {
+          setTypeQuestion({ confirmedUrl });
+        } else {
+          send(confirmedUrl);
+        }
+      },
+      () => mutation.reset(),
+    )();
+  }
 
   function handleFormSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -298,14 +333,18 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
       conflictRef.current?.focus();
       return;
     }
-    setNotice(undefined);
-    setUnchanged(false);
-    void submit(event);
+    submit();
+  }
+
+  function confirmDuplicate() {
+    if (sending.current) return;
+    // 알림이 말하는 주소는 지금 입력이 아니라 보냈던 주소다.
+    submit(cleanValues(mutation.variables!.values).github_url ?? undefined);
   }
 
   function closeTypeDialog() {
     // 대화 상자가 닫혀야 뒤쪽 버튼이 초점을 받을 수 있다.
-    flushSync(() => setConfirmingType(false));
+    flushSync(() => setTypeQuestion(undefined));
     formRef.current?.querySelector<HTMLElement>("[type=submit]")?.focus();
   }
 
@@ -342,6 +381,7 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
   const showAlert =
     error !== null &&
     !conflict &&
+    !duplicates &&
     !(error instanceof MemberChangedError) &&
     !isFieldError(error, visibleFields);
   const pending = mutation.isPending || mutation.isSuccess;
@@ -388,6 +428,16 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
             onDiscard={() => resolveConflict(conflict.latest, toFormValues(conflict.latest))}
           />
         )}
+        {duplicates && (
+          <DuplicateAlert
+            key={mutation.submittedAt}
+            ref={duplicateRef}
+            programs={duplicates}
+            editing={base !== undefined}
+            onConfirm={confirmDuplicate}
+            onFix={() => setFocus("github_url")}
+          />
+        )}
         {showAlert && (
           <FormAlert
             key={mutation.submittedAt}
@@ -407,7 +457,7 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
               <div className="mt-2 flex flex-col gap-3">
                 <p>최신 내용을 불러오지 못했습니다. 입력한 내용은 그대로 있습니다.</p>
                 <div>
-                  <button type="button" className={buttonClass("secondary")} onClick={send}>
+                  <button type="button" className={buttonClass("secondary")} onClick={() => send()}>
                     다시 시도
                   </button>
                 </div>
@@ -589,7 +639,14 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
             help="예: https://github.com/소유자/저장소"
             error={errors.github_url?.message}
             {...urlInput}
-            {...register("github_url")}
+            {...register("github_url", {
+              // 고치면 앞의 안내와 확인은 이 주소의 것이 아니다.
+              onChange: () => {
+                if (duplicates) mutation.reset();
+              },
+            })}
+            // 보낸 주소와 다른 주소 옆에 안내가 나타나지 않게 한다. 초점은 남는다.
+            readOnly={pending}
           />
         </Panel>
 
@@ -614,14 +671,14 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
         </div>
       </form>
 
-      {confirmingType && (
+      {typeQuestion && (
         <ConfirmDialog
           title="종류를 바꿔 저장할까요?"
           description={`${fieldListWithParticle(findDroppedFields(base, getValues()).erased)} 지워지며 되돌릴 수 없습니다.`}
           confirmLabel="바꿔서 저장"
           onConfirm={() => {
             closeTypeDialog();
-            send();
+            send(typeQuestion.confirmedUrl);
           }}
           onCancel={closeTypeDialog}
         />

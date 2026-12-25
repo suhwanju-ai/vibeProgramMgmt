@@ -12,13 +12,14 @@ from sqlalchemy import delete, select
 from sqlalchemy.dialects.mysql import insert
 from sqlalchemy.orm import Session
 
-from app.access import find_editable_program, lock_member
+from app.access import find_editable_program, lock_member, visible_to
 from app.db import run_transaction
 from app.errors import AppError, ErrorCode
 from app.inputs import NO_CATEGORY
-from app.models import Category, DeletedFile, Program, ProgramFile, ProgramTag, Tag, utcnow
+from app.models import Category, DeletedFile, Program, ProgramFile, ProgramTag, Tag, User, utcnow
 from app.services.github import parse_github_url
 
+MAX_DUPLICATES_SHOWN = 5
 NO_STORE_URLS = {"google_play": None, "app_store": None, "other": None}
 # 종류에 맞지 않아 저장할 때 비우는 항목 [K-15]
 CLEARED_BY_TYPE: dict[str, dict[str, Any]] = {
@@ -34,16 +35,22 @@ CLEARED_BY_TYPE: dict[str, dict[str, Any]] = {
 
 
 def create_program(
-    session: Session, *, owner_id: uuid.UUID, values: Mapping[str, Any], tags: list[str]
+    session: Session,
+    *,
+    owner_id: uuid.UUID,
+    values: Mapping[str, Any],
+    tags: list[str],
+    confirm_duplicate: bool,
 ) -> Program:
     """`values`에는 등록할 때 받는 항목이 모두 있어야 한다."""
 
     def create(session: Session) -> Program:
-        lock_member(session, owner_id)
+        owner = lock_member(session, owner_id)
+        resolved = _resolve(session, values, None)
+        if not confirm_duplicate:
+            _check_duplicate(session, owner, resolved.get("github_url"), None)
         now = utcnow()
-        program = Program(
-            owner_id=owner_id, created_at=now, updated_at=now, **_resolve(session, values, None)
-        )
+        program = Program(owner_id=owner_id, created_at=now, updated_at=now, **resolved)
         session.add(program)
         session.flush()
         _save_tags(session, program.id, tags)
@@ -60,6 +67,7 @@ def update_program(
     expected_updated_at: datetime,
     values: Mapping[str, Any],
     tags: list[str] | None,
+    confirm_duplicate: bool,
 ) -> Program:
     """`values`에 있는 항목만 바꾼다. `tags`가 None이면 태그는 그대로 둔다."""
 
@@ -69,6 +77,8 @@ def update_program(
         resolved = _resolve(session, values, program)
         if program.updated_at != expected_updated_at:
             raise AppError(ErrorCode.EDIT_CONFLICT)
+        if not confirm_duplicate:
+            _check_duplicate(session, actor, resolved.get("github_url"), program.github_url)
 
         changed = tags is not None and _save_tags(session, program.id, tags)
         for name, value in resolved.items():
@@ -145,6 +155,31 @@ def _normalize_github_url(raw: str) -> str:
         message = "https://github.com/소유자/저장소 형식의 주소를 입력해 주세요."
         raise AppError(ErrorCode.GITHUB_URL_INVALID, fields={"github_url": message}) from None
     return f"https://github.com/{owner}/{repo}"
+
+
+def _check_duplicate(
+    session: Session, member: User, github_url: str | None, current_url: str | None
+) -> None:
+    """`member`가 볼 수 있는 프로그램에 같은 GitHub 주소가 있으면 알린다 (API 계약 4.4).
+
+    대소문자만 바꾼 것은 같은 주소이므로 확인하지 않는다. DB도 정렬 규칙에 따라 대소문자를
+    구분하지 않고 비교한다. 행을 잠그지 않아, 볼 수 없는 프로그램 때문에 기다리는 일이 없다.
+    """
+    if not github_url or github_url.lower() == (current_url or "").lower():
+        return
+    statement = (
+        select(Program.id, Program.name, Program.type, User.name.label("owner_name"))
+        .join(User, User.id == Program.owner_id)
+        .where(Program.github_url == github_url, visible_to(member))
+        .order_by(Program.updated_at.desc(), Program.id)
+        .limit(MAX_DUPLICATES_SHOWN)
+    )
+    programs = [
+        {"id": str(row.id), "name": row.name, "type": row.type, "owner": {"name": row.owner_name}}
+        for row in session.execute(statement)
+    ]
+    if programs:
+        raise AppError(ErrorCode.DUPLICATE_GITHUB_URL, details={"programs": programs})
 
 
 def _save_tags(session: Session, program_id: uuid.UUID, names: list[str]) -> bool:
