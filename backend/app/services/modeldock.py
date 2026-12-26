@@ -4,11 +4,9 @@
 """
 
 import json
-import socket
 import threading
 import time
 from collections.abc import Iterator, Sequence
-from concurrent.futures import Future
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -17,6 +15,7 @@ import httpx
 from pydantic import SecretStr
 
 from app.errors import AppError, ErrorCode
+from app.services.outbound import OvertimeError, Trace, run_within
 
 type ModelDockCode = Literal[
     "MODELDOCK_AUTH",
@@ -49,39 +48,6 @@ class Connection:
     api_key: SecretStr | None = field(repr=False)
 
 
-class _Cutoff:
-    """제한 시간이 지난 요청의 소켓을 닫는다. 늦게 연결되면 키를 보내기 전에 닫는다."""
-
-    def __init__(self) -> None:
-        self.connected = False
-        self._cut = False
-        self._lock = threading.Lock()
-        self._socket: socket.socket | None = None
-
-    def trace(self, event: str, info: dict[str, Any]) -> None:
-        """httpx의 `trace` 확장. 연결할 때마다 지금 쓰는 소켓을 기억한다."""
-        with self._lock:
-            if event in ("connection.connect_tcp.complete", "connection.start_tls.complete"):
-                self._socket = info["return_value"].get_extra_info("socket")
-                if self._cut:
-                    self._shut_down()
-            elif event == "http11.send_request_headers.started":
-                self.connected = True
-
-    def cut(self) -> None:
-        with self._lock:
-            self._cut = True
-            self._shut_down()
-
-    def _shut_down(self) -> None:
-        if self._socket:
-            try:
-                # 다른 스레드가 읽는 중이므로 SSLSocket의 상태는 건드리지 않는다.
-                socket.socket.shutdown(self._socket, socket.SHUT_RDWR)
-            except OSError:
-                pass  # 이미 닫혔다.
-
-
 def complete(
     connection: Connection,
     messages: Sequence[dict[str, str]],
@@ -92,9 +58,7 @@ def complete(
     """한 번 요청하고 첫 `choices` 항목을 준다. 실패하면 `ModelDockError`를 던진다.
 
     `message.content`는 문자열이거나 null이다. 오래 걸리므로 DB 연결을 돌려준 뒤에 부른다.
-
-    httpx의 제한 시간은 IP와 조각마다 새로 세고 DNS 조회에는 없다. 전체 시간을 지키려고 다른
-    스레드에서 보내고 정한 시간까지만 기다린다.
+    `timeout_seconds`는 DNS 조회와 연결을 포함한 전체 시간이다.
     """
     body = {
         "model": connection.model,
@@ -103,26 +67,21 @@ def complete(
         "stream": False,
         "messages": list(messages),
     }
-    cutoff = _Cutoff()
-    result: Future[bytes] = Future()
-
-    def send() -> None:
-        try:
-            result.set_result(_send(connection, body, timeout_seconds, cutoff))
-        except BaseException as exc:  # 기다리는 쪽에서 다시 던진다.
-            result.set_exception(exc)
-
-    thread = threading.Thread(target=send, name="modeldock", daemon=True)
-    thread.start()
-    thread.join(timeout_seconds)
-    if not result.done():
-        cutoff.cut()
-        raise ModelDockError("MODELDOCK_TIMEOUT" if cutoff.connected else "MODELDOCK_UNAVAILABLE")
-    return _first_choice(result.result())
+    try:
+        content = run_within(
+            timeout_seconds,
+            lambda trace: _send(connection, body, timeout_seconds, trace),
+            name="modeldock",
+        )
+    except OvertimeError as exc:
+        raise ModelDockError(
+            "MODELDOCK_TIMEOUT" if exc.connected else "MODELDOCK_UNAVAILABLE"
+        ) from None
+    return _first_choice(content)
 
 
 def _send(
-    connection: Connection, body: dict[str, Any], timeout_seconds: float, cutoff: _Cutoff
+    connection: Connection, body: dict[str, Any], timeout_seconds: float, trace: Trace
 ) -> bytes:
     headers = {"Accept-Encoding": "identity", "User-Agent": "program-portal"}
     if connection.api_key:
@@ -137,7 +96,7 @@ def _send(
                 f"{connection.base_url}/v1/chat/completions",
                 headers=headers,
                 json=body,
-                extensions={"trace": cutoff.trace},
+                extensions={"trace": trace},
             ) as response,
         ):
             _check_status(response.status_code)
@@ -146,8 +105,8 @@ def _send(
         raise ModelDockError("MODELDOCK_UNAVAILABLE") from None
     except httpx.TimeoutException:
         raise ModelDockError("MODELDOCK_TIMEOUT") from None
-    # 호스트 이름을 IDNA로 바꾸지 못하면 httpx와 소켓이 UnicodeError를 그대로 던진다.
-    except httpx.HTTPError, httpx.InvalidURL, UnicodeError:
+    # 깨진 호스트 이름이나 Location은 httpx와 소켓이 ValueError를 그대로 던진다.
+    except httpx.HTTPError, httpx.InvalidURL, ValueError:
         raise ModelDockError("MODELDOCK_UNAVAILABLE") from None
 
 
