@@ -59,10 +59,20 @@ def _is_invisible(char: str) -> bool:
     return char.isspace() or _is_control(char) or BLANK_PATTERN.match(char) is not None
 
 
+def is_blank(value: str) -> bool:
+    """비었거나 보이지 않는 문자만 있다."""
+    return all(map(_is_invisible, value))
+
+
+def clean_tag(value: str) -> str:
+    """`Tags`가 거절하는 문자를 없앤다."""
+    return BLANK_PATTERN.sub("", "".join(char for char in value if not _is_control(char)))
+
+
 def _check_email(value: str) -> str:
     # 소문자로 바꾸면 길이가 달라질 수 있어 먼저 바꾼다.
     value = _nfc(value.strip().lower(), 254)
-    if all(map(_is_invisible, value)):
+    if is_blank(value):
         raise FieldError("이메일을 입력해 주세요.")
     if any(map(_is_invisible, value)) or not EMAIL_PATTERN.fullmatch(value):
         raise FieldError("이메일 형식이 올바르지 않습니다.")
@@ -89,7 +99,7 @@ def _check_login_password(value: str) -> str:
 def check_name(value: str, limit: int, message: str = "이름을 입력해 주세요.") -> str:
     value = _nfc(value.strip(), limit)
     # 비어 보이거나 다른 이름처럼 보이게 할 수 있는 이름을 막는다.
-    if all(map(_is_invisible, value)) or any(map(_is_control, value)):
+    if is_blank(value) or any(map(_is_control, value)):
         raise FieldError(message)
     return value
 
@@ -137,7 +147,7 @@ def _one_line(value: str, limit: int) -> str:
 
 def _check_summary(value: str) -> str:
     value = _one_line(value, 120)
-    if all(map(_is_invisible, value)):
+    if is_blank(value):
         raise FieldError("한 줄 소개를 입력해 주세요.")
     return value
 
@@ -206,7 +216,7 @@ def _check_items(
         seen: set[str] = set()
         for raw in value:
             item = _one_line(raw, max_length)
-            if all(map(_is_invisible, item)):
+            if is_blank(item):
                 raise FieldError("빈 항목은 넣을 수 없습니다.")
             if merge:
                 if any(map(_is_control, item)) or BLANK_PATTERN.search(item):
@@ -263,7 +273,7 @@ def _check_file_name(value: str) -> str:
     value = re.split(r"[/\\]", value)[-1]
     # 확장자를 속이는 글자 방향 문자 등을 없앤다.
     value = _nfc("".join(char for char in value if not _is_control(char)).strip(), 255)
-    if all(map(_is_invisible, value)):
+    if is_blank(value):
         raise FieldError("입력값이 올바르지 않습니다.")
     return value
 
@@ -408,7 +418,7 @@ def _check_model_name(value: str | None) -> str | None:
     if value is None:
         return None
     value = _one_line(value, 200)
-    if all(map(_is_invisible, value)) or any(map(_is_control, value)):
+    if is_blank(value) or any(map(_is_control, value)):
         raise FieldError("입력값이 올바르지 않습니다.")
     return value
 
