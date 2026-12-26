@@ -4,8 +4,15 @@ import { NavLink } from "react-router";
 import { type Me, roleNames } from "../features/auth/session";
 import { Brand } from "./Brand";
 
-/** 관리자 메뉴는 4단계에서 더한다. */
-const menu: { to: string; label: string; icon: ReactNode }[] = [
+interface MenuItem {
+  to: string;
+  label: string;
+  icon: ReactNode;
+  adminOnly?: true;
+}
+
+/** 관리자의 아래쪽 탭은 네 칸이 다 찼다. 더 늘리려면 탭을 다시 정한다(UX 스펙 2장). */
+const menu: MenuItem[] = [
   {
     to: "/",
     label: "프로그램",
@@ -21,7 +28,14 @@ const menu: { to: string; label: string; icon: ReactNode }[] = [
     label: "내 설정",
     icon: <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 20c.8-3.6 4-5.5 8-5.5s7.2 1.9 8 5.5" />,
   },
+  {
+    to: "/admin/categories",
+    label: "분류 관리",
+    icon: <path d="M3 3h8l10 10-8 8L3 11ZM7.5 7.5h.01" />,
+    adminOnly: true,
+  },
 ];
+const menuFor = (me: Me) => menu.filter(({ adminOnly }) => !adminOnly || me.role === "admin");
 
 interface LogoutProps {
   loggingOut: boolean;
@@ -50,8 +64,8 @@ export function Sidebar({ me, ...logout }: { me: Me } & LogoutProps) {
       <Brand inverted />
       <nav aria-label="주 메뉴">
         <ul className="flex flex-col gap-1">
-          {menu.map(({ to, label }) => (
-            <li key={to}>
+          {menuFor(me).map(({ to, label, adminOnly }) => (
+            <li key={to} className={adminOnly && "mt-2 border-t border-side-active pt-3"}>
               <NavLink
                 to={to}
                 end={to === "/"}
@@ -90,14 +104,14 @@ export function MobileBar(logout: LogoutProps) {
 }
 
 /** 768px 미만의 아래쪽 탭 */
-export function MobileTabs() {
+export function MobileTabs({ me }: { me: Me }) {
   return (
     <nav
       aria-label="주 메뉴"
       className="fixed inset-x-0 bottom-0 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
     >
       <ul className="flex h-16">
-        {menu.map(({ to, label, icon }) => (
+        {menuFor(me).map(({ to, label, icon }) => (
           <li key={to} className="flex-1">
             <NavLink
               to={to}

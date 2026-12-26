@@ -512,18 +512,29 @@ def test_only_one_of_concurrent_edits_wins(
         assert sorted(pool.map(send, range(len(clients)))) == [200] + [409] * 5
 
 
+def wait_for_lock(session_factory: SessionFactory) -> None:
+    """이 시험 DB의 다른 트랜잭션이 잠금을 기다리기 시작할 때까지 기다린다."""
+    waiting = text(
+        "SELECT COUNT(*) FROM information_schema.innodb_trx t"
+        " JOIN information_schema.processlist p ON p.id = t.trx_mysql_thread_id"
+        " WHERE t.trx_state = 'LOCK WAIT' AND p.db = DATABASE()"
+    )
+    deadline = time.monotonic() + 10
+    with session_factory() as watcher:
+        while not watcher.scalar(waiting):
+            assert time.monotonic() < deadline, "기다리는 트랜잭션이 없다"
+            time.sleep(0.15)  # 0.1초 안에 다시 읽으면 InnoDB가 이전 결과를 준다.
+
+
 def test_edit_waits_for_a_running_edit(client: TestClient, session_factory: SessionFactory) -> None:
     """잠그지 않고 `updated_at`을 비교하면 먼저 시작한 수정을 덮어쓴다."""
     program = create(client)
-    waiting = text("SELECT COUNT(*) FROM information_schema.innodb_trx WHERE trx_state='LOCK WAIT'")
-    with ThreadPoolExecutor(1) as pool, session_factory() as first, session_factory() as watcher:
+    with ThreadPoolExecutor(1) as pool, session_factory() as first:
         row = first.get_one(Program, uuid.UUID(program["id"]))
         row.summary, row.updated_at = "먼저 한 수정", row.updated_at + timedelta(seconds=1)
         first.flush()
         second = pool.submit(patch, client, program, summary="나중 수정")
-        deadline = time.monotonic() + 10
-        while not watcher.scalar(waiting) and time.monotonic() < deadline:
-            time.sleep(0.05)
+        wait_for_lock(session_factory)
         first.commit()
         assert_error(second.result(), 409, "EDIT_CONFLICT", {})
     assert client.get(f"{PROGRAMS}/{program['id']}").json()["summary"] == "먼저 한 수정"

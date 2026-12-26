@@ -11,6 +11,7 @@ import {
 
 import { ErrorScreen } from "../../components/ErrorScreen";
 import { LoadingScreen } from "../../components/LoadingScreen";
+import { ForbiddenPage } from "../../pages/ForbiddenPage";
 import { loginPath, safeNextPath } from "./next-path";
 import { getLoginNotice, setLoginNotice, useSession } from "./session";
 
@@ -70,6 +71,13 @@ export function RequireMember() {
     return <ErrorScreen error={session.error} onRetry={session.retry} />;
   }
   return null;
+}
+
+/** 관리자 화면. `RequireMember` 아래에 둔다. */
+export function RequireAdmin() {
+  const session = useSession();
+  if (session.status !== "member") return null;
+  return session.me.role === "admin" ? <Outlet /> : <ForbiddenPage focusOnMount />;
 }
 
 /**

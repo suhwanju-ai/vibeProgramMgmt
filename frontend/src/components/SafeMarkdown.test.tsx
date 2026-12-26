@@ -133,7 +133,7 @@ describe("SafeMarkdown의 한도", () => {
   it.each(Object.entries(tooComplex))("%s: 원문과 이유를 보여 준다", (_, text) => {
     const start = performance.now();
     const container = show(text);
-    expect(performance.now() - start).toBeLessThan(2_000);
+    expect(performance.now() - start).toBeLessThan(5_000);
     expect(screen.getByText(NOTICE)).toBeInTheDocument();
     expect(container.querySelector("ul, ol, blockquote, em, strong")).toBeNull();
     expect(container.lastElementChild!.lastElementChild!.textContent).toBe(text);

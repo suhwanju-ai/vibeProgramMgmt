@@ -37,6 +37,7 @@ from app.inputs import (
     TechStack,
     Version,
     WebUrl,
+    not_sent,
 )
 from app.models import (
     Category,
@@ -95,17 +96,12 @@ class ProgramCreate(_ProgramInput):
     status: ProgramStatusChoice
 
 
-def _not_sent() -> Any:
-    """수정에서 생략한 항목의 자리. `model_fields_set`에 없으므로 읽지 않는다."""
-    return None
-
-
 class ProgramUpdate(_ProgramInput):
     expected_updated_at: AwareDatetime
-    name: ProgramName = Field(default_factory=_not_sent)
-    type: ProgramTypeChoice = Field(default_factory=_not_sent)
-    summary: ProgramSummary = Field(default_factory=_not_sent)
-    status: ProgramStatusChoice = Field(default_factory=_not_sent)
+    name: ProgramName = Field(default_factory=not_sent)
+    type: ProgramTypeChoice = Field(default_factory=not_sent)
+    summary: ProgramSummary = Field(default_factory=not_sent)
+    status: ProgramStatusChoice = Field(default_factory=not_sent)
 
 
 # --- 응답 ---

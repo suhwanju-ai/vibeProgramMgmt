@@ -105,7 +105,7 @@ async function fillRequired(type = "로컬 프로그램") {
   await userEvent.click(screen.getByRole("radio", { name: type }));
   await userEvent.type(field("이름 필수"), "MyTool");
   await userEvent.type(field("한 줄 소개 필수"), "소개");
-  await userEvent.selectOptions(screen.getByRole("combobox"), "운영 중");
+  await userEvent.selectOptions(screen.getByRole("combobox", { name: "상태 필수" }), "운영 중");
 }
 const goHome = () => userEvent.click(screen.getAllByRole("link", { name: "프로그램" })[0]!);
 

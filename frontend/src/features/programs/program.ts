@@ -61,7 +61,7 @@ export interface ProgramFile {
   created_at: string;
 }
 
-/** 등록과 수정으로 보낼 수 있는 값. 분류는 화면이 생길 때 더한다(#14). */
+/** 등록과 수정으로 보낼 수 있는 값 */
 export interface ProgramInput {
   type: ProgramType;
   name: string;
@@ -76,14 +76,15 @@ export interface ProgramInput {
   description: string;
   features: string[];
   usage_guide: string;
+  category_id: string | null;
   tags: string[];
   tech_stack: string[];
   version: string | null;
   github_url: string | null;
 }
 
-/** API 계약 3.1 */
-export interface Program extends ProgramInput {
+/** API 계약 3.1. 분류는 ID로 보내고, 이름과 함께 받는다. */
+export interface Program extends Omit<ProgramInput, "category_id"> {
   id: string;
   owner: { name: string };
   category: { id: string; name: string } | null;

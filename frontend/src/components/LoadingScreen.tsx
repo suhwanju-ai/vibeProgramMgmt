@@ -5,6 +5,7 @@ import { useSlow } from "./use-slow";
 /** 데이터나 파일을 기다리는 동안 자리를 비워 둘 패널의 높이. 위에서부터 처음 맞는 것을 쓴다. */
 const placeholders: [path: string, heights: string[]][] = [
   ["/my/settings", ["h-96", "h-56"]],
+  ["/admin/categories", ["h-72", "h-96"]],
   ["/programs/new", ["h-96", "h-56"]],
   ["/programs/:id/edit", ["h-96", "h-56"]],
   ["/programs/:id", ["h-40", "h-72"]],

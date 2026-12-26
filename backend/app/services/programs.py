@@ -1,6 +1,6 @@
 """프로그램 등록, 수정, 삭제, 목록 (API 계약 3.3, 4장, TRD 8.2).
 
-잠금 순서는 회원 행 → 프로그램 행 → 나머지다.
+잠금 순서는 회원 행 → (새 분류를 고른 저장이면) 분류 행 → 프로그램 행 → 나머지다.
 """
 
 import uuid
@@ -186,6 +186,9 @@ def update_program(
 
     def update(session: Session) -> Program:
         actor = lock_member(session, actor_id)
+        if category_id := values.get("category_id"):
+            # 분류 삭제는 분류, 그 분류의 프로그램 순으로 잠근다. 프로그램을 먼저 잠그면 엇갈린다.
+            _lock_category(session, category_id)
         program = find_editable_program(session, actor, program_id, for_update=True)
         resolved = _resolve(session, values, program)
         if program.updated_at != expected_updated_at:

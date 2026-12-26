@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { type Control, type FieldPath, useForm, useWatch } from "react-hook-form";
+import { type Control, Controller, type FieldPath, useForm, useWatch } from "react-hook-form";
 import { Link, useBlocker, useLocation, useNavigate } from "react-router";
 
 import { ApiError, isNotFound, isOutcomeUnknown } from "../../api/errors";
@@ -29,6 +29,8 @@ import {
   MemberChangedError,
   type Storage,
 } from "../auth/session";
+import { categoriesQuery } from "./category";
+import { CategorySelect } from "./CategorySelect";
 import { ConflictAlert } from "./ConflictAlert";
 import { DuplicateAlert } from "./DuplicateAlert";
 import { checkFiles, type PickedFile } from "./file-rules";
@@ -407,6 +409,10 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
         if (isFieldError(error, visibleFields)) setServerErrors((count) => count + 1);
         // 다른 곳에서 설치 파일을 올렸을 수 있다.
         if (base && error instanceof ApiError && error.fields.type) void fileControl.refresh();
+        // 고른 분류를 관리자가 그사이 지웠다.
+        if (error instanceof ApiError && error.fields.category_id) {
+          void queryClient.invalidateQueries({ queryKey: categoriesQuery.queryKey });
+        }
       },
     });
   }
@@ -799,6 +805,20 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
         </Panel>
 
         <Panel title="분류와 추가 정보">
+          {/* 목록이 양식보다 늦게 와도 고른 값이 보이게 값을 직접 넘긴다. */}
+          <Controller
+            control={control}
+            name="category_id"
+            render={({ field, fieldState }) => (
+              <CategorySelect
+                ref={field.ref}
+                value={field.value}
+                emptyLabel="분류 없음"
+                error={fieldState.error?.message}
+                onChange={field.onChange}
+              />
+            )}
+          />
           <ItemsField
             form={form}
             name="tags"

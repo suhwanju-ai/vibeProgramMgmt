@@ -135,7 +135,7 @@ export function AppShell() {
             {session.status === "loading" ? <LoadingScreen /> : <Outlet />}
           </HeadingFocusContext>
         </main>
-        {showMemberNav && <MobileTabs />}
+        {showMemberNav && <MobileTabs me={session.me} />}
         <ScrollRestoration />
       </div>
     </SessionContext>

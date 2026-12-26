@@ -27,6 +27,11 @@ class RequestModel(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
 
+def not_sent() -> Any:
+    """생략한 항목의 `default_factory`. 보낸 `null`은 거절되므로 None이면 생략한 것이다."""
+    return None
+
+
 def _nfc(value: str, limit: int) -> str:
     """NFC로 맞추고 글자 수를 확인한다. 정규식처럼 느릴 수 있는 처리는 이 뒤에 한다."""
     too_long = FieldError(f"{limit:,}자까지 입력할 수 있습니다.")
@@ -262,7 +267,28 @@ def _check_file_name(value: str) -> str:
 
 FileName = Annotated[str, AfterValidator(_check_file_name)]
 
-# 목록의 쿼리 (API 계약 2.6)
+# --- 분류 (2단계 계약 7.2) ---
+
+
+def _check_sort_order(value: Any) -> Any:
+    if value is None:
+        raise FieldError("순서를 입력해 주세요.")
+    # 글자로 온 숫자와 참·거짓은 정수로 바꾸지 않고 거절한다.
+    if type(value) is not int or not 0 <= value <= MAX_SORT_ORDER:
+        raise FieldError(f"0~{MAX_SORT_ORDER} 사이의 정수를 입력해 주세요.")
+    return value
+
+
+MAX_SORT_ORDER = 9999
+DUPLICATE_CATEGORY = "이미 있는 분류입니다."
+CategoryName = Annotated[
+    str,
+    BeforeValidator(_null_as_empty),
+    AfterValidator(lambda value: check_name(value, 50, "분류 이름을 입력해 주세요.")),
+]
+SortOrder = Annotated[int, BeforeValidator(_check_sort_order)]
+
+# --- 목록의 쿼리 (API 계약 2.6) ---
 PageNumber = Annotated[int, Query(ge=1)]
 PageSize = Annotated[int, Query(ge=1, le=100)]
 DEFAULT_PAGE_SIZE = 24

@@ -35,6 +35,8 @@ function describeValue(program: Program, key: FieldKey): string {
         .filter((store) => program.store_urls[store])
         .map((store) => `${storeNames[store]} ${program.store_urls[store]}`)
         .join(", ");
+    case "category_id":
+      return program.category?.name ?? "분류 없음";
     case "features":
       return program.features.join("\n");
     case "tags":
