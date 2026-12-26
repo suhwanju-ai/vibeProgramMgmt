@@ -1,7 +1,7 @@
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 
-import { api } from "../../api/client";
+import { api, uploadFile } from "../../api/client";
 import { ApiError, isNotFound } from "../../api/errors";
 import { confirmMember, isCurrentMember } from "../auth/session";
 
@@ -47,10 +47,14 @@ export const storeNames: Record<keyof StoreUrls, string> = {
   other: "다른 스토어",
 };
 
+/** 올리는 순서이기도 하다. */
+export const fileKinds = ["icon", "screenshot", "installer"] as const;
+export type FileKind = (typeof fileKinds)[number];
+
 /** API 계약 3.1의 파일 형식 */
 export interface ProgramFile {
   id: string;
-  kind: "icon" | "screenshot" | "installer";
+  kind: FileKind;
   original_name: string | null;
   size: number;
   sha256: string;
@@ -172,6 +176,22 @@ export function updateProgram(
 
 export function deleteProgram(id: string): Promise<void> {
   return api.delete(programPath(id));
+}
+
+export function uploadProgramFile(
+  programId: string,
+  kind: FileKind,
+  file: File,
+  options: Parameters<typeof uploadFile>[2],
+): Promise<ProgramFile> {
+  const query = new URLSearchParams({ kind, filename: file.name });
+  return uploadFile(`${programPath(programId)}/files?${query}`, file, options);
+}
+
+export const filePath = (id: string) => `/api/files/${encodeURIComponent(id)}` as const;
+
+export function deleteFile(id: string): Promise<void> {
+  return api.delete(filePath(id));
 }
 
 /**

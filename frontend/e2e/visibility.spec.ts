@@ -9,7 +9,34 @@ async function logIn(request: APIRequestContext, email: string) {
   expect(response.ok()).toBe(true);
 }
 
-/** 이슈 #8: 소유자가 화면에서 공개 범위를 바꾸면 방문자, 다른 회원, 관리자가 받는 화면이 달라진다. */
+const zip = Buffer.concat([Buffer.from("PK\x03\x04", "latin1"), Buffer.alloc(100, "z")]);
+
+/** 설치 파일을 올리고, 그 주소를 여러 방식으로 부르는 함수를 준다. 화면에 받기 버튼은 #12에서 생긴다. */
+async function uploadInstaller(owner: APIRequestContext, programPath: string) {
+  const uploaded = await owner.post(`/api${programPath}/files?kind=installer&filename=a.zip`, {
+    headers: extraHTTPHeaders,
+    data: zip,
+  });
+  expect(uploaded.status()).toBe(201);
+  const { id, sha256 } = (await uploaded.json()) as { id: string; sha256: string };
+
+  return async function expectFile(viewer: APIRequestContext, canSee: boolean) {
+    const get = (headers?: Record<string, string>) => viewer.get(`/api/files/${id}`, { headers });
+    const whole = await get();
+    const part = await get({ Range: "bytes=4-13" });
+    const cached = await get({ "If-None-Match": `"${sha256}"` });
+    expect([whole, part, cached].map((response) => response.status())).toEqual(
+      canSee ? [200, 206, 304] : [404, 404, 404],
+    );
+    if (!canSee) return;
+    expect(await whole.body()).toEqual(zip);
+    expect(await part.body()).toEqual(zip.subarray(4, 14));
+    expect(whole.headers()["content-disposition"]).toMatch(/^attachment;/);
+    expect(whole.headers()["content-type"]).toBe("application/octet-stream");
+  };
+}
+
+/** 이슈 #8, #10: 소유자가 화면에서 공개 범위를 바꾸면 방문자, 다른 회원, 관리자가 받는 화면과 파일이 달라진다. */
 test("공개 범위를 바꾸면 볼 수 있는 사람이 달라진다", async ({ page, browser }, testInfo) => {
   const { baseURL, viewport } = testInfo.project.use;
   const options = { baseURL, viewport, extraHTTPHeaders };
@@ -51,6 +78,7 @@ test("공개 범위를 바꾸면 볼 수 있는 사람이 달라진다", async (
   await page.getByRole("button", { name: "프로그램 등록" }).click();
   await expect(heading(page, name)).toBeVisible();
   const path = new URL(page.url()).pathname;
+  const expectFile = await uploadInstaller(page.request, path);
 
   const viewers = {
     visitor: await visitor.newPage(),
@@ -76,6 +104,7 @@ test("공개 범위를 바꾸면 볼 수 있는 사람이 달라진다", async (
         await expect(target.getByRole("link", { name: "수정" })).toHaveCount(
           who === "admin" ? 1 : 0,
         );
+        await expectFile(target.request, canSee);
       });
     }
   }
@@ -93,6 +122,30 @@ test("공개 범위를 바꾸면 볼 수 있는 사람이 달라진다", async (
   await expectViewers("전체 공개", ["visitor", "other", "admin"]);
   await change("비공개");
   await expectViewers("비공개", ["admin"]);
+
+  await test.step("소유자를 정지하면 전체 공개 프로그램의 파일도 막힌다", async () => {
+    const created = await other.request.post("/api/programs", {
+      data: {
+        name: `정지할 회원 ${testInfo.project.name}`,
+        type: "local",
+        summary: "파일 확인",
+        status: "operating",
+        visibility: "public",
+      },
+    });
+    expect(created.status()).toBe(201);
+    const program = (await created.json()) as { id: string };
+    const expectOthersFile = await uploadInstaller(other.request, `/programs/${program.id}`);
+    await expectOthersFile(visitor.request, true);
+    await expectOthersFile(page.request, true);
+
+    const suspended = await admin.request.patch(`/api/admin/users/${id}`, {
+      data: { status: "suspended" },
+    });
+    expect(suspended.ok()).toBe(true);
+    for (const viewer of [visitor, page, other]) await expectOthersFile(viewer.request, false);
+    await expectOthersFile(admin.request, true);
+  });
 
   await Promise.all([visitor.close(), other.close(), admin.close()]);
 });

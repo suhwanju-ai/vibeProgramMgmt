@@ -82,6 +82,12 @@ SELECT COUNT(*) FROM github_tokens WHERE updated_at < '1에서 다시 시작한 
 
 키가 유출됐으면 저장된 토큰도 유출된 것으로 보고, 회원에게 GitHub에서 토큰을 폐기하고 새로 등록하도록 알린다.
 
+### 올린 파일
+
+- `DATA_DIR`의 `files/`에 저장된 파일, `tmp/`에 올리는 중인 파일이 있다. 두 폴더는 처음 올릴 때 생기며 같은 볼륨에 있어야 한다.
+- 지운 파일은 기록만 바로 없어지고, 24시간이 지난 뒤 서버가 시작할 때나 하루에 한 번 하는 정리에서 디스크에서 지워진다.
+- 로그의 `file cleanup failed`와 `file cleanup skipped`는 지우지 못했다는 뜻이다. 1시간 뒤에 다시 한다. `unrecorded file left`는 DB 오류로 기록 여부를 확인하지 못해 남긴 파일이다. `program_files`와 `deleted_files`에 그 이름이 없으면 직접 지운다.
+
 ### 비밀번호 재설정 메일
 
 - `SMTP_HOST`가 있으면 링크를 메일로 보내고, 없으면 관리자가 `POST /api/admin/users/{id}/reset-link`로 만든다. 둘을 함께 쓸 수는 없다.

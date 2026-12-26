@@ -5,20 +5,20 @@ import { isNotFound } from "../api/errors";
 import { ErrorScreen } from "../components/ErrorScreen";
 import { useExpectHeading } from "../components/heading-focus";
 import { LoadingScreen } from "../components/LoadingScreen";
-import { useRecheckMember, useSession } from "../features/auth/session";
+import { type Me, useRecheckMember, useSession } from "../features/auth/session";
 import { programToEditQuery } from "../features/programs/program";
 import { ProgramForm } from "../features/programs/ProgramForm";
 import { ForbiddenPage } from "./ForbiddenPage";
 import { NotFoundPage } from "./NotFoundPage";
 
-function EditProgram({ memberId, id }: { memberId: string; id: string }) {
+function EditProgram({ me, id }: { me: Me; id: string }) {
   useRecheckMember();
   const expectHeading = useExpectHeading();
   const { data: program, error, refetch } = useQuery(programToEditQuery(id));
 
   if (program) {
     return program.can_edit ? (
-      <ProgramForm memberId={memberId} program={program} />
+      <ProgramForm memberId={me.id} storage={me.storage} program={program} />
     ) : (
       <ForbiddenPage />
     );
@@ -43,5 +43,5 @@ export function EditProgramPage() {
   const session = useSession();
   // RequireMember 아래에서만 연다.
   if (session.status !== "member") return null;
-  return <EditProgram key={id} memberId={session.me.id} id={id} />;
+  return <EditProgram key={id} me={session.me} id={id} />;
 }

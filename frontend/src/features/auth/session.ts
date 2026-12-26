@@ -17,6 +17,14 @@ export type GithubToken =
   | { registered: true; last4: string; updated_at: string }
   | { registered: false; last4: null; updated_at: null };
 
+/** 본인의 용량과, 서버 설정으로 바뀌는 파일 크기 한도 (2단계 API 계약 6) */
+export interface Storage {
+  used_bytes: number;
+  quota_bytes: number;
+  max_image_bytes: number;
+  max_installer_bytes: number;
+}
+
 /** `GET /api/me` (API 계약 3.5) */
 export interface Me {
   id: string;
@@ -25,6 +33,7 @@ export interface Me {
   role: "member" | "admin";
   created_at: string;
   github_token: GithubToken;
+  storage: Storage;
 }
 
 export const roleNames = { member: "회원", admin: "관리자" };

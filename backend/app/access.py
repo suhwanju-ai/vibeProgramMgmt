@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.db import SessionDep
 from app.errors import AppError, ErrorCode
-from app.models import Program, User
+from app.models import Program, ProgramFile, User
 from app.services.sessions import find_session_user, read_session_cookie
 
 
@@ -109,6 +109,33 @@ def find_editable_program(
     if not can_edit(member, program):
         raise AppError(ErrorCode.FORBIDDEN)
     return program
+
+
+def lock_for_upload(session: Session, actor_id: uuid.UUID, program_id: uuid.UUID) -> Program:
+    """올리기 트랜잭션의 첫 단계. 요청한 회원과 소유자(ID순), 프로그램 순으로 잠그고 다시 확인한다.
+
+    소유자의 행을 잠가야 그 회원의 용량을 세는 동안 다른 올리기가 끼어들지 못한다. 소유자는 바뀌지
+    않으므로 잠그기 전에 읽어도 된다.
+    """
+    owner_id = select(Program.owner_id).where(Program.id == program_id)
+    ids = [actor_id, session.scalar(owner_id) or actor_id]
+    locked = session.scalars(
+        select(User).where(User.id.in_(ids)).order_by(User.id).with_for_update()
+    ).all()
+    actor = recheck_member(next((user for user in locked if user.id == actor_id), None))
+    return find_editable_program(session, actor, program_id, for_update=True)
+
+
+def find_visible_file(session: Session, viewer: User | None, file_id: uuid.UUID) -> ProgramFile:
+    """파일은 프로그램의 공개 범위를 따른다. 없거나 볼 수 없으면 똑같이 404."""
+    file = session.scalar(
+        select(ProgramFile)
+        .join(Program, Program.id == ProgramFile.program_id)
+        .where(ProgramFile.id == file_id, visible_to(viewer))
+    )
+    if not file:
+        raise AppError(ErrorCode.NOT_FOUND)
+    return file
 
 
 def require_editable_program(

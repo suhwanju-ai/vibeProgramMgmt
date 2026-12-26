@@ -34,8 +34,12 @@ class ErrorCode(Enum):
         "그 사이에 내용이 바뀌었습니다. 새로 불러온 뒤 다시 수정해 주세요.",
     )
     DUPLICATE_GITHUB_URL = 409, "같은 GitHub 주소로 등록한 프로그램이 있습니다."
+    FILE_COUNT_EXCEEDED = 409, "파일을 더 올릴 수 없습니다."
     LAST_ADMIN = 409, "마지막 관리자는 정지할 수 없습니다."
     MAIL_CONFIGURED = 409, "메일 서버가 있어 재설정 링크를 직접 만들 수 없습니다."
+    FILE_TOO_LARGE = 413, "파일이 너무 큽니다."
+    QUOTA_EXCEEDED = 413, "저장 공간이 부족합니다. 쓰지 않는 파일을 지운 뒤 다시 올려 주세요."
+    FILE_TYPE_NOT_ALLOWED = 415, "올릴 수 없는 파일 형식입니다."
     VALIDATION_ERROR = 422, "입력한 내용을 확인해 주세요."
     RATE_LIMITED = 429, "요청이 많습니다. 잠시 뒤 다시 시도해 주세요."
     INTERNAL_ERROR = 500, "서버에서 문제가 생겼습니다. 잠시 뒤 다시 시도해 주세요."

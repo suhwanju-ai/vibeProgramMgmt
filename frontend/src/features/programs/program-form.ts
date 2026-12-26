@@ -378,6 +378,20 @@ export function rebaseValues(
   };
 }
 
+/** 저장된 내용으로 양식을 채우되, 저장을 보낸 뒤에 고친 항목은 그대로 둔다. */
+export function keepLaterEdits(
+  result: Program,
+  sent: ProgramFormValues,
+  now: ProgramFormValues,
+): ProgramFormValues {
+  const keys = Object.keys(now) as (keyof ProgramFormValues)[];
+  const edited = keys.filter((key) => JSON.stringify(now[key]) !== JSON.stringify(sent[key]));
+  return {
+    ...toFormValues(result),
+    ...Object.fromEntries(edited.map((key) => [key, now[key]])),
+  };
+}
+
 /** 입력란의 글자가 하나라도 다른지 */
 export function isEdited(from: ProgramFormValues, to: ProgramFormValues): boolean {
   return (Object.keys(from) as (keyof ProgramFormValues)[]).some(

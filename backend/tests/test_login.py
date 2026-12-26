@@ -92,6 +92,12 @@ def test_login_returns_me_and_sets_cookie(
         "role": "member",
         "created_at": "2026-12-25T09:15:30.120Z",
         "github_token": {"registered": False, "last4": None, "updated_at": None},
+        "storage": {
+            "used_bytes": 0,
+            "quota_bytes": 2147483648,
+            "max_image_bytes": 10485760,
+            "max_installer_bytes": 524288000,
+        },
     }
     [header] = response.headers.get_list("set-cookie")
     value, *attributes = header.split("; ")

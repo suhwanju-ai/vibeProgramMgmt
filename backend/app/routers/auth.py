@@ -114,7 +114,7 @@ def login(
 
     request.state.user_id = str(user.id)
     set_session_cookie(response, request.app.state.settings, token)
-    return describe_me(session, user)
+    return describe_me(session, user, request.app.state.settings)
 
 
 @router.post("/logout", status_code=204)
