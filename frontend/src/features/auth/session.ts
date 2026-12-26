@@ -128,10 +128,13 @@ export async function confirmMember(queryClient: QueryClient) {
   await queryClient.refetchQueries({ queryKey: meQuery.queryKey }, { cancelRefetch: false });
 }
 
-/** 프로그램 화면을 열 때 로그인이 이미 끝나지 않았는지 확인한다. */
-export function useRecheckMember() {
+/**
+ * 프로그램 화면을 열 때 로그인이 이미 끝나지 않았는지 확인한다. `trigger`가 바뀌면 다시 확인한다.
+ * 화면의 조회와 나란히 부르므로 늦추지 않고, 방문자이면 부르지 않는다.
+ */
+export function useRecheckMember(trigger?: string) {
   const queryClient = useQueryClient();
-  useEffect(() => recheckMember(queryClient), [queryClient]);
+  useEffect(() => recheckMember(queryClient), [queryClient, trigger]);
 }
 
 export function isSignedIn(queryClient: QueryClient): boolean {

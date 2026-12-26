@@ -19,7 +19,8 @@ test("프로그램을 등록하고, 고치고, 지운다", async ({ page }, test
   const name = `시험 도구 ${testInfo.project.name}`;
 
   await page.goto("/");
-  await page.getByRole("link", { name: "프로그램 등록" }).click();
+  // 등록한 프로그램이 없으면 빈 목록에도 같은 링크가 있다.
+  await page.getByRole("link", { name: "프로그램 등록" }).first().click();
   await expect(heading(page, "프로그램 등록")).toBeFocused();
 
   // 빈 양식은 첫 항목으로 초점을 옮긴다.

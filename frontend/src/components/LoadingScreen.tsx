@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
 import { matchPath, useLocation } from "react-router";
+
+import { useSlow } from "./use-slow";
 
 /** 데이터나 파일을 기다리는 동안 자리를 비워 둘 패널의 높이. 위에서부터 처음 맞는 것을 쓴다. */
 const placeholders: [path: string, heights: string[]][] = [
@@ -12,12 +13,7 @@ const placeholders: [path: string, heights: string[]][] = [
 /** 화면 자리만 비워 두고, 300ms가 넘으면 불러오는 중임을 알린다. */
 export function LoadingScreen() {
   const { pathname } = useLocation();
-  const [slow, setSlow] = useState(false);
-
-  useEffect(() => {
-    const timer = setTimeout(() => setSlow(true), 300);
-    return () => clearTimeout(timer);
-  }, []);
+  const slow = useSlow(true);
 
   const heights = placeholders.find(([path]) => matchPath(path, pathname))?.[1];
 

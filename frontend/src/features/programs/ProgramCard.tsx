@@ -1,0 +1,75 @@
+import type { MouseEvent } from "react";
+import { Link } from "react-router";
+
+import { formatDate } from "../../datetime";
+import { StatusBadge, VisibilityBadge } from "./badges";
+import { type ProgramItem, typeNames } from "./program";
+import { ProgramIcon } from "./ProgramIcon";
+
+const SHOWN_TAGS = 4;
+
+interface ProgramCardProps {
+  program: ProgramItem;
+  showVisibility: boolean;
+  /** 이 태그를 조건에 더한 주소 */
+  tagPath: (tag: string) => string;
+  onTagClick: (event: MouseEvent, tag: string) => void;
+}
+
+/**
+ * 이름 링크의 누르는 영역을 카드 전체로 넓히고, 태그 링크만 그 위에 둔다.
+ * `isolate`가 없으면 태그가 휴대폰의 아래쪽 탭 위로 올라온다.
+ */
+export function ProgramCard({ program, showVisibility, tagPath, onTagClick }: ProgramCardProps) {
+  const { tags } = program;
+  return (
+    <li className="relative isolate flex min-w-0 flex-col gap-3 rounded-panel border border-line bg-surface p-4 transition-colors hover:border-line-strong">
+      <div className="flex items-start gap-3">
+        <ProgramIcon iconId={program.icon_id} name={program.name} />
+        <div className="min-w-0">
+          <p className="text-caption text-muted">{typeNames[program.type]}</p>
+          <h2 className="text-heading">
+            <Link
+              to={`/programs/${program.id}`}
+              className="after:absolute after:inset-0 after:rounded-panel hover:text-primary"
+            >
+              <bdi>{program.name}</bdi>
+            </Link>
+          </h2>
+        </div>
+      </div>
+      <p>
+        <bdi>{program.summary}</bdi>
+      </p>
+      {tags.length > 0 && (
+        <ul aria-label="태그" className="flex flex-wrap items-center gap-x-2">
+          {tags.slice(0, SHOWN_TAGS).map((tag) => (
+            <li key={tag} className="min-w-0">
+              <Link
+                to={tagPath(tag)}
+                className="group relative z-1 inline-flex min-h-11 min-w-11 items-center text-caption text-primary"
+                onClick={(event) => onTagClick(event, tag)}
+              >
+                <bdi className="min-w-0 rounded-control bg-paper px-2 py-1 group-hover:underline">
+                  {tag}
+                </bdi>
+              </Link>
+            </li>
+          ))}
+          {tags.length > SHOWN_TAGS && (
+            <li className="text-caption text-muted">외 {tags.length - SHOWN_TAGS}개</li>
+          )}
+        </ul>
+      )}
+      <div className="mt-auto flex flex-col gap-3">
+        <p className="flex flex-wrap gap-2">
+          <StatusBadge status={program.status} />
+          {showVisibility && <VisibilityBadge visibility={program.visibility} />}
+        </p>
+        <p className="text-caption text-muted">
+          등록자 <bdi>{program.owner.name}</bdi> · {formatDate(program.updated_at)} 수정
+        </p>
+      </div>
+    </li>
+  );
+}

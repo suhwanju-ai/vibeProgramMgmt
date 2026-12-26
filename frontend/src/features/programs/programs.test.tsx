@@ -73,11 +73,11 @@ async function replaceText(name: string, text: string) {
 }
 
 describe("등록", () => {
-  it("홈의 버튼으로 연다", async () => {
+  it("목록의 버튼으로 연다", async () => {
     stubApi({ "GET /api/me": [signedIn] });
     renderApp("/");
 
-    await userEvent.click(await screen.findByRole("link", { name: "프로그램 등록" }));
+    await userEvent.click((await screen.findAllByRole("link", { name: "프로그램 등록" }))[0]!);
 
     expect(await heading("프로그램 등록")).toHaveFocus();
   });
@@ -420,7 +420,7 @@ describe("저장됐는지 모르는 수정", () => {
     await openEdit(lostSave);
     await loseResponse();
     await userEvent.click(radio("비공개"));
-    await userEvent.click(screen.getAllByRole("link", { name: "홈" })[0]!);
+    await userEvent.click(screen.getAllByRole("link", { name: "프로그램" })[0]!);
     expect(
       await screen.findByRole("dialog", { name: "저장하지 않고 나갈까요?" }),
     ).toBeInTheDocument();
@@ -556,23 +556,23 @@ describe("나가기", () => {
     const { router } = await openNew();
     await userEvent.type(field("이름 필수"), "MyTool");
 
-    await userEvent.click(screen.getAllByRole("link", { name: "홈" })[0]!);
+    await userEvent.click(screen.getAllByRole("link", { name: "프로그램" })[0]!);
     const dialog = await screen.findByRole("dialog", { name: "저장하지 않고 나갈까요?" });
     expect(within(dialog).getByRole("button", { name: "계속 작성" })).toHaveFocus();
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(field("이름 필수")).toHaveValue("MyTool");
 
-    await userEvent.click(screen.getAllByRole("link", { name: "홈" })[0]!);
+    await userEvent.click(screen.getAllByRole("link", { name: "프로그램" })[0]!);
     await userEvent.click(await screen.findByRole("button", { name: "나가기" }));
-    await heading("홍길동님, 안녕하세요");
+    await heading("프로그램");
     expect(router.state.location.pathname).toBe("/");
   });
 
   it("입력한 내용이 없으면 묻지 않는다", async () => {
     await openNew();
     await userEvent.click(button("취소"));
-    expect(await heading("홍길동님, 안녕하세요")).toBeInTheDocument();
+    expect(await heading("프로그램")).toBeInTheDocument();
   });
 });
 
@@ -633,7 +633,7 @@ describe("로그인이 끝났을 때", () => {
     await userEvent.click(screen.getAllByRole("button", { name: "로그아웃" })[0]!);
     await login();
 
-    await userEvent.click(await screen.findByRole("link", { name: "프로그램 등록" }));
+    await userEvent.click((await screen.findAllByRole("link", { name: "프로그램 등록" }))[0]!);
     await heading("프로그램 등록");
     expect(field("이름 필수")).toHaveValue("");
   });
@@ -691,7 +691,7 @@ describe("상세", () => {
       [GET]: [() => new Promise<Response>((resolve) => (answer = resolve))],
     });
     const { router } = renderApp("/");
-    await heading("홍길동님, 안녕하세요");
+    await heading("프로그램");
     await act(() => router.navigate(DETAIL));
     expect(screen.queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
 
@@ -710,7 +710,7 @@ describe("상세", () => {
       [GET]: [() => new Promise<Response>((resolve) => (answer = resolve))],
     });
     const { router } = renderApp("/");
-    await heading("홍길동님, 안녕하세요");
+    await heading("프로그램");
     await act(() => router.navigate(DETAIL));
     const settings = screen.getAllByRole("link", { name: "내 설정" })[0]!;
     settings.focus();
@@ -786,14 +786,14 @@ describe("삭제", () => {
     expect(calls.every(([, init]) => init?.method === "GET")).toBe(true);
   });
 
-  it("확인하면 지우고 홈에서 알린다", async () => {
+  it("확인하면 지우고 목록에서 알린다", async () => {
     const { router, queryClient } = await openDialog({
       [DELETE]: [() => new Response(null, { status: 204 })],
     });
 
     await confirm();
 
-    expect(await heading("홍길동님, 안녕하세요")).toHaveFocus();
+    expect(await heading("프로그램")).toHaveFocus();
     expect(screen.getByText("MyTool 프로그램을 삭제했습니다.")).toBeInTheDocument();
     expect(router.state.historyAction).toBe("REPLACE");
     await waitFor(() =>
@@ -804,7 +804,7 @@ describe("삭제", () => {
   it("이미 없으면 그렇게 알리고 옮긴다", async () => {
     await openDialog({ [DELETE]: [notFound] });
     await confirm();
-    await heading("홍길동님, 안녕하세요");
+    await heading("프로그램");
     expect(
       screen.getByText("이미 삭제되었거나 볼 수 없는 프로그램입니다."),
     ).toBeInTheDocument();
@@ -836,7 +836,7 @@ describe("삭제", () => {
       ],
     });
     await confirm();
-    await heading("홍길동님, 안녕하세요");
+    await heading("프로그램");
     expect(
       screen.getByText("이미 삭제되었거나 볼 수 없는 프로그램입니다."),
     ).toBeInTheDocument();
@@ -947,7 +947,7 @@ describe("다른 탭에서 로그인한 사람이 바뀌었을 때", () => {
 
     await switchMember(app);
 
-    await heading("김영희님, 안녕하세요");
+    await screen.findByText("김영희");
     expect(screen.queryByText(/MyTool/)).not.toBeInTheDocument();
   });
 

@@ -29,7 +29,8 @@ test("회원을 준비한다", async ({ page, playwright, baseURL }) => {
   await page.getByLabel("이메일").fill(email);
   await page.getByRole("textbox", { name: "비밀번호" }).fill(password);
   await page.getByRole("button", { name: "로그인" }).click();
-  await expect(page.getByRole("heading", { name: "시험 회원님, 안녕하세요" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "로그아웃" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "프로그램" })).toBeVisible();
 
   await page.context().storageState({ path: process.env.E2E_MEMBER_STATE! });
 });

@@ -8,8 +8,8 @@ import { Brand } from "./Brand";
 const menu: { to: string; label: string; icon: ReactNode }[] = [
   {
     to: "/",
-    label: "홈",
-    icon: <path d="M3 11 12 4l9 7M5.5 9.5V20h13V9.5M10 20v-6h4v6" />,
+    label: "프로그램",
+    icon: <path d="M4 4h6v6H4ZM14 4h6v6h-6ZM4 14h6v6H4ZM14 14h6v6h-6Z" />,
   },
   {
     to: "/my/settings",

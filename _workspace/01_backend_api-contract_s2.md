@@ -19,7 +19,7 @@
 | `POST /api/programs/{id}/files` | 파일 올리기 | 소유자, 관리자 | 201 | #10 |
 | `GET /api/files/{id}` | 이미지 보기, 내려받기 | 볼 수 있는 사람 | 200, 206, 304 | #10 |
 | `DELETE /api/files/{id}` | 파일 삭제 | 소유자, 관리자 | 204 | #10 |
-| `GET /api/categories` | 분류 목록 | 모두 | 200 | #14 |
+| `GET /api/categories` | 분류 목록 | 모두 | 200 | #11 |
 | `POST /api/admin/categories` | 분류 추가 | 관리자 | 201 | #14 |
 | `PATCH /api/admin/categories/{id}` | 분류 수정 | 관리자 | 200 | #14 |
 | `DELETE /api/admin/categories/{id}` | 분류 삭제 | 관리자 | 204 | #14 |

@@ -107,7 +107,7 @@ async function fillRequired(type = "로컬 프로그램") {
   await userEvent.type(field("한 줄 소개 필수"), "소개");
   await userEvent.selectOptions(screen.getByRole("combobox"), "운영 중");
 }
-const goHome = () => userEvent.click(screen.getAllByRole("link", { name: "홈" })[0]!);
+const goHome = () => userEvent.click(screen.getAllByRole("link", { name: "프로그램" })[0]!);
 
 async function logIn() {
   await heading("로그인");
@@ -267,7 +267,7 @@ describe("등록 화면의 파일", () => {
 
     await goHome();
     await userEvent.click(await screen.findByRole("button", { name: "나가기" }));
-    await heading("홍길동님, 안녕하세요");
+    await heading("프로그램");
     expect(first.aborted).toBe(true);
     expect(uploads).toHaveLength(1);
   });
