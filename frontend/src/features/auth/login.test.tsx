@@ -7,8 +7,8 @@ import { describe, expect, it } from "vitest";
 import { api } from "../../api/client";
 import { AppShell } from "../../components/AppShell";
 import { PageHeading } from "../../components/PageHeading";
-import { HomePage } from "../../pages/HomePage";
 import { LoginPage } from "../../pages/LoginPage";
+import { ProgramsPage } from "../../pages/ProgramsPage";
 import { errorResponse, member, renderApp, stubApi } from "../../test-utils";
 import { GuestOnly, RequireMember } from "./guards";
 import { loginSchema } from "./login";
@@ -45,7 +45,7 @@ const memberRoutes: RouteObject[] = [
   {
     Component: AppShell,
     children: [
-      { index: true, Component: HomePage },
+      { index: true, Component: ProgramsPage },
       { Component: GuestOnly, children: [{ path: "login", Component: LoginPage }] },
       { Component: RequireMember, children: [{ path: "secret", Component: MemberPage }] },
     ],
@@ -70,7 +70,7 @@ describe("로그인", () => {
 
     await fillAndSubmit();
 
-    expect(await heading("홍길동님, 안녕하세요")).toHaveFocus();
+    expect(await heading("프로그램")).toHaveFocus();
     expect(router.state.historyAction).toBe("REPLACE");
     expect(JSON.parse(String(calls[0]![1]?.body))).toEqual({
       email: "user@example.com",
@@ -198,19 +198,19 @@ describe("시작할 때", () => {
   it("401은 다시 시도하지 않고 방문자로 다룬다", async () => {
     const { counts } = stubApi();
     renderApp("/");
-    await heading("웹사이트, 프로그램, 앱을 한곳에서 관리하세요");
+    await heading("프로그램");
 
     expect(counts["GET /api/me"]).toBe(1);
-    const main = within(screen.getByRole("main"));
-    expect(main.getByRole("link", { name: "가입 신청" })).toHaveAttribute("href", "/signup");
-    expect(main.getByRole("link", { name: "로그인" })).toHaveAttribute("href", "/login");
+    const banner = within(screen.getByRole("banner"));
+    expect(banner.getByRole("link", { name: "가입" })).toHaveAttribute("href", "/signup");
+    expect(banner.getByRole("link", { name: "로그인" })).toHaveAttribute("href", "/login");
   });
 
   it.each(["/login", "/signup"])("회원이 %s을 열면 홈으로 보낸다", async (path) => {
     stubApi({ "GET /api/me": [signedIn] });
     const { router } = renderApp(path);
 
-    await heading("홍길동님, 안녕하세요");
+    await heading("프로그램");
     expect(router.state.location.pathname).toBe("/");
   });
 
@@ -228,7 +228,7 @@ describe("시작할 때", () => {
     expect(screen.queryByRole("link", { name: "로그인" })).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "다시 시도" }));
-    const title = await heading("홍길동님, 안녕하세요");
+    const title = await heading("프로그램");
     await waitFor(() => expect(title).toHaveFocus());
   });
 
@@ -252,13 +252,15 @@ describe("로그아웃", () => {
       "POST /api/auth/logout": [noContent],
     });
     const { queryClient, router } = renderApp("/");
-    await heading("홍길동님, 안녕하세요");
+    await heading("프로그램");
     queryClient.setQueryData(["programs"], ["비공개"]);
 
     await userEvent.click(logoutButton());
 
     expect(await heading("로그인")).toHaveFocus();
-    expect(calls.map(([path]) => path)).toEqual(["/api/auth/logout"]);
+    expect(calls.filter(([, init]) => init?.method === "POST").map(([path]) => path)).toEqual([
+      "/api/auth/logout",
+    ]);
     expect(router.state.location.search).toBe("");
     expect(screen.getByText("로그아웃했습니다.")).toBeInTheDocument();
     expect(queryClient.getQueryData(["programs"])).toBeUndefined();
@@ -272,7 +274,7 @@ describe("로그아웃", () => {
   it("알림은 다시 열면 나오지 않는다", async () => {
     stubApi({ "GET /api/me": [signedIn], "POST /api/auth/logout": [noContent] });
     const { router } = renderApp("/");
-    await heading("홍길동님, 안녕하세요");
+    await heading("프로그램");
     await userEvent.click(logoutButton());
     await screen.findByText("로그아웃했습니다.");
 
@@ -297,14 +299,14 @@ describe("로그아웃", () => {
   it("실패하면 로그인 상태를 유지하고 알린다", async () => {
     stubApi({ "GET /api/me": [signedIn], "POST /api/auth/logout": [offline] });
     renderApp("/");
-    await heading("홍길동님, 안녕하세요");
+    await heading("프로그램");
 
     await userEvent.click(logoutButton());
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "로그아웃하지 못했습니다. 다시 시도해 주세요.",
     );
-    await heading("홍길동님, 안녕하세요");
+    await heading("프로그램");
   });
 });
 

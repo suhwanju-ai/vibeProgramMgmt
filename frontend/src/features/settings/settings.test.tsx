@@ -350,30 +350,3 @@ describe("다른 창에서 로그인한 사람이 바뀌었으면", () => {
     expect(calls).toEqual([]);
   });
 });
-
-describe("회원 홈", () => {
-  it("토큰이 없으면 등록하러 가고, 내 설정의 h1로 초점이 간다", async () => {
-    stubApi({ "GET /api/me": [withoutToken] });
-    renderApp("/");
-    await screen.findByRole("region", { name: "GitHub 토큰을 미리 등록할 수 있습니다" });
-
-    await userEvent.click(screen.getByRole("link", { name: "토큰 등록하기" }));
-
-    const title = await screen.findByRole("heading", { level: 1, name: "내 설정" });
-    expect(title).toHaveFocus();
-  });
-
-  it("토큰이 있으면 끝 4자리와 관리 링크를 보여 준다", async () => {
-    stubApi({ "GET /api/me": [withToken] });
-    renderApp("/");
-
-    const summary = await screen.findByRole("region", {
-      name: "GitHub 토큰이 등록되어 있습니다",
-    });
-    expect(summary).toHaveTextContent("끝 4자리 a1B2");
-    expect(within(summary).getByRole("link", { name: "내 설정에서 관리" })).toHaveAttribute(
-      "href",
-      "/my/settings",
-    );
-  });
-});

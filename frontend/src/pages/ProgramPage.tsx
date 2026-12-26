@@ -11,21 +11,10 @@ import { PageHeading } from "../components/PageHeading";
 import { StatusNotice } from "../components/StatusNotice";
 import { loginPath } from "../features/auth/next-path";
 import { useRecheckMember, useSession } from "../features/auth/session";
+import { StatusBadge, VisibilityBadge } from "../features/programs/badges";
 import { DeleteProgram } from "../features/programs/DeleteProgram";
-import {
-  programQuery,
-  type ProgramStatus,
-  statusNames,
-  typeNames,
-  visibilityNames,
-} from "../features/programs/program";
+import { programQuery, typeNames } from "../features/programs/program";
 import { usePageNotice } from "../page-notice";
-
-const statusClasses: Record<ProgramStatus, string> = {
-  developing: "bg-info-bg text-info",
-  operating: "bg-success-bg text-success",
-  stopped: "bg-warning-bg text-warning",
-};
 
 /** 없는 프로그램과 볼 수 없는 프로그램에 똑같이 보여 준다. */
 function ProgramNotFound({ focusOnMount }: { focusOnMount: boolean }) {
@@ -94,17 +83,8 @@ function ProgramDetail({ id }: { id: string }) {
         <bdi>{program.summary}</bdi>
       </p>
       <p className="flex flex-wrap gap-2">
-        <span
-          className={`rounded-control px-3 py-1 text-label ${statusClasses[program.status]}`}
-        >
-          {statusNames[program.status]}
-        </span>
-        {/* 방문자에게는 모두 전체 공개이므로 보여 주지 않는다. */}
-        {session.status === "member" && (
-          <span className="rounded-control border border-line-strong px-3 py-1 text-label">
-            {visibilityNames[program.visibility]}
-          </span>
-        )}
+        <StatusBadge status={program.status} />
+        {session.status === "member" && <VisibilityBadge visibility={program.visibility} />}
       </p>
       {program.can_edit && session.status === "member" && (
         <div className="mt-2 flex flex-col gap-6 md:flex-row">

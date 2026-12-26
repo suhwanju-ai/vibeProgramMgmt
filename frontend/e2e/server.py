@@ -1,6 +1,6 @@
 """전체 흐름 시험용 서버. playwright.config.ts가 실행한다.
 
-개발용 MariaDB에 시험 전용 데이터베이스를 새로 만들고, 관리자 한 명을 넣은 뒤 빌드한 화면과 API를
+개발용 MariaDB에 시험 전용 데이터베이스를 새로 만들고, 계정과 분류를 넣은 뒤 빌드한 화면과 API를
 함께 제공한다. 데이터베이스는 끝난 뒤가 아니라 다음에 시작할 때 지운다(Windows에서는 서버가 강제로 꺼진다).
 """
 
@@ -22,6 +22,7 @@ from alembic.config import Config  # noqa: E402
 from app.config import Settings  # noqa: E402
 from app.db import make_engine, make_session_factory  # noqa: E402
 from app.main import FRONTEND_DIST, create_app  # noqa: E402
+from app.models import Category  # noqa: E402
 from app.services.users import create_user  # noqa: E402
 
 PORT = int(os.environ["E2E_PORT"])
@@ -74,6 +75,23 @@ def main() -> None:
             role="admin",
             status="active",
         )
+        # 가입은 IP마다 1시간에 5번뿐이라 목록 시험의 다른 회원은 여기서 만든다.
+        for email, name in (
+            ("e2e-list-other@example.com", "목록 다른 회원"),
+            ("e2e-list-suspended@example.com", "목록 정지 회원"),
+        ):
+            create_user(
+                session,
+                email=email,
+                password=os.environ["E2E_PASSWORD"],
+                name=name,
+                role="member",
+                status="active",
+            )
+    # 분류 관리 API는 #14에서 생긴다. 이름순과 다른 sort_order를 준다.
+    with make_session_factory(engine).begin() as session:
+        session.add(Category(name="업무", sort_order=20))
+        session.add(Category(name="유틸리티", sort_order=10))
     engine.dispose()
 
     uvicorn.Server(uvicorn.Config(create_app(settings))).run(sockets=[listener])

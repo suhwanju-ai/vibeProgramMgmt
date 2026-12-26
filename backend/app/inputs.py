@@ -266,3 +266,5 @@ FileName = Annotated[str, AfterValidator(_check_file_name)]
 PageNumber = Annotated[int, Query(ge=1)]
 PageSize = Annotated[int, Query(ge=1, le=100)]
 DEFAULT_PAGE_SIZE = 24
+SearchText = Annotated[str, AfterValidator(_text(100)), Query()]
+TagFilter = Annotated[Tags, Query(default_factory=list)]

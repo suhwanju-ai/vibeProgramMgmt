@@ -1,23 +1,38 @@
-"""프로그램 등록, 수정, 삭제 (API 계약 3.3, 4장, TRD 8.2).
+"""프로그램 등록, 수정, 삭제, 목록 (API 계약 3.3, 4장, TRD 8.2).
 
 잠금 순서는 회원 행 → 프로그램 행 → 나머지다.
 """
 
 import uuid
+from collections import defaultdict
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
-from sqlalchemy import delete, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.dialects.mysql import insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from app.access import find_editable_program, lock_member, visible_to
 from app.db import run_transaction
 from app.errors import AppError, ErrorCode
 from app.inputs import NO_CATEGORY
-from app.models import Category, DeletedFile, Program, ProgramFile, ProgramTag, Tag, User, utcnow
+from app.models import (
+    Category,
+    DeletedFile,
+    Program,
+    ProgramFile,
+    ProgramStatus,
+    ProgramTag,
+    ProgramType,
+    Tag,
+    User,
+    utcnow,
+)
 from app.services.github import parse_github_url
+
+ProgramSort = Literal["updated", "name"]
 
 MAX_DUPLICATES_SHOWN = 5
 NO_STORE_URLS = {"google_play": None, "app_store": None, "other": None}
@@ -32,6 +47,100 @@ CLEARED_BY_TYPE: dict[str, dict[str, Any]] = {
     "local": {"website_url": None, "store_urls": NO_STORE_URLS},
     "app": {"website_url": None, "download_url": None, "install_guide": ""},
 }
+
+
+@dataclass(frozen=True)
+class ListedProgram:
+    """목록 항목. `program`에는 목록에 쓰는 열만 있고 나머지를 읽으면 오류다."""
+
+    program: Program
+    owner_name: str
+    category_name: str | None
+    icon_id: uuid.UUID | None
+    tags: list[str]
+
+
+def list_programs(
+    session: Session,
+    viewer: User | None,
+    *,
+    q: str,
+    type: ProgramType | None,
+    status: ProgramStatus | None,
+    category_id: uuid.UUID | None,
+    tags: list[str],
+    owner_id: uuid.UUID | None,
+    sort: ProgramSort,
+    page: int,
+    size: int,
+) -> tuple[list[ListedProgram], int]:
+    """`viewer`가 볼 수 있는 프로그램 중 조건에 모두 맞는 것과 전체 수."""
+    conditions = [visible_to(viewer)]
+    if q:
+        # 대소문자는 DB의 정렬 규칙이 구분하지 않는다. autoescape가 %와 _를 일반 문자로 바꾼다.
+        conditions.append(
+            or_(
+                Program.name.contains(q, autoescape=True),
+                Program.summary.contains(q, autoescape=True),
+            )
+        )
+    if type:
+        conditions.append(Program.type == type)
+    if status:
+        conditions.append(Program.status == status)
+    if category_id:
+        conditions.append(Program.category_id == category_id)
+    if owner_id:
+        conditions.append(Program.owner_id == owner_id)
+    # 태그마다 따로 확인한다. 맞는 태그의 수를 세면 DB가 같다고 보는 두 이름에서 틀린다.
+    for name in tags:
+        tagged = select(ProgramTag.program_id).join(Tag, Tag.id == ProgramTag.tag_id)
+        conditions.append(Program.id.in_(tagged.where(Tag.name == name)))
+
+    total = session.scalar(select(func.count()).select_from(Program).where(*conditions)) or 0
+    offset = (page - 1) * size
+    if offset >= total:  # DB가 받지 못하는 큰 값도 여기서 걸러진다.
+        return [], total
+
+    listed_columns = load_only(
+        Program.name,
+        Program.type,
+        Program.summary,
+        Program.status,
+        Program.visibility,
+        Program.owner_id,
+        Program.category_id,
+        Program.updated_at,
+        raiseload=True,
+    )
+    rows = session.execute(
+        select(Program, User.name, Category.name, ProgramFile.id)
+        .join(User, User.id == Program.owner_id)
+        .outerjoin(Category, Category.id == Program.category_id)
+        # 아이콘은 프로그램마다 하나뿐이라 행이 늘어나지 않는다.
+        .outerjoin(
+            ProgramFile, and_(ProgramFile.program_id == Program.id, ProgramFile.kind == "icon")
+        )
+        .where(*conditions)
+        .order_by(Program.name if sort == "name" else Program.updated_at.desc(), Program.id)
+        .offset(offset)
+        .limit(size)
+        .options(listed_columns)
+    ).all()
+
+    names: defaultdict[uuid.UUID, list[str]] = defaultdict(list)
+    for program_id, name in session.execute(
+        select(ProgramTag.program_id, Tag.name)
+        .join(Tag, Tag.id == ProgramTag.tag_id)
+        .where(ProgramTag.program_id.in_([program.id for program, *_ in rows]))
+        .order_by(Tag.name)
+    ):
+        names[program_id].append(name)
+    items = [
+        ListedProgram(program, owner_name, category_name, icon_id, names[program.id])
+        for program, owner_name, category_name, icon_id in rows
+    ]
+    return items, total
 
 
 def create_program(

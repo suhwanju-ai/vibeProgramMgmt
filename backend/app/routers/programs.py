@@ -1,4 +1,4 @@
-"""프로그램 등록, 상세, 수정, 삭제 (API 계약 3장, 4장)."""
+"""프로그램 등록, 상세, 수정, 삭제, 목록 (API 계약 3장, 4장)."""
 
 import uuid
 from typing import Any
@@ -17,17 +17,22 @@ from app.access import (
 )
 from app.db import SessionDep
 from app.inputs import (
+    DEFAULT_PAGE_SIZE,
     CategoryId,
     Features,
     GithubUrlText,
     Markdown,
+    PageNumber,
+    PageSize,
     ProgramName,
     ProgramStatusChoice,
     ProgramSummary,
     ProgramTypeChoice,
     RequestModel,
+    SearchText,
     StoreUrls,
     SupportedOs,
+    TagFilter,
     Tags,
     TechStack,
     Version,
@@ -45,8 +50,9 @@ from app.models import (
     User,
     Visibility,
 )
-from app.outputs import UtcTime
+from app.outputs import Page, UtcTime
 from app.services import programs
+from app.services.programs import ListedProgram, ProgramSort
 
 router = APIRouter(prefix="/api/programs")
 
@@ -161,6 +167,25 @@ class ProgramDetail(BaseModel):
     updated_at: UtcTime
 
 
+class ProgramItem(BaseModel):
+    id: uuid.UUID
+    name: str
+    type: ProgramType
+    summary: str
+    status: ProgramStatus
+    visibility: Visibility
+    owner: Owner
+    category: CategoryRef | None
+    tags: list[str]
+    icon_id: uuid.UUID | None
+    can_edit: bool
+    updated_at: UtcTime
+
+
+def describe_category(id: uuid.UUID | None, name: str | None) -> CategoryRef | None:
+    return CategoryRef(id=id, name=name) if id and name else None
+
+
 def describe_file(file: ProgramFile) -> ProgramFileItem:
     return ProgramFileItem(
         id=file.id,
@@ -196,9 +221,7 @@ def describe_program(session: Session, viewer: User | None, program: Program) ->
         status=program.status,
         visibility=program.visibility,
         owner=Owner(name=owner_name),
-        category=CategoryRef(id=program.category_id, name=category_name)
-        if program.category_id and category_name
-        else None,
+        category=describe_category(program.category_id, category_name),
         tags=list(tags),
         description=program.description,
         features=program.features,
@@ -221,7 +244,56 @@ def describe_program(session: Session, viewer: User | None, program: Program) ->
     )
 
 
+def describe_item(viewer: User | None, item: ListedProgram) -> ProgramItem:
+    program = item.program
+    return ProgramItem(
+        id=program.id,
+        name=program.name,
+        type=program.type,
+        summary=program.summary,
+        status=program.status,
+        visibility=program.visibility,
+        owner=Owner(name=item.owner_name),
+        category=describe_category(program.category_id, item.category_name),
+        tags=item.tags,
+        icon_id=item.icon_id,
+        can_edit=can_edit(viewer, program),
+        updated_at=program.updated_at,
+    )
+
+
 # --- 엔드포인트 ---
+
+
+@router.get("")
+def read_programs(
+    viewer: CurrentViewer,
+    session: SessionDep,
+    tag: TagFilter,
+    page: PageNumber = 1,
+    size: PageSize = DEFAULT_PAGE_SIZE,
+    q: SearchText = "",
+    type: ProgramType | None = None,
+    status: ProgramStatus | None = None,
+    category_id: uuid.UUID | None = None,
+    owner_id: uuid.UUID | None = None,
+    sort: ProgramSort = "updated",
+) -> Page[ProgramItem]:
+    found, total = programs.list_programs(
+        session,
+        viewer,
+        q=q,
+        type=type,
+        status=status,
+        category_id=category_id,
+        tags=tag,
+        owner_id=owner_id,
+        sort=sort,
+        page=page,
+        size=size,
+    )
+    items = [describe_item(viewer, item) for item in found]
+    return Page(items=items, total=total, page=page, size=size)
 
 
 @router.post("", status_code=201)

@@ -96,6 +96,20 @@ export interface Program extends ProgramInput {
   updated_at: string;
 }
 
+/** API 계약 3.2 */
+export interface ProgramItem
+  extends Pick<Program, "id" | "name" | "type" | "summary" | "status" | "visibility">,
+    Pick<Program, "owner" | "category" | "tags" | "can_edit" | "updated_at"> {
+  icon_id: string | null;
+}
+
+export interface ProgramList {
+  items: ProgramItem[];
+  total: number;
+  page: number;
+  size: number;
+}
+
 const programPath = (id: string) => `/api/programs/${encodeURIComponent(id)}` as const;
 
 /** 상세, 목록, 내 프로그램이 함께 쓰는 앞부분 */
@@ -119,6 +133,13 @@ export const programQuery = (id: string) =>
   queryOptions({
     queryKey: [...programsKey, "detail", id],
     queryFn: ({ client, signal }) => fetchProgram(client, id, signal),
+  });
+
+/** `search`는 `toSearch`가 만든 쿼리다. */
+export const programsQuery = (search: string) =>
+  queryOptions({
+    queryKey: [...programsKey, "list", search],
+    queryFn: ({ signal }) => api.get<ProgramList>(`/api/programs${search}`, signal),
   });
 
 /**

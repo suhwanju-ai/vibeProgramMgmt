@@ -8,13 +8,13 @@ import { member, renderApp, stubApi } from "./test-utils";
 
 beforeEach(() => void stubApi());
 
-it("홈을 열면 제목을 바꾸고 초점은 옮기지 않는다", async () => {
+it("첫 화면을 열면 제목을 바꾸고 초점은 옮기지 않는다", async () => {
   renderApp("/");
 
   expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
-    "웹사이트, 프로그램, 앱을 한곳에서 관리하세요",
+    "프로그램",
   );
-  expect(document.title).toBe("홈 | 프로그램 포털");
+  expect(document.title).toBe("프로그램 | 프로그램 포털");
   expect(document.body).toHaveFocus();
 });
 
@@ -27,7 +27,7 @@ it("없는 경로는 404 화면이고, 홈으로 가면 h1로 초점이 간다",
   await userEvent.click(screen.getByRole("link", { name: "홈으로" }));
 
   expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
-  expect(document.title).toBe("홈 | 프로그램 포털");
+  expect(document.title).toBe("프로그램 | 프로그램 포털");
 });
 
 it("첫 Tab은 본문으로 건너뛰기이고 본문으로 초점을 옮긴다", async () => {

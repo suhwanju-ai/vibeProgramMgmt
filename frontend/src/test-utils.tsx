@@ -6,7 +6,7 @@ import { vi } from "vitest";
 
 import { createQueryClient } from "./api/query-client";
 import type { Me } from "./features/auth/session";
-import type { Program } from "./features/programs/program";
+import type { Program, ProgramItem, ProgramList } from "./features/programs/program";
 import { routes } from "./routes";
 
 export const member: Me = {
@@ -54,6 +54,26 @@ export const program: Program = {
   updated_at: "2026-12-25T10:00:00.000Z",
 };
 
+/** 상세와 같은 프로그램의 목록 항목 */
+export const programItem: ProgramItem = {
+  id: program.id,
+  name: program.name,
+  type: program.type,
+  summary: program.summary,
+  status: program.status,
+  visibility: program.visibility,
+  owner: program.owner,
+  category: null,
+  tags: program.tags,
+  icon_id: null,
+  can_edit: true,
+  updated_at: program.updated_at,
+};
+
+export function listResponse(items: ProgramItem[], overrides: Partial<ProgramList> = {}) {
+  return Response.json({ items, total: items.length, page: 1, size: 24, ...overrides });
+}
+
 export function errorResponse(status: number, code: string, fields = {}, headers = {}) {
   return Response.json(
     { error: { code, message: `${code} 문구`, fields, request_id: "req-1" } },
@@ -65,11 +85,13 @@ type Answer = () => Response | Promise<Response>;
 
 /**
  * `"POST /api/auth/login": [답, 답]`처럼 요청마다 차례로 답한다. 마지막 답은 되풀이한다.
- * `GET /api/me`를 정하지 않으면 방문자다. `calls`에는 `GET /api/me`를 뺀 요청이 쌓인다.
+ * `GET /api/me`를 정하지 않으면 방문자이고, 첫 화면의 프로그램과 분류는 비어 있다. `calls`에는 `GET /api/me`를 뺀 요청이 쌓인다.
  */
 export function stubApi(answers: Record<string, Answer[]> = {}) {
   const all: Record<string, Answer[]> = {
     "GET /api/me": [() => errorResponse(401, "UNAUTHENTICATED")],
+    "GET /api/programs": [() => listResponse([])],
+    "GET /api/categories": [() => Response.json({ items: [] })],
     ...answers,
   };
   const calls: [path: string, init: RequestInit | undefined][] = [];
