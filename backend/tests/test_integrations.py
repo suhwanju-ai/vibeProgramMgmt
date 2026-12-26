@@ -510,6 +510,7 @@ def test_probe_needs_address_and_model(client: TestClient) -> None:
         ({"status_code": 500}, "MODELDOCK_UNAVAILABLE"),
         ({"status_code": 503}, "MODELDOCK_UNAVAILABLE"),
         ({"status_code": 307, "headers": {"Location": OTHER}}, "MODELDOCK_UNAVAILABLE"),
+        ({"status_code": 302, "headers": {"Location": ":https://a]/"}}, "MODELDOCK_UNAVAILABLE"),
         ({"content": b"<html>sensitive</html>", "json": None}, "MODELDOCK_BAD_OUTPUT"),
         ({"content": b"\xff", "json": None}, "MODELDOCK_BAD_OUTPUT"),
         ({"content": b"[" * 200_000, "json": None}, "MODELDOCK_BAD_OUTPUT"),
