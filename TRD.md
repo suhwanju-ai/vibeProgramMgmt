@@ -440,6 +440,7 @@ def parse_github_url(raw: str) -> tuple[str, str]:
  "features": ["주요 기능"], "tech_stack": ["기술 이름"],
  "install_guide": "Markdown 설치와 실행 방법 또는 null",
  "tags": ["짧은 태그"], "program_type": "website, local, app 중 하나 또는 null"}
+표, 이미지, HTML은 쓰지 마세요.
 website는 브라우저로 접속하는 서비스, local은 PC에 설치하거나 실행하는 프로그램,
 app은 휴대폰이나 태블릿 앱입니다.
 ```
