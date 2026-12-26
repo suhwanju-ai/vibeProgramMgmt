@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 
 // jsdom에는 scrollTo가 없다.
@@ -14,6 +14,9 @@ HTMLDialogElement.prototype.close = function () {
 };
 
 afterEach(cleanup);
+
+// 기본 1초는 다른 작업과 함께 돌리면 넘기도 한다.
+configure({ asyncUtilTimeout: 3_000 });
 
 // jsdom에는 고른 파일을 보여 주는 주소도 없다.
 URL.createObjectURL = () => "blob:test";

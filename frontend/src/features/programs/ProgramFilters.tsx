@@ -1,10 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
 import { type Ref, useId, useRef, useState } from "react";
 
 import { textLinkClass } from "../../components/button-class";
 import { SelectField } from "../../components/SelectField";
 import { TextField } from "../../components/TextField";
-import { categoriesQuery } from "./category";
+import { useCategories } from "./category";
+import { CategorySelect } from "./CategorySelect";
 import { addTag, type Conditions } from "./conditions";
 import {
   type ListScope,
@@ -20,60 +20,6 @@ import {
 } from "./program";
 
 type Change = (patch: Partial<Conditions>) => void;
-
-/** 고른 분류의 이름. 지워졌거나 목록을 받지 못했으면 `알 수 없음`이다. */
-function useCategories(selectedId: string) {
-  const query = useQuery(categoriesQuery);
-  const selected = query.data?.find(({ id }) => id === selectedId);
-  return {
-    ...query,
-    selected,
-    selectedName: selected?.name ?? (query.isPending ? "불러오는 중…" : "알 수 없음"),
-  };
-}
-
-function CategoryField({ value, onChange }: { value: string; onChange: Change }) {
-  const { data = [], isError, refetch, selected, selectedName } = useCategories(value);
-  const [retried, setRetried] = useState(false);
-
-  if (isError && data.length === 0) {
-    return (
-      <div>
-        <p className="text-label">분류</p>
-        <p role="alert" className="mt-1 text-caption text-danger">
-          분류를 불러오지 못했습니다.
-        </p>
-        <button
-          type="button"
-          className={`cursor-pointer ${textLinkClass}`}
-          onClick={() => {
-            setRetried(true);
-            void refetch();
-          }}
-        >
-          다시 시도<span className="sr-only">: 분류</span>
-        </button>
-      </div>
-    );
-  }
-  return (
-    <SelectField
-      label="분류"
-      value={value}
-      // 다시 시도한 버튼이 사라진 자리를 이어받는다.
-      autoFocus={retried}
-      onChange={(event) => onChange({ category_id: event.target.value })}
-    >
-      <option value="">모든 분류</option>
-      {value && !selected && <option value={value}>{selectedName}</option>}
-      {data.map(({ id, name }) => (
-        <option key={id} value={id}>
-          {name}
-        </option>
-      ))}
-    </SelectField>
-  );
-}
 
 interface TagFieldProps {
   tags: string[];
@@ -211,7 +157,11 @@ export function ProgramFilters({
           </div>
         )}
         <div className="md:w-36">
-          <CategoryField value={category_id} onChange={onChange} />
+          <CategorySelect
+            value={category_id}
+            emptyLabel="모든 분류"
+            onChange={(id) => onChange({ category_id: id })}
+          />
         </div>
         <div className="md:min-w-60 md:flex-1">
           <TagField tags={tags} onChange={onChange} inputRef={tagInputRef} {...tagProps} />

@@ -2,7 +2,7 @@ import type { RouteObject } from "react-router";
 
 import { AppShell } from "./components/AppShell";
 import { LoadingScreen } from "./components/LoadingScreen";
-import { GuestOnly, OpenToAll, RequireMember } from "./features/auth/guards";
+import { GuestOnly, OpenToAll, RequireAdmin, RequireMember } from "./features/auth/guards";
 import { CrashPage } from "./pages/CrashPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
@@ -69,6 +69,17 @@ export const routes: RouteObject[] = [
                 lazy: async () => ({
                   Component: (await import("./pages/EditProgramPage")).EditProgramPage,
                 }),
+              },
+              {
+                Component: RequireAdmin,
+                children: [
+                  {
+                    path: "admin/categories",
+                    lazy: async () => ({
+                      Component: (await import("./pages/CategoriesPage")).CategoriesPage,
+                    }),
+                  },
+                ],
               },
             ],
           },

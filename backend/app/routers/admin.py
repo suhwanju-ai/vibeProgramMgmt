@@ -1,18 +1,27 @@
-"""관리자 기능 (API 계약 3.8~3.10). 모든 엔드포인트는 `CurrentAdmin`을 받는다."""
+"""관리자 기능 (1단계 API 계약 3.8~3.10, 2단계 7.2). 모든 엔드포인트는 `CurrentAdmin`을 받는다."""
 
 import uuid
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.access import CurrentAdmin
 from app.db import SessionDep
 from app.errors import AppError, ErrorCode
-from app.inputs import DEFAULT_PAGE_SIZE, PageNumber, PageSize, RequestModel
-from app.models import Role, UserStatus
+from app.inputs import (
+    DEFAULT_PAGE_SIZE,
+    CategoryName,
+    PageNumber,
+    PageSize,
+    RequestModel,
+    SortOrder,
+    not_sent,
+)
+from app.models import Category, Role, UserStatus
 from app.outputs import Page, UtcTime
-from app.services import users
+from app.routers.categories import CategoryItem
+from app.services import categories, users
 from app.services.password_reset import create_reset_link
 
 router = APIRouter(prefix="/api/admin")
@@ -36,6 +45,16 @@ class StatusRequest(RequestModel):
 class ResetLinkResponse(BaseModel):
     url: str = Field(repr=False)
     expires_at: UtcTime
+
+
+class CategoryUpdate(RequestModel):
+    name: CategoryName = Field(default_factory=not_sent)
+    sort_order: SortOrder = Field(default_factory=not_sent)
+
+
+class CategoryCreate(RequestModel):
+    name: CategoryName
+    sort_order: SortOrder = Field(default_factory=not_sent)  # 생략하면 가장 뒤
 
 
 @router.get("/users")
@@ -68,3 +87,39 @@ def make_reset_link(
         raise AppError(ErrorCode.MAIL_CONFIGURED)
     link = create_reset_link(session, settings, user_id, actor_id=admin.id)
     return ResetLinkResponse(url=link.url, expires_at=link.expires_at)
+
+
+def require_category(category_id: uuid.UUID, admin: CurrentAdmin, session: SessionDep) -> uuid.UUID:
+    """본문을 검사하기 전에 401, 403, 404로 답한다."""
+    if not session.get(Category, category_id):
+        raise AppError(ErrorCode.NOT_FOUND)
+    return category_id
+
+
+@router.post("/categories", status_code=201)
+def create_category(body: CategoryCreate, admin: CurrentAdmin, session: SessionDep) -> CategoryItem:
+    category = categories.create_category(
+        session, actor_id=admin.id, name=body.name, sort_order=body.sort_order
+    )
+    return CategoryItem.model_validate(category)
+
+
+@router.patch("/categories/{category_id}")
+def update_category(
+    category_id: Annotated[uuid.UUID, Depends(require_category)],
+    body: CategoryUpdate,
+    admin: CurrentAdmin,
+    session: SessionDep,
+) -> CategoryItem:
+    category = categories.update_category(
+        session,
+        actor_id=admin.id,
+        category_id=category_id,
+        values=body.model_dump(exclude_unset=True),
+    )
+    return CategoryItem.model_validate(category)
+
+
+@router.delete("/categories/{category_id}", status_code=204)
+def delete_category(category_id: uuid.UUID, admin: CurrentAdmin, session: SessionDep) -> None:
+    categories.delete_category(session, actor_id=admin.id, category_id=category_id)

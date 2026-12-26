@@ -50,7 +50,7 @@ async function fillRequired(type: string) {
   await userEvent.click(screen.getByRole("radio", { name: type }));
   await userEvent.type(field("이름 필수"), "MyTool");
   await userEvent.type(field("한 줄 소개 필수"), "소개");
-  await userEvent.selectOptions(screen.getByRole("combobox"), "운영 중");
+  await userEvent.selectOptions(screen.getByRole("combobox", { name: "상태 필수" }), "운영 중");
 }
 
 async function openEdit(answers: Parameters<typeof stubApi>[0] = {}) {
@@ -113,6 +113,7 @@ describe("등록", () => {
         description: "",
         features: [],
         usage_guide: "",
+        category_id: null,
         tags: [],
         tech_stack: [],
         version: null,
@@ -162,7 +163,7 @@ describe("등록", () => {
     await waitFor(() => expect(screen.getByRole("radio", { name: "웹사이트" })).toHaveFocus());
     expect(field("이름 필수")).toHaveAccessibleDescription("오류: 이름을 입력해 주세요.");
     expect(field("이름 필수")).toHaveAttribute("aria-required", "true");
-    expect(calls).toEqual([]);
+    expect(sentBody(calls, "POST")).toEqual([]);
   });
 
   it("http와 https가 아닌 주소는 보내지 않는다", async () => {
@@ -176,7 +177,7 @@ describe("등록", () => {
     expect(field("접속 주소 필수")).toHaveAccessibleDescription(
       "오류: http:// 또는 https://로 시작하는 주소를 입력해 주세요.",
     );
-    expect(calls).toEqual([]);
+    expect(sentBody(calls, "POST")).toEqual([]);
   });
 
   it("서버의 묶음 오류와 GitHub 주소 오류를 입력란에 보여 준다", async () => {
@@ -523,7 +524,7 @@ describe("태그", () => {
     expect(within(list).getAllByRole("listitem")).toHaveLength(2);
     expect(screen.getByText("정리을(를) 넣었습니다. 10개 중 2개.")).toBeInTheDocument();
     expect(field("태그")).toHaveValue("");
-    expect(calls).toEqual([]);
+    expect(sentBody(calls, "POST")).toEqual([]);
 
     await userEvent.type(field("태그"), "사진{Enter}");
     expect(screen.getByText("이미 넣은 항목입니다.")).toBeInTheDocument();
@@ -608,7 +609,7 @@ describe("로그인이 끝났을 때", () => {
     expect(screen.getByText(RESTORED)).toBeInTheDocument();
     expect(field("이름 필수")).toHaveValue("MyTool");
     expect(screen.getByRole("radio", { name: "로컬 프로그램" })).toBeChecked();
-    expect(screen.getByRole("combobox")).toHaveValue("operating");
+    expect(screen.getByRole("combobox", { name: "상태 필수" })).toHaveValue("operating");
     expect(radio("회원 공개")).toBeChecked();
     expect(screen.getByRole("list", { name: "넣은 태그" })).toHaveTextContent("사진");
     expect(field("태그")).toHaveValue("쓰는 중");
@@ -1000,6 +1001,142 @@ describe("다른 탭에서 로그인한 사람이 바뀌었을 때", () => {
 
     expect(app.router.state.location.pathname).toBe(DETAIL);
     expect(document.body).not.toHaveTextContent("MyTool");
+  });
+});
+
+describe("분류", () => {
+  const utility = { id: "0193f5a0-3333-7000-8000-000000000001", name: "유틸리티", sort_order: 10 };
+  const work = { id: "0193f5a0-3333-7000-8000-000000000002", name: "업무", sort_order: 20 };
+  const CATEGORIES = "GET /api/categories";
+  const listed =
+    (...items: object[]) =>
+    () =>
+      Response.json({ items });
+  const saved = { category: { id: utility.id, name: utility.name } };
+  const select = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "분류" });
+  const shown = () => select().selectedOptions[0]!.textContent;
+
+  it("등록은 분류 없음으로 시작하고 고른 분류를 보낸다", async () => {
+    const { calls } = await openNew({ [CATEGORIES]: [listed(utility, work)], [POST]: [created] });
+    await screen.findByRole("option", { name: "업무" });
+    expect(shown()).toBe("분류 없음");
+    expect([...select().options].map(({ text }) => text)).toEqual([
+      "분류 없음",
+      "유틸리티",
+      "업무",
+    ]);
+    await fillRequired("앱");
+    await userEvent.selectOptions(select(), "업무");
+
+    await userEvent.click(button("프로그램 등록"));
+
+    await heading("MyTool");
+    expect(sentBody(calls, "POST")[0]).toMatchObject({ category_id: work.id });
+  });
+
+  it("수정은 목록이 늦게 와도 저장된 분류를 고르고, 비우면 null을 보낸다", async () => {
+    const { answer, promise } = heldResponse();
+    const { calls } = await openEdit({
+      [GET]: [found(saved)],
+      [CATEGORIES]: [() => promise],
+      [PATCH]: [found()],
+    });
+    expect(select()).toHaveValue(utility.id);
+    await answer(listed(utility, work)());
+    await waitFor(() => expect(shown()).toBe("유틸리티"));
+
+    await userEvent.selectOptions(select(), "분류 없음");
+    await userEvent.click(button("저장"));
+
+    await heading("MyTool");
+    expect(sentBody(calls, "PATCH")).toEqual([
+      { category_id: null, expected_updated_at: program.updated_at },
+    ]);
+  });
+
+  it("고른 분류가 지워졌으면 오류를 보여 주고 목록을 다시 부른다", async () => {
+    const { calls } = await openEdit({
+      [CATEGORIES]: [listed(utility, work), listed(utility)],
+      [PATCH]: [
+        () =>
+          errorResponse(422, "VALIDATION_ERROR", {
+            category_id: "없는 분류입니다. 다시 골라 주세요.",
+          }),
+        found(saved),
+      ],
+    });
+    await screen.findByRole("option", { name: "업무" });
+    await userEvent.selectOptions(select(), "업무");
+    await userEvent.click(button("저장"));
+
+    expect(await screen.findByText("오류: 없는 분류입니다. 다시 골라 주세요.")).toBeInTheDocument();
+    expect(select()).toHaveFocus();
+    await waitFor(() => expect(shown()).toBe("알 수 없음"));
+    expect(screen.queryByRole("option", { name: "업무" })).not.toBeInTheDocument();
+
+    await userEvent.selectOptions(select(), "유틸리티");
+    await userEvent.click(button("저장"));
+    await heading("MyTool");
+    expect(sentBody(calls, "PATCH")[1]).toMatchObject({ category_id: utility.id });
+  });
+
+  it("저장된 분류가 양식을 연 사이에 지워져도 다른 항목을 저장할 수 있다", async () => {
+    const { calls, queryClient } = await openEdit({
+      [GET]: [found(saved)],
+      [CATEGORIES]: [listed(utility, work), listed(work)],
+      [PATCH]: [found()],
+    });
+    await waitFor(() => expect(shown()).toBe("유틸리티"));
+    await act(() => queryClient.invalidateQueries({ queryKey: ["categories"] }));
+    await waitFor(() => expect(shown()).toBe("알 수 없음"));
+
+    await replaceText("버전", "1.3.0");
+    await userEvent.click(button("저장"));
+    await heading("MyTool");
+    // 지워진 ID를 보내면 422로 저장이 막힌다.
+    expect(sentBody(calls, "PATCH")).toEqual([
+      { version: "1.3.0", expected_updated_at: program.updated_at },
+    ]);
+  });
+
+  it("분류가 지워지고 다른 곳에서 수정도 됐으면 충돌에 분류를 알리고 지워진 ID를 보내지 않는다", async () => {
+    const LATER = "2026-12-25T11:00:00.000Z";
+    const { calls } = await openEdit({
+      [GET]: [found(saved), found({ version: "2.0", updated_at: LATER })],
+      [CATEGORIES]: [listed(utility)],
+      [PATCH]: [() => errorResponse(409, "EDIT_CONFLICT"), found()],
+    });
+    await replaceText("한 줄 소개 필수", "내 소개");
+    await userEvent.click(button("저장"));
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "분류: 분류 없음",
+      "버전: 2.0",
+    ]);
+
+    await userEvent.click(button("내 수정을 유지하고 계속"));
+    expect(shown()).toBe("분류 없음");
+    await userEvent.click(button("저장"));
+    await heading("MyTool");
+    expect(sentBody(calls, "PATCH")[1]).toEqual({
+      summary: "내 소개",
+      expected_updated_at: LATER,
+    });
+  });
+
+  it("목록을 받지 못해도 다른 항목은 저장하고 분류는 건드리지 않는다", async () => {
+    const { calls } = await openEdit({
+      [GET]: [found(saved)],
+      [CATEGORIES]: [() => errorResponse(400, "BAD_REQUEST")],
+      [PATCH]: [found(saved)],
+    });
+    expect(await screen.findByText("분류를 불러오지 못했습니다.")).toBeInTheDocument();
+    await replaceText("버전", "1.3.0");
+    await userEvent.click(button("저장"));
+    await heading("MyTool");
+    expect(sentBody(calls, "PATCH")).toEqual([
+      { version: "1.3.0", expected_updated_at: program.updated_at },
+    ]);
   });
 });
 

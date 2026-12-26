@@ -9,12 +9,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.access import recheck_admin
-from app.db import run_transaction
+from app.db import DUPLICATE_ENTRY, run_transaction
 from app.errors import AppError, ErrorCode
 from app.models import PasswordResetToken, Role, User, UserSession, UserStatus
 from app.security import hash_password
-
-DUPLICATE_ENTRY = 1062
 
 
 def create_user(

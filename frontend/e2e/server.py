@@ -88,7 +88,7 @@ def main() -> None:
                 role="member",
                 status="active",
             )
-    # 분류 관리 API는 #14에서 생긴다. 이름순과 다른 sort_order를 준다.
+    # 목록과 상세 시험이 쓴다. 이름순과 다른 sort_order를 준다.
     with make_session_factory(engine).begin() as session:
         session.add(Category(name="업무", sort_order=20))
         session.add(Category(name="유틸리티", sort_order=10))

@@ -20,7 +20,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
 from starlette.types import Message, Receive, Scope, Send
 
@@ -53,6 +53,7 @@ from tests.test_program_access import (
     without_request_id,
     world,
 )
+from tests.test_programs import wait_for_lock
 
 __all__ = ["world"]  # 권한 표의 준비 코드를 함께 쓴다.
 
@@ -852,9 +853,7 @@ def test_admin_upload_waits_for_the_owner_row(world: World, tmp_path: Path) -> N
     """관리자 자신의 행만 잠그면, 소유자가 다른 프로그램에 올리는 중인 파일을 세지 못한다."""
     set_quota(world.session_factory, 150)
     admin = world.client("admin")
-    waiting = text("SELECT COUNT(*) FROM information_schema.innodb_trx WHERE trx_state='LOCK WAIT'")
-    factory = world.session_factory
-    with ThreadPoolExecutor(1) as pool, factory() as first, factory() as watcher:
+    with ThreadPoolExecutor(1) as pool, world.session_factory() as first:
         first.get_one(User, world.users["owner"], with_for_update=True)
         first.add(
             ProgramFile(
@@ -868,9 +867,7 @@ def test_admin_upload_waits_for_the_owner_row(world: World, tmp_path: Path) -> N
         )
         first.flush()
         second = pool.submit(upload, admin, world.programs["public"])
-        deadline = time.monotonic() + 10
-        while not second.done() and not watcher.scalar(waiting) and time.monotonic() < deadline:
-            time.sleep(0.05)
+        wait_for_lock(world.session_factory)
         first.commit()
         assert_error(second.result(), 413, "QUOTA_EXCEEDED", {})
     assert stored(tmp_path) == []

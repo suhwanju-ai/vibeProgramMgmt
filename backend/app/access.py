@@ -63,6 +63,11 @@ def recheck_admin(user: User | None) -> None:
         raise AppError(ErrorCode.FORBIDDEN)
 
 
+def lock_admin(session: Session, admin_id: uuid.UUID) -> None:
+    """관리자만 하는 쓰기 트랜잭션의 첫 단계. 행을 잠그고 아직 활성 관리자인지 확인한다."""
+    recheck_admin(session.get(User, admin_id, with_for_update=True))
+
+
 # --- 프로그램 (API 계약 2장) ---
 
 

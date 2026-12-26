@@ -32,6 +32,8 @@ export interface ProgramFormValues {
   /** 한 줄에 하나 */
   features: string;
   usage_guide: string;
+  /** 분류가 없으면 빈 글자 */
+  category_id: string;
   tags: string[];
   /** 아직 `추가`를 누르지 않은 글 */
   tags_draft: string;
@@ -56,6 +58,7 @@ export const fieldLabels: Record<FieldKey, string> = {
   description: "상세 소개",
   features: "주요 기능",
   usage_guide: "사용법",
+  category_id: "분류",
   tags: "태그",
   tech_stack: "기술 스택",
   version: "버전",
@@ -150,6 +153,7 @@ export function toFormValues(program?: Program): ProgramFormValues {
     description: program?.description ?? "",
     features: program?.features.join("\n") ?? "",
     usage_guide: program?.usage_guide ?? "",
+    category_id: program?.category?.id ?? "",
     tags: program?.tags ?? [],
     tags_draft: "",
     tech_stack: program?.tech_stack ?? [],
@@ -184,6 +188,7 @@ export function cleanValues(values: ProgramFormValues): CleanValues {
     description: clean(values.description),
     features: values.features.split("\n").map(clean).filter(Boolean),
     usage_guide: clean(values.usage_guide),
+    category_id: values.category_id || null,
     tags: addItems(values.tags, values.tags_draft),
     tech_stack: addItems(values.tech_stack, values.tech_stack_draft),
     version: optional(values.version),
@@ -259,6 +264,7 @@ const fieldSchemas = {
   description: markdown,
   features: checked(findFeaturesError),
   usage_guide: markdown,
+  category_id: z.string().nullable(),
   tags: checked((items: string[]) => findItemsError(items, itemRules.tags)),
   tech_stack: checked((items: string[]) => findItemsError(items, itemRules.tech_stack)),
   version: maxLength(limits.version).nullable(),

@@ -12,6 +12,7 @@ from app.config import Settings
 
 LOCK_WAIT_TIMEOUT = 1205
 DEADLOCK = 1213
+DUPLICATE_ENTRY = 1062
 MAX_RETRIES = 2
 
 
