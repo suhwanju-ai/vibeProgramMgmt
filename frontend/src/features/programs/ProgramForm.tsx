@@ -11,6 +11,7 @@ import { Choice, FieldGroup } from "../../components/ChoiceGroup";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { focusFirstError } from "../../components/Field";
 import { FormAlert } from "../../components/FormAlert";
+import { MarkdownField } from "../../components/MarkdownField";
 import { PageHeading } from "../../components/PageHeading";
 import { Panel } from "../../components/Panel";
 import { SelectField } from "../../components/SelectField";
@@ -59,6 +60,7 @@ import { makePicks, useProgramFiles } from "./program-files";
 import {
   affectedKeys,
   changesFor,
+  clean,
   cleanValues,
   type FieldKey,
   fieldListWithParticle,
@@ -472,10 +474,12 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
   }
 
   const markdownField = (name: "description" | "usage_guide" | "install_guide", label: string) => (
-    <TextAreaField
+    <MarkdownField
       label={label}
       help={MARKDOWN_HELP}
       rows={8}
+      readValue={() => clean(getValues(name))}
+      attempts={submitCount + serverErrors}
       error={errors[name]?.message}
       counter={<CharacterCount control={control} name={name} limit={limits.markdown} />}
       {...register(name)}

@@ -7,7 +7,7 @@ const placeholders: [path: string, heights: string[]][] = [
   ["/my/settings", ["h-96", "h-56"]],
   ["/programs/new", ["h-96", "h-56"]],
   ["/programs/:id/edit", ["h-96", "h-56"]],
-  ["/programs/:id", ["h-40"]],
+  ["/programs/:id", ["h-40", "h-72"]],
 ];
 
 /** 화면 자리만 비워 두고, 300ms가 넘으면 불러오는 중임을 알린다. */

@@ -8,6 +8,8 @@ export interface FieldInfo {
   required?: boolean;
   /** 입력란 아래 오른쪽의 글자 수 */
   counter?: ReactNode;
+  /** 이름 오른쪽의 버튼 */
+  action?: ReactNode;
 }
 
 /** 입력 요소에 그대로 넘기는 속성 */
@@ -30,23 +32,33 @@ export function RequiredMark() {
 }
 
 /** 이름, 입력 요소, 오류, 도움말을 묶고 서로 연결한다. */
-export function Field({ label, help, error, required, counter, children }: FieldProps) {
+export function Field({ label, help, error, required, counter, action, children }: FieldProps) {
   const id = useId();
   const helpId = `${id}-help`;
   const errorId = `${id}-error`;
+  const labelElement = (
+    <label htmlFor={id} className="text-label">
+      {label}
+      {required && (
+        <>
+          {" "}
+          <RequiredMark />
+        </>
+      )}
+    </label>
+  );
 
   return (
     // `data-invalid`는 첫 오류로 초점을 옮길 때 쓴다(focusFirstError).
     <div className="flex flex-col gap-1" data-invalid={error ? "" : undefined}>
-      <label htmlFor={id} className="text-label">
-        {label}
-        {required && (
-          <>
-            {" "}
-            <RequiredMark />
-          </>
-        )}
-      </label>
+      {action ? (
+        <div className="flex items-center justify-between gap-4">
+          {labelElement}
+          <div className="shrink-0">{action}</div>
+        </div>
+      ) : (
+        labelElement
+      )}
       {children({
         id,
         "aria-invalid": error ? true : undefined,

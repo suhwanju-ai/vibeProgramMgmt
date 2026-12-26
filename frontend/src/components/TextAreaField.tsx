@@ -1,9 +1,12 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { controlClass, Field, type FieldInfo } from "./Field";
 
-interface TextAreaFieldProps
-  extends Omit<ComponentProps<"textarea">, "id" | "className" | "required">, FieldInfo {}
+export interface TextAreaFieldProps
+  extends Omit<ComponentProps<"textarea">, "id" | "className" | "required" | "hidden">, FieldInfo {
+  /** 있으면 입력란 자리에 대신 보여 준다. 입력란은 숨기기만 해서 값과 되돌리기 기록이 남는다. */
+  preview?: ReactNode;
+}
 
 /** 여러 줄 입력 */
 export function TextAreaField({
@@ -12,18 +15,31 @@ export function TextAreaField({
   error,
   required,
   counter,
+  action,
+  preview,
   rows = 6,
   ...textarea
 }: TextAreaFieldProps) {
   return (
-    <Field label={label} help={help} error={error} required={required} counter={counter}>
+    <Field
+      label={label}
+      help={help}
+      error={error}
+      required={required}
+      counter={counter}
+      action={action}
+    >
       {(control) => (
-        <textarea
-          {...textarea}
-          {...control}
-          rows={rows}
-          className={`${controlClass} resize-y py-2`}
-        />
+        <>
+          <textarea
+            {...textarea}
+            {...control}
+            rows={rows}
+            hidden={Boolean(preview)}
+            className={`${controlClass} resize-y py-2`}
+          />
+          {preview}
+        </>
       )}
     </Field>
   );

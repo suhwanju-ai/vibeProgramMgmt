@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
 } from "react";
 
@@ -35,11 +36,12 @@ export function PageHeading({
     document.title = `${screenName} | ${PORTAL_NAME}`;
   }, [screenName]);
 
-  useEffect(() => {
+  // 제목이 나타나는 순간 초점도 옮긴다. useEffect는 화면을 그린 뒤에 돌아 그 사이에 초점이 빈다.
+  useLayoutEffect(() => {
     if (focusOnMount) ref.current?.focus();
   }, [focusOnMount]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (headingFocus?.take()) ref.current?.focus({ preventScroll: true });
   }, [headingFocus]);
 

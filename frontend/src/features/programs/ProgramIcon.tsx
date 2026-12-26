@@ -5,15 +5,27 @@ import { filePath } from "./program";
 const firstLetter = (name: string) =>
   [...new Intl.Segmenter("ko").segment(name)][0]?.segment.toUpperCase();
 
-/** 목록의 48px 아이콘. 이름이 바로 옆에 있으므로 낭독하지 않는다. */
-export function ProgramIcon({ iconId, name }: { iconId: string | null; name: string }) {
+const sizes = {
+  list: "size-12 text-heading",
+  detail: "size-14 text-title-sm md:size-18",
+};
+
+interface ProgramIconProps {
+  iconId: string | null;
+  name: string;
+  /** 목록은 48px, 상세는 72px(좁은 화면에서 56px) */
+  size?: keyof typeof sizes;
+}
+
+/** 이름이 바로 옆에 있으므로 낭독하지 않는다. */
+export function ProgramIcon({ iconId, name, size = "list" }: ProgramIconProps) {
   const [brokenId, setBrokenId] = useState<string>();
 
   if (iconId === null || iconId === brokenId) {
     return (
       <span
         aria-hidden="true"
-        className="grid size-12 shrink-0 place-items-center rounded-control bg-side text-heading text-accent"
+        className={`grid shrink-0 place-items-center rounded-control bg-side text-accent ${sizes[size]}`}
       >
         {firstLetter(name)}
       </span>
@@ -24,9 +36,7 @@ export function ProgramIcon({ iconId, name }: { iconId: string | null; name: str
       src={filePath(iconId)}
       alt=""
       loading="lazy"
-      width={48}
-      height={48}
-      className="size-12 shrink-0 rounded-control object-contain"
+      className={`shrink-0 rounded-control object-contain ${sizes[size]}`}
       onError={() => setBrokenId(iconId)}
     />
   );
