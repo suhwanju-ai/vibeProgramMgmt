@@ -288,6 +288,7 @@ def read_programs(
         category_id=category_id,
         tags=tag,
         owner_id=owner_id,
+        visibility=None,
         sort=sort,
         page=page,
         size=size,

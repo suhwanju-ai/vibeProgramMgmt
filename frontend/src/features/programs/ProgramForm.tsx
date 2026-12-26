@@ -469,7 +469,7 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
   function cancelNew() {
     // 주소로 바로 열었거나 로그인을 거쳐 온 첫 화면이면 돌아갈 곳이 없다.
     const index = (window.history.state as { idx?: number } | null)?.idx;
-    if (location.key === "default" || index === 0) void navigate("/");
+    if (location.key === "default" || index === 0) void navigate("/my/programs");
     else void navigate(-1);
   }
 
@@ -619,9 +619,19 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
               </div>
             )}
             {!base && requested.current && isOutcomeUnknown(error) && (
-              <p className="mt-2">
-                이미 등록되었을 수 있습니다. 다시 누르면 하나 더 등록될 수 있습니다.
-              </p>
+              <div className="mt-2">
+                <p>
+                  이미 등록되었을 수 있습니다. 다시 누르기 전에 내 프로그램에서 확인해 주세요.
+                </p>
+                <a
+                  href="/my/programs"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={textLinkClass}
+                >
+                  내 프로그램 열기(새 탭)
+                </a>
+              </div>
             )}
           </FormAlert>
         )}

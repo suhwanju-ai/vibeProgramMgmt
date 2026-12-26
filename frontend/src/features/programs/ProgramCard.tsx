@@ -1,6 +1,7 @@
 import type { MouseEvent } from "react";
 import { Link } from "react-router";
 
+import { textLinkClass } from "../../components/button-class";
 import { formatDate } from "../../datetime";
 import { StatusBadge, VisibilityBadge } from "./badges";
 import { type ProgramItem, typeNames } from "./program";
@@ -11,16 +12,24 @@ const SHOWN_TAGS = 4;
 interface ProgramCardProps {
   program: ProgramItem;
   showVisibility: boolean;
+  /** 내 프로그램이면 등록자 대신 수정 링크를 둔다. */
+  mine: boolean;
   /** 이 태그를 조건에 더한 주소 */
   tagPath: (tag: string) => string;
   onTagClick: (event: MouseEvent, tag: string) => void;
 }
 
 /**
- * 이름 링크의 누르는 영역을 카드 전체로 넓히고, 태그 링크만 그 위에 둔다.
- * `isolate`가 없으면 태그가 휴대폰의 아래쪽 탭 위로 올라온다.
+ * 이름 링크의 누르는 영역을 카드 전체로 넓히고, 태그와 수정 링크만 그 위에 둔다.
+ * `isolate`가 없으면 그 링크들이 휴대폰의 아래쪽 탭 위로 올라온다.
  */
-export function ProgramCard({ program, showVisibility, tagPath, onTagClick }: ProgramCardProps) {
+export function ProgramCard({
+  program,
+  showVisibility,
+  mine,
+  tagPath,
+  onTagClick,
+}: ProgramCardProps) {
   const { tags } = program;
   return (
     <li className="relative isolate flex min-w-0 flex-col gap-3 rounded-panel border border-line bg-surface p-4 transition-colors hover:border-line-strong">
@@ -66,9 +75,25 @@ export function ProgramCard({ program, showVisibility, tagPath, onTagClick }: Pr
           <StatusBadge status={program.status} />
           {showVisibility && <VisibilityBadge visibility={program.visibility} />}
         </p>
-        <p className="text-caption text-muted">
-          등록자 <bdi>{program.owner.name}</bdi> · {formatDate(program.updated_at)} 수정
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-x-4">
+          <p className="text-caption text-muted">
+            {!mine && (
+              <>
+                등록자 <bdi>{program.owner.name}</bdi> ·{" "}
+              </>
+            )}
+            {formatDate(program.updated_at)} 수정
+          </p>
+          {mine && program.can_edit && (
+            <Link
+              to={`/programs/${program.id}/edit`}
+              aria-label={`${program.name} 수정`}
+              className={`relative z-1 min-w-11 justify-center ${textLinkClass}`}
+            >
+              수정
+            </Link>
+          )}
+        </div>
       </div>
     </li>
   );

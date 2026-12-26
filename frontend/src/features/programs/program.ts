@@ -135,11 +135,16 @@ export const programQuery = (id: string) =>
     queryFn: ({ client, signal }) => fetchProgram(client, id, signal),
   });
 
+/** 볼 수 있는 모든 프로그램(`/`)과 본인이 등록한 프로그램(`/my/programs`) */
+export type ListScope = "all" | "mine";
+
+const listEndpoints = { all: "/api/programs", mine: "/api/me/programs" } as const;
+
 /** `search`는 `toSearch`가 만든 쿼리다. */
-export const programsQuery = (search: string) =>
+export const programsQuery = (scope: ListScope, search: string) =>
   queryOptions({
-    queryKey: [...programsKey, "list", search],
-    queryFn: ({ signal }) => api.get<ProgramList>(`/api/programs${search}`, signal),
+    queryKey: [...programsKey, "list", scope, search],
+    queryFn: ({ signal }) => api.get<ProgramList>(`${listEndpoints[scope]}${search}`, signal),
   });
 
 /**

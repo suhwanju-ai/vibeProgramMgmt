@@ -1,4 +1,4 @@
-"""내 정보와 GitHub 토큰 (API 계약 3.5, 3.11, 3.12)."""
+"""내 정보, GitHub 토큰, 내 프로그램 (1단계 API 계약 3.5, 3.11, 3.12, 2단계 4.7, 6장)."""
 
 import uuid
 
@@ -10,12 +10,22 @@ from sqlalchemy.orm import Session
 from app.access import CurrentMember
 from app.config import Settings
 from app.db import SessionDep
-from app.inputs import GithubTokenText, RequestModel
-from app.models import GithubToken, Role, User
-from app.outputs import UtcTime
+from app.inputs import (
+    DEFAULT_PAGE_SIZE,
+    GithubTokenText,
+    PageNumber,
+    PageSize,
+    RequestModel,
+    SearchText,
+    TagFilter,
+)
+from app.models import GithubToken, ProgramStatus, ProgramType, Role, User, Visibility
+from app.outputs import Page, UtcTime
+from app.routers.programs import ProgramItem, describe_item
 from app.security import SecretBoxDep
 from app.services.files import quota_bytes, used_bytes
 from app.services.github_tokens import delete_token, save_token
+from app.services.programs import ProgramSort, list_programs
 
 router = APIRouter(prefix="/api/me")
 
@@ -77,6 +87,39 @@ def describe_me(session: Session, user: User, settings: Settings) -> Me:
 @router.get("")
 def read_me(user: CurrentMember, session: SessionDep, request: Request) -> Me:
     return describe_me(session, user, request.app.state.settings)
+
+
+@router.get("/programs")
+def read_my_programs(
+    member: CurrentMember,
+    session: SessionDep,
+    tag: TagFilter,
+    page: PageNumber = 1,
+    size: PageSize = DEFAULT_PAGE_SIZE,
+    q: SearchText = "",
+    type: ProgramType | None = None,
+    status: ProgramStatus | None = None,
+    category_id: uuid.UUID | None = None,
+    visibility: Visibility | None = None,
+    sort: ProgramSort = "updated",
+) -> Page[ProgramItem]:
+    """본인이 등록한 프로그램. 관리자도 본인 것만 나온다."""
+    found, total = list_programs(
+        session,
+        member,
+        q=q,
+        type=type,
+        status=status,
+        category_id=category_id,
+        tags=tag,
+        owner_id=member.id,
+        visibility=visibility,
+        sort=sort,
+        page=page,
+        size=size,
+    )
+    items = [describe_item(member, item) for item in found]
+    return Page(items=items, total=total, page=page, size=size)
 
 
 # 회원 ID는 로그인한 본인에게서만 얻는다. 남의 토큰은 관리자도 바꾸거나 지울 수 없다.

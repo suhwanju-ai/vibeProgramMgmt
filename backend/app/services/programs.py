@@ -28,6 +28,7 @@ from app.models import (
     ProgramType,
     Tag,
     User,
+    Visibility,
     utcnow,
 )
 from app.services.github import parse_github_url
@@ -70,6 +71,7 @@ def list_programs(
     category_id: uuid.UUID | None,
     tags: list[str],
     owner_id: uuid.UUID | None,
+    visibility: Visibility | None,
     sort: ProgramSort,
     page: int,
     size: int,
@@ -92,6 +94,8 @@ def list_programs(
         conditions.append(Program.category_id == category_id)
     if owner_id:
         conditions.append(Program.owner_id == owner_id)
+    if visibility:
+        conditions.append(Program.visibility == visibility)
     # 태그마다 따로 확인한다. 맞는 태그의 수를 세면 DB가 같다고 보는 두 이름에서 틀린다.
     for name in tags:
         tagged = select(ProgramTag.program_id).join(Tag, Tag.id == ProgramTag.tag_id)
