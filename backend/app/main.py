@@ -5,6 +5,7 @@ import re
 import time
 import uuid
 from collections.abc import AsyncIterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -17,9 +18,11 @@ from app.config import Settings
 from app.db import make_engine, make_session_factory
 from app.errors import AppError, ErrorCode, error_response, register_error_handlers
 from app.logs import configure_logging, request_id_var
-from app.routers import admin, auth, health, me, programs
+from app.routers import admin, auth, files, health, me, programs
 from app.security import OriginMiddleware, RateLimiter, SecretBox
+from app.services.cleanup import FileCleaner
 from app.services.mailer import MailQueue
+from app.services.storage import MAX_IMAGE_CONVERSIONS
 from app.spa import SpaFiles
 
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
@@ -124,7 +127,11 @@ def create_app(settings: Settings | None = None, frontend_dist: Path = FRONTEND_
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.mail_queue = MailQueue()
+        app.state.image_pool = ThreadPoolExecutor(MAX_IMAGE_CONVERSIONS, "image")
+        cleaner = FileCleaner(app.state.session_factory, settings.data_dir)
         yield
+        cleaner.close()
+        app.state.image_pool.shutdown(cancel_futures=True)
         app.state.mail_queue.close()
         engine.dispose()
 
@@ -152,6 +159,7 @@ def create_app(settings: Settings | None = None, frontend_dist: Path = FRONTEND_
     app.include_router(me.router)
     app.include_router(admin.router)
     app.include_router(programs.router)
+    app.include_router(files.router)
 
     # 맞는 경로가 없을 때만 화면을 준다. 화면을 빌드하지 않은 개발 환경에서는 404다.
     if (frontend_dist / "index.html").is_file():

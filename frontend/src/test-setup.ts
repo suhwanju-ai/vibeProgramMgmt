@@ -14,3 +14,7 @@ HTMLDialogElement.prototype.close = function () {
 };
 
 afterEach(cleanup);
+
+// jsdom에는 고른 파일을 보여 주는 주소도 없다.
+URL.createObjectURL = () => "blob:test";
+URL.revokeObjectURL = () => {};

@@ -584,6 +584,8 @@ def test_delete_records_files(client: TestClient, session_factory: SessionFactor
         add_file(session_factory, program["id"]),
     }
     other = add_file(session_factory, kept["id"])
+    kept = client.get(f"{PROGRAMS}/{kept['id']}").json()
+    assert len(kept["installers"]) == 1
     assert client.delete(f"{PROGRAMS}/{program['id']}").status_code == 204
     assert_error(client.get(f"{PROGRAMS}/{program['id']}"), 404, "NOT_FOUND", {})
     with session_factory() as session:

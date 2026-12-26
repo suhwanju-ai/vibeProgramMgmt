@@ -250,6 +250,18 @@ class StoreUrls(RequestModel):
     other: WebUrl = None
 
 
+def _check_file_name(value: str) -> str:
+    """경로를 떼고 마지막 이름만 남긴다. 저장할 때 경로로 쓰지 않고 내려받을 이름으로만 쓴다."""
+    value = re.split(r"[/\\]", value)[-1]
+    # 확장자를 속이는 글자 방향 문자 등을 없앤다.
+    value = _nfc("".join(char for char in value if not _is_control(char)).strip(), 255)
+    if all(map(_is_invisible, value)):
+        raise FieldError("입력값이 올바르지 않습니다.")
+    return value
+
+
+FileName = Annotated[str, AfterValidator(_check_file_name)]
+
 # 목록의 쿼리 (API 계약 2.6)
 PageNumber = Annotated[int, Query(ge=1)]
 PageSize = Annotated[int, Query(ge=1, le=100)]

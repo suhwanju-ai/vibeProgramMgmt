@@ -1,9 +1,18 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
-import { errorResponse, member, program, renderApp, stubApi } from "../../test-utils";
+import {
+  errorResponse,
+  member,
+  preloadPages,
+  program,
+  renderApp,
+  stubApi,
+} from "../../test-utils";
 import type { Program, Visibility } from "./program";
+
+beforeAll(() => preloadPages());
 
 const DETAIL = `/programs/${program.id}`;
 const EDIT = `${DETAIL}/edit`;

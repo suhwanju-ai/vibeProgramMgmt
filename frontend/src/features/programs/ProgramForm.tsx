@@ -6,7 +6,7 @@ import { Link, useBlocker, useLocation, useNavigate } from "react-router";
 
 import { ApiError, isNotFound, isOutcomeUnknown } from "../../api/errors";
 import { isFieldError, showFieldErrors } from "../../api/field-errors";
-import { buttonClass } from "../../components/button-class";
+import { buttonClass, textLinkClass } from "../../components/button-class";
 import { Choice, FieldGroup } from "../../components/ChoiceGroup";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { focusFirstError } from "../../components/Field";
@@ -18,7 +18,7 @@ import { StatusNotice } from "../../components/StatusNotice";
 import { SubmitButton } from "../../components/SubmitButton";
 import { TextAreaField } from "../../components/TextAreaField";
 import { TextField } from "../../components/TextField";
-import { setPageNotice } from "../../page-notice";
+import { setPageNotice, usePageNotice } from "../../page-notice";
 import { countCharacters } from "../auth/fields";
 import { dropFormDraft, getFormDraft, keepFormDraft } from "../auth/form-draft";
 import {
@@ -26,13 +26,18 @@ import {
   isSessionLost,
   isSignedIn,
   MemberChangedError,
+  type Storage,
 } from "../auth/session";
 import { ConflictAlert } from "./ConflictAlert";
 import { DuplicateAlert } from "./DuplicateAlert";
+import { checkFiles, type PickedFile } from "./file-rules";
+import { FileManager } from "./FileManager";
+import { FilePicker } from "./FilePicker";
 import { ItemsField } from "./ItemsField";
 import {
   createProgram,
   fetchProgram,
+  type FileKind,
   findDuplicates,
   operatingSystems,
   osNames,
@@ -50,6 +55,7 @@ import {
   type Visibility,
   visibilityNames,
 } from "./program";
+import { makePicks, useProgramFiles } from "./program-files";
 import {
   affectedKeys,
   changesFor,
@@ -61,12 +67,14 @@ import {
   inputFor,
   isAlreadySaved,
   isEdited,
+  keepLaterEdits,
   limits,
   type ProgramFormValues,
   programResolver,
   rebaseValues,
   toFormValues,
 } from "./program-form";
+import { UploadStep } from "./UploadStep";
 
 const typeHelp: Record<ProgramType, string> = {
   website: "주소로 접속해 쓰는 서비스",
@@ -97,6 +105,15 @@ interface Draft {
   values: ProgramFormValues;
   base: Program | undefined;
   unsettled: FieldKey[];
+  /** 골랐지만 올리지 못한 파일이 있었는지. 파일은 남기지 않는다. */
+  filesLost: boolean;
+}
+
+/** 등록한 뒤 파일을 올리다 로그인이 끝났을 때 남겨 두는 내용 */
+export interface CreatedDraft {
+  createdId: string;
+  /** 올리지 못한 파일이 있었는지 */
+  filesLost: boolean;
 }
 
 /** `EDIT_CONFLICT`. 최신 내용을 받지 못했으면 `latest`가 없다. */
@@ -130,12 +147,13 @@ function CharacterCount({
 
 interface ProgramFormProps {
   memberId: string;
+  storage: Storage;
   /** 있으면 수정이다. 양식을 연 뒤에 바뀐 값은 쓰지 않는다. */
   program?: Program;
 }
 
 /** 등록과 수정이 함께 쓰는 화면 */
-export function ProgramForm({ memberId, program }: ProgramFormProps) {
+export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
@@ -145,13 +163,23 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
   const [base, setBase] = useState(draft ? draft.base : program);
   /** 수정을 보냈지만 저장됐는지 모르는 항목. 최신 내용을 기준값으로 삼을 때까지 다시 보낸다. */
   const [unsettled, setUnsettled] = useState(draft?.unsettled ?? []);
+  const pageNotice = usePageNotice();
   const [notice, setNotice] = useState(
-    draft && "로그인하기 전에 입력하던 내용을 되살렸습니다.",
+    draft
+      ? `로그인하기 전에 입력하던 내용을 되살렸습니다.${draft.filesLost ? " 파일은 다시 골라 주세요." : ""}`
+      : pageNotice?.message,
   );
   const [unchanged, setUnchanged] = useState(false);
   /** 종류를 바꾸면 지워지는 값이 있어 묻는 중. 그 앞에서 확인한 GitHub 주소를 들고 있는다. */
   const [typeQuestion, setTypeQuestion] = useState<{ confirmedUrl?: string }>();
   const [serverErrors, setServerErrors] = useState(0);
+
+  // 되살린 기준값은 옛것일 수 있으므로 파일은 방금 받은 내용으로 시작한다.
+  const fileControl = useProgramFiles({ memberId, storage, program });
+  /** 등록하기 전에 고른 파일 */
+  const [picks, setPicks] = useState<PickedFile[]>([]);
+  /** 방금 등록했고 파일을 올리는 중인 프로그램 */
+  const [created, setCreated] = useState<Program>();
 
   const form = useForm<ProgramFormValues>({
     resolver: programResolver,
@@ -176,6 +204,7 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
 
   const formRef = useRef<HTMLFormElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const filesHeadingRef = useRef<HTMLHeadingElement>(null);
   const noticeRef = useRef<HTMLParagraphElement>(null);
   const conflictRef = useRef<HTMLDivElement>(null);
   const duplicateRef = useRef<HTMLDivElement>(null);
@@ -187,6 +216,8 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
   const requested = useRef(false);
   /** 응답을 기다리는 수정이 바꿀 항목. 기다리는 중에 화면을 떠나도 남긴다. */
   const inFlight = useRef<FieldKey[]>([]);
+  /** 화면을 옮기려다 막힌 순간에 잃을 것. 묻는 동안 올리기가 끝나도 물은 글을 그대로 둔다. */
+  const leaveLoses = useRef({ uploads: false, input: false });
 
   const mutation = useMutation({
     mutationFn: async ({ values, confirmed }: SaveRequest): Promise<Program> => {
@@ -231,20 +262,24 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
   const hasUnsavedInput = () =>
     !saved.current &&
     (unsettled.length > 0 ||
+      picks.length > 0 ||
       inFlight.current.length > 0 ||
       isEdited(toFormValues(base), getValues()));
 
   // 로그인이 끝나 옮길 때는 묻지 않는다. 입력은 아래에서 남긴다.
   const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) =>
-      currentLocation.pathname !== nextLocation.pathname &&
-      isSignedIn(queryClient) &&
-      hasUnsavedInput(),
+    ({ currentLocation, nextLocation }) => {
+      if (currentLocation.pathname === nextLocation.pathname) return false;
+      if (!isSignedIn(queryClient)) return false;
+      const loses = { uploads: fileControl.isUploading(), input: hasUnsavedInput() };
+      leaveLoses.current = loses;
+      return loses.uploads || loses.input;
+    },
   );
 
   useEffect(() => {
     function handleBeforeUnload(event: BeforeUnloadEvent) {
-      if (hasUnsavedInput()) event.preventDefault();
+      if (fileControl.isUploading() || hasUnsavedInput()) event.preventDefault();
     }
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
@@ -258,11 +293,23 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
   const keepInput = useRef(() => {});
   useLayoutEffect(() => {
     keepInput.current = () => {
-      if (!isSessionLost(queryClient) || !hasUnsavedInput()) return;
+      if (!isSessionLost(queryClient)) return;
+      if (created) {
+        // 양식을 다시 열면 두 번 등록하게 되므로 파일의 결과와 관계없이 남긴다.
+        const content: CreatedDraft = {
+          createdId: created.id,
+          filesLost: fileControl.uploads.some(({ state }) => state.status !== "done"),
+        };
+        keepFormDraft(queryClient, { memberId, path, content });
+        return;
+      }
+      const filesLost = picks.length > 0 || fileControl.hasUnfinished();
+      if (!filesLost && !hasUnsavedInput()) return;
       const content: Draft = {
         values: getValues(),
         base,
         unsettled: [...new Set([...unsettled, ...inFlight.current])],
+        filesLost,
       };
       keepFormDraft(queryClient, { memberId, path, content });
     };
@@ -274,6 +321,50 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
   }, [submitCount, serverErrors]);
 
   const visibleFields = fieldsOf(type);
+
+  // 하나를 빼면 개수와 용량에 걸렸던 것이 풀릴 수 있어 그릴 때마다 검사한다.
+  const problems = checkFiles(picks, { storage, isOwner: true, files: fileControl.files });
+  const checkedPicks = picks.map((pick, index) => ({ ...pick, problem: problems[index] }));
+  const allowsInstallers = type === "local" || type === "app";
+  const picksInstallers = checkedPicks.some(
+    ({ kind, problem }) => kind === "installer" && !problem,
+  );
+  /** 설치 파일을 먼저 지워야 웹사이트로 바꿀 수 있다. */
+  const mustDeleteInstallers =
+    base !== undefined && type === "website" && fileControl.files.installers.length > 0;
+
+  function pickFiles(kind: FileKind, files: File[]) {
+    setPicks((current) => [
+      ...current.filter((pick) => kind !== "icon" || pick.kind !== "icon"),
+      ...makePicks(kind, files),
+    ]);
+  }
+
+  /** 응답을 기다리는 동안 바꾼 것까지 담도록 저장이 끝난 순간의 것을 읽는다. */
+  const picksToUpload = useRef<PickedFile[]>([]);
+  useLayoutEffect(() => {
+    picksToUpload.current = checkedPicks.filter(
+      ({ kind, problem }) => !problem && (kind !== "installer" || allowsInstallers),
+    );
+  });
+
+  /** 파일을 올리는 중에 저장했으면 떠나지 않고 저장된 내용을 새 기준값으로 삼는다. */
+  function stayAfterSave(result: Program, sent: ProgramFormValues) {
+    const active = document.activeElement;
+    sending.current = false;
+    inFlight.current = [];
+    flushSync(() => {
+      setBase(result);
+      setUnsettled([]);
+      reset(keepLaterEdits(result, sent, getValues()));
+      mutation.reset();
+      setNotice("저장했습니다. 파일을 올리는 동안 이 화면에 머뭅니다.");
+    });
+    // 기다리는 동안 다른 곳으로 옮긴 초점은 그대로 둔다.
+    if (active === document.body || (active as HTMLButtonElement).type === "submit") {
+      noticeRef.current?.focus();
+    }
+  }
 
   /** `confirmedUrl`은 겹쳐도 된다고 회원이 확인한 GitHub 주소. 지금 입력과 다르면 확인으로 보지 않는다. */
   function send(confirmedUrl?: string) {
@@ -292,7 +383,16 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
       confirmedUrl !== undefined && cleanValues(values).github_url === confirmedUrl;
     mutation.mutate({ values, confirmed }, {
       onSuccess: (result) => {
+        if (base && fileControl.isUploading()) {
+          stayAfterSave(result, values);
+          return;
+        }
         saved.current = true;
+        if (!base && picksToUpload.current.length > 0) {
+          setCreated(result);
+          fileControl.start(result, picksToUpload.current);
+          return;
+        }
         setPageNotice(queryClient, {
           memberId,
           message: base ? "저장했습니다." : "프로그램을 등록했습니다.",
@@ -303,6 +403,8 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
         sending.current = false;
         showFieldErrors(error, visibleFields as FieldPath<ProgramFormValues>[], setError);
         if (isFieldError(error, visibleFields)) setServerErrors((count) => count + 1);
+        // 다른 곳에서 설치 파일을 올렸을 수 있다.
+        if (base && error instanceof ApiError && error.fields.type) void fileControl.refresh();
       },
     });
   }
@@ -313,7 +415,10 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
     setUnchanged(false);
     void handleSubmit(
       () => {
-        if (base && Object.keys(changesFor(base, getValues(), unsettled)).length === 0) {
+        // 이유는 종류 아래에 있고, 초점은 첫 오류로 옮겨진다.
+        if (mustDeleteInstallers) {
+          mutation.reset();
+        } else if (base && Object.keys(changesFor(base, getValues(), unsettled)).length === 0) {
           mutation.reset();
           setUnchanged(true);
         } else if (base && findDroppedFields(base, getValues()).erased.length > 0) {
@@ -377,6 +482,51 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
     />
   );
 
+  const filesLink = (
+    <a
+      href="#files"
+      className={textLinkClass}
+      onClick={(event) => {
+        event.preventDefault();
+        filesHeadingRef.current?.focus();
+      }}
+    >
+      파일 관리로 이동
+    </a>
+  );
+
+  const leaveDialog = blocker.state === "blocked" && (
+    <ConfirmDialog
+      title={leaveLoses.current.uploads ? "파일을 올리는 중입니다" : "저장하지 않고 나갈까요?"}
+      description={
+        leaveLoses.current.uploads
+          ? `나가면 올리던 파일과 남은 파일은 올라가지 않습니다.${leaveLoses.current.input ? " 입력한 내용도 사라집니다." : ""}`
+          : "입력한 내용이 사라집니다."
+      }
+      cancelLabel={leaveLoses.current.uploads ? "계속 올리기" : "계속 작성"}
+      confirmLabel="나가기"
+      onConfirm={() => {
+        fileControl.stopAll();
+        blocker.proceed();
+      }}
+      onCancel={() => blocker.reset()}
+    />
+  );
+
+  if (created) {
+    return (
+      <>
+        <UploadStep
+          memberId={memberId}
+          program={created}
+          control={fileControl}
+          paused={blocker.state !== "unblocked"}
+        />
+        {leaveDialog}
+      </>
+    );
+  }
+
   const { error } = mutation;
   const showAlert =
     error !== null &&
@@ -400,6 +550,7 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
             "'필수' 표시가 있는 항목만 채워도 등록할 수 있습니다."
           )}
         </p>
+        {base && <div>{filesLink}</div>}
       </div>
       {notice && (
         <StatusNotice ref={noticeRef} tone="info">
@@ -473,7 +624,13 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
 
         <Panel title="기본 정보">
           <div className="flex flex-col gap-2">
-            <FieldGroup legend="종류" required radio error={errors.type?.message}>
+            <FieldGroup legend="종류"
+              required
+              radio
+              error={
+                mustDeleteInstallers ? "설치 파일을 먼저 삭제해 주세요." : errors.type?.message
+              }
+            >
               {programTypes.map((value) => (
                 <Choice
                   key={value}
@@ -485,7 +642,13 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
                 />
               ))}
             </FieldGroup>
-            <DroppedFields control={control} base={base} getValues={getValues} />
+            {mustDeleteInstallers && <div>{filesLink}</div>}
+            <DroppedFields
+              control={control}
+              base={base}
+              getValues={getValues}
+              picksInstallers={picksInstallers}
+            />
           </div>
           <TextField
             label="이름"
@@ -650,6 +813,16 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
           />
         </Panel>
 
+        {!base && (
+          <FilePicker
+            storage={storage}
+            picks={checkedPicks}
+            allowsInstallers={allowsInstallers}
+            onPick={pickFiles}
+            onRemove={(key) => setPicks(picks.filter((pick) => pick.key !== key))}
+          />
+        )}
+
         <div className="flex flex-col gap-3 md:flex-row md:items-center">
           <SubmitButton
             pending={pending}
@@ -671,6 +844,19 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
         </div>
       </form>
 
+      {base && program && (
+        <FileManager
+          memberId={memberId}
+          storage={storage}
+          isOwner={program.is_owner}
+          savedType={base.type}
+          selectedType={type}
+          control={fileControl}
+          onInstallersCleared={() => clearErrors("type")}
+          headingRef={filesHeadingRef}
+        />
+      )}
+
       {typeQuestion && (
         <ConfirmDialog
           title="종류를 바꿔 저장할까요?"
@@ -683,16 +869,7 @@ export function ProgramForm({ memberId, program }: ProgramFormProps) {
           onCancel={closeTypeDialog}
         />
       )}
-      {blocker.state === "blocked" && (
-        <ConfirmDialog
-          title="저장하지 않고 나갈까요?"
-          description="입력한 내용이 사라집니다."
-          cancelLabel="계속 작성"
-          confirmLabel="나가기"
-          onConfirm={() => blocker.proceed()}
-          onCancel={() => blocker.reset()}
-        />
-      )}
+      {leaveDialog}
     </div>
   );
 }
@@ -702,10 +879,13 @@ function DroppedFields({
   control,
   base,
   getValues,
+  picksInstallers,
 }: {
   control: Control<ProgramFormValues>;
   base: Program | undefined;
   getValues: () => ProgramFormValues;
+  /** 등록하며 올릴 설치 파일을 골랐는지 */
+  picksInstallers: boolean;
 }) {
   useWatch({ control });
   const values = getValues();
@@ -717,6 +897,9 @@ function DroppedFields({
         <p>
           {typeNames[values.type]}에는 {fieldListWithParticle(unsaved)} 저장되지 않습니다.
         </p>
+      )}
+      {picksInstallers && values.type === "website" && (
+        <p>고른 설치 파일은 올리지 않습니다.</p>
       )}
     </div>
   );

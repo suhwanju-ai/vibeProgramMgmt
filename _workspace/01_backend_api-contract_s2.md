@@ -432,7 +432,7 @@ Content-Length: 10485760
 | 401, 403, 404 | 2.2 |
 | 409 | `FILE_COUNT_EXCEEDED` |
 | 413 | `FILE_TOO_LARGE`, `QUOTA_EXCEEDED` |
-| 415 | `FILE_TYPE_NOT_ALLOWED` (깨진 이미지 포함) |
+| 415 | `FILE_TYPE_NOT_ALLOWED` (깨진 이미지 포함. 구조가 비정상인 이미지도: JPEG 스캔 100개 또는 구간 1,000개 초과, PNG 청크 10,000개 초과) |
 | 422 | `VALIDATION_ERROR` (`kind`, `filename`, 빈 파일이면 `file`). `website`에 설치 파일을 올리면 `kind` |
 
 화면: 서버가 본문을 다 받기 전에 거절하면 브라우저가 응답 대신 네트워크 오류로 알릴 수 있다. 올리기 전에 확장자와 크기를 `GET /api/me`의 값(6장)으로 먼저 검사하고, 상태 코드 없이 끝나면 '올리지 못했습니다'와 다시 시도 버튼을 보여 준다. 파일은 하나씩 차례로 올린다.

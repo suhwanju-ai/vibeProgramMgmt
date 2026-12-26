@@ -37,6 +37,7 @@ from app.models import (
     Category,
     FileKind,
     Program,
+    ProgramFile,
     ProgramStatus,
     ProgramTag,
     ProgramType,
@@ -160,6 +161,18 @@ class ProgramDetail(BaseModel):
     updated_at: UtcTime
 
 
+def describe_file(file: ProgramFile) -> ProgramFileItem:
+    return ProgramFileItem(
+        id=file.id,
+        kind=file.kind,
+        # 이미지의 이름은 공개하지 않는다 [K-23].
+        original_name=file.original_name if file.kind == "installer" else None,
+        size=file.size,
+        sha256=file.sha256.hex(),
+        created_at=file.created_at,
+    )
+
+
 def describe_program(session: Session, viewer: User | None, program: Program) -> ProgramDetail:
     """권한은 확인하지 않는다. `access`에서 얻은 프로그램만 넘긴다."""
     owner_name = session.scalars(select(User.name).where(User.id == program.owner_id)).one()
@@ -169,6 +182,11 @@ def describe_program(session: Session, viewer: User | None, program: Program) ->
         .join(ProgramTag, ProgramTag.tag_id == Tag.id)
         .where(ProgramTag.program_id == program.id)
         .order_by(Tag.name)
+    ).all()
+    files = session.scalars(
+        select(ProgramFile)
+        .where(ProgramFile.program_id == program.id)
+        .order_by(ProgramFile.sort_order, ProgramFile.id)
     ).all()
     return ProgramDetail(
         id=program.id,
@@ -193,10 +211,9 @@ def describe_program(session: Session, viewer: User | None, program: Program) ->
         store_urls=StoreLinks(**program.store_urls),
         supported_os=program.supported_os,
         github_url=program.github_url,
-        # 파일은 #10에서 채운다.
-        icon=None,
-        screenshots=[],
-        installers=[],
+        icon=next((describe_file(file) for file in files if file.kind == "icon"), None),
+        screenshots=[describe_file(file) for file in files if file.kind == "screenshot"],
+        installers=[describe_file(file) for file in files if file.kind == "installer"],
         can_edit=can_edit(viewer, program),
         is_owner=viewer is not None and viewer.id == program.owner_id,
         created_at=program.created_at,

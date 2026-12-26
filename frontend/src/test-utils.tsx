@@ -16,6 +16,12 @@ export const member: Me = {
   role: "member",
   created_at: "2026-12-25T09:15:30.123Z",
   github_token: { registered: false, last4: null, updated_at: null },
+  storage: {
+    used_bytes: 0,
+    quota_bytes: 2 * 1024 ** 3,
+    max_image_bytes: 10 * 1024 ** 2,
+    max_installer_bytes: 500 * 1024 ** 2,
+  },
 };
 
 export const program: Program = {
@@ -81,6 +87,19 @@ export function stubApi(answers: Record<string, Answer[]> = {}) {
   return { calls, counts };
 }
 
+/**
+ * 늦게 받는 화면을 미리 받는다. 처음 받는 시간은 부하에 따라 달라 `findBy`의 제한을 넘길 수 있는데,
+ * 시험하려는 것은 받은 뒤의 동작이다. `beforeAll`에서 부른다.
+ */
+export async function preloadPages(routeObjects: RouteObject[] = routes) {
+  await Promise.all(
+    routeObjects.flatMap(({ lazy, children }) => [
+      typeof lazy === "function" ? lazy() : undefined,
+      children && preloadPages(children),
+    ]),
+  );
+}
+
 /** StrictMode는 첫 조회를 두 번 보내 요청 수를 셀 수 없으므로 쓰지 않는다. */
 export function renderApp(path: string, routeObjects: RouteObject[] = routes) {
   const queryClient = createQueryClient();
@@ -91,4 +110,68 @@ export function renderApp(path: string, routeObjects: RouteObject[] = routes) {
     </QueryClientProvider>,
   );
   return { queryClient, router };
+}
+
+/** 올리기 요청 하나. 시험이 진행률과 답을 정한다. */
+export class FakeUpload {
+  method = "";
+  url = "";
+  body: unknown;
+  headers: Record<string, string> = {};
+  aborted = false;
+  status = 0;
+  responseText = "";
+  upload: { onprogress?: (event: { loaded: number }) => void; onload?: () => void } = {};
+  onload?: () => void;
+  onerror?: () => void;
+  onabort?: () => void;
+  onloadend?: () => void;
+
+  open(method: string, url: string) {
+    this.method = method;
+    this.url = url;
+  }
+  setRequestHeader(name: string, value: string) {
+    this.headers[name] = value;
+  }
+  getResponseHeader() {
+    return null;
+  }
+  send(body: unknown) {
+    this.body = body;
+  }
+  abort() {
+    this.aborted = true;
+    this.onabort?.();
+    this.onloadend?.();
+  }
+  progress(loaded: number) {
+    this.upload.onprogress?.({ loaded });
+  }
+  answer(status: number, body: unknown) {
+    this.upload.onload?.();
+    this.status = status;
+    this.responseText = typeof body === "string" ? body : JSON.stringify(body);
+    this.onload?.();
+    this.onloadend?.();
+  }
+  disconnect() {
+    this.onerror?.();
+    this.onloadend?.();
+  }
+}
+
+/** 화면이 보낸 올리기 요청이 차례로 쌓인다. */
+export function stubUploads(): FakeUpload[] {
+  const sent: FakeUpload[] = [];
+  vi.stubGlobal(
+    "XMLHttpRequest",
+    class extends FakeUpload {
+      override send(body: unknown) {
+        super.send(body);
+        sent.push(this);
+      }
+    },
+  );
+  return sent;
 }
