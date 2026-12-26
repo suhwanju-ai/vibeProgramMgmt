@@ -1,12 +1,22 @@
 import { countCharacters } from "../auth/fields";
 import { itemRules } from "./program-form";
-import { programStatuses, type ProgramStatus, programTypes, type ProgramType } from "./program";
+import {
+  type ListScope,
+  programStatuses,
+  type ProgramStatus,
+  programTypes,
+  type ProgramType,
+  visibilities,
+  type Visibility,
+} from "./program";
 
 /** 목록의 조건 (UX 스펙 4.1). 주소 쿼리가 원본이고 이름은 API와 같다. */
 export interface Conditions {
   q: string;
   type: ProgramType | "";
   status: ProgramStatus | "";
+  /** 내 프로그램에서만 쓴다. */
+  visibility: Visibility | "";
   category_id: string;
   tags: string[];
   sort: "updated" | "name";
@@ -17,6 +27,7 @@ export const noConditions: Conditions = {
   q: "",
   type: "",
   status: "",
+  visibility: "",
   category_id: "",
   tags: [],
   sort: "updated",
@@ -50,8 +61,11 @@ export function addTag(tags: string[], text: string): { tags: string[] } | { pro
 const oneOf = <T extends string>(values: readonly T[], value: string | null): T | "" =>
   values.find((item) => item === value) ?? "";
 
-/** 틀린 값은 없는 것으로 본다. */
-export function parseConditions(params: URLSearchParams): Conditions {
+/** 틀린 값과 이 목록에서 쓰지 않는 조건은 없는 것으로 본다. */
+export function parseConditions(
+  params: URLSearchParams,
+  scope: ListScope = "all",
+): Conditions {
   const q = cleanText(params.get("q") ?? "");
   const categoryId = params.get("category_id") ?? "";
   const page = params.get("page") ?? "";
@@ -59,6 +73,7 @@ export function parseConditions(params: URLSearchParams): Conditions {
     q: countCharacters(q) > MAX_QUERY ? "" : q,
     type: oneOf(programTypes, params.get("type")),
     status: oneOf(programStatuses, params.get("status")),
+    visibility: scope === "mine" ? oneOf(visibilities, params.get("visibility")) : "",
     category_id: /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(categoryId)
       ? categoryId.toLowerCase() // API가 주는 ID와 글자 그대로 비교한다.
       : "",
@@ -73,11 +88,15 @@ export function parseConditions(params: URLSearchParams): Conditions {
 
 /** 주소와 API가 함께 쓰는 쿼리. 기본값은 뺀다. 조건이 없으면 빈 글자다. */
 export function toSearch(conditions: Partial<Conditions>): string {
-  const { q, type, status, category_id, tags, sort, page } = { ...noConditions, ...conditions };
+  const { q, type, status, visibility, category_id, tags, sort, page } = {
+    ...noConditions,
+    ...conditions,
+  };
   const params = new URLSearchParams();
   if (q) params.set("q", q);
   if (type) params.set("type", type);
   if (status) params.set("status", status);
+  if (visibility) params.set("visibility", visibility);
   if (category_id) params.set("category_id", category_id);
   for (const tag of tags) params.append("tag", tag);
   if (sort !== "updated") params.set("sort", sort);
@@ -85,4 +104,7 @@ export function toSearch(conditions: Partial<Conditions>): string {
   return params.size > 0 ? `?${params}` : "";
 }
 
-export const programsPath = (conditions: Partial<Conditions>) => `/${toSearch(conditions)}`;
+const listPaths: Record<ListScope, string> = { all: "/", mine: "/my/programs" };
+
+export const programsPath = (conditions: Partial<Conditions>, scope: ListScope = "all") =>
+  `${listPaths[scope]}${toSearch(conditions)}`;

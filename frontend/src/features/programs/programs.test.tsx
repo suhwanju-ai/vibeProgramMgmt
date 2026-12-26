@@ -221,7 +221,12 @@ describe("등록", () => {
     await userEvent.click(button("프로그램 등록"));
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("이미 등록되었을 수 있습니다.");
+    expect(alert).toHaveTextContent(
+      "이미 등록되었을 수 있습니다. 다시 누르기 전에 내 프로그램에서 확인해 주세요.",
+    );
+    const link = within(alert).getByRole("link", { name: "내 프로그램 열기(새 탭)" });
+    expect(link).toHaveAttribute("href", "/my/programs");
+    expect(link).toHaveAttribute("target", "_blank");
     expect(alert).toHaveFocus();
     expect(field("이름 필수")).toHaveValue("MyTool");
   });
@@ -572,7 +577,7 @@ describe("나가기", () => {
   it("입력한 내용이 없으면 묻지 않는다", async () => {
     await openNew();
     await userEvent.click(button("취소"));
-    expect(await heading("프로그램")).toBeInTheDocument();
+    expect(await heading("내 프로그램")).toBeInTheDocument();
   });
 });
 
@@ -786,14 +791,15 @@ describe("삭제", () => {
     expect(calls.every(([, init]) => init?.method === "GET")).toBe(true);
   });
 
-  it("확인하면 지우고 목록에서 알린다", async () => {
+  it("확인하면 지우고 내 프로그램에서 알린다", async () => {
     const { router, queryClient } = await openDialog({
       [DELETE]: [() => new Response(null, { status: 204 })],
     });
 
     await confirm();
 
-    expect(await heading("프로그램")).toHaveFocus();
+    expect(await heading("내 프로그램")).toHaveFocus();
+    expect(router.state.location.pathname).toBe("/my/programs");
     expect(screen.getByText("MyTool 프로그램을 삭제했습니다.")).toBeInTheDocument();
     expect(router.state.historyAction).toBe("REPLACE");
     await waitFor(() =>
@@ -801,10 +807,22 @@ describe("삭제", () => {
     );
   });
 
+  it("관리자가 남의 프로그램을 지우면 전체 목록으로 간다", async () => {
+    const { router } = await openDialog({
+      "GET /api/me": [() => Response.json({ ...member, role: "admin" })],
+      [GET]: [found({ is_owner: false })],
+      [DELETE]: [() => new Response(null, { status: 204 })],
+    });
+    await confirm();
+    await heading("프로그램");
+    expect(router.state.location.pathname).toBe("/");
+    expect(screen.getByText("MyTool 프로그램을 삭제했습니다.")).toBeInTheDocument();
+  });
+
   it("이미 없으면 그렇게 알리고 옮긴다", async () => {
     await openDialog({ [DELETE]: [notFound] });
     await confirm();
-    await heading("프로그램");
+    await heading("내 프로그램");
     expect(
       screen.getByText("이미 삭제되었거나 볼 수 없는 프로그램입니다."),
     ).toBeInTheDocument();
@@ -836,7 +854,7 @@ describe("삭제", () => {
       ],
     });
     await confirm();
-    await heading("프로그램");
+    await heading("내 프로그램");
     expect(
       screen.getByText("이미 삭제되었거나 볼 수 없는 프로그램입니다."),
     ).toBeInTheDocument();

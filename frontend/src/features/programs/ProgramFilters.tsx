@@ -7,12 +7,16 @@ import { TextField } from "../../components/TextField";
 import { categoriesQuery } from "./category";
 import { addTag, type Conditions } from "./conditions";
 import {
+  type ListScope,
   programStatuses,
   type ProgramStatus,
   programTypes,
   type ProgramType,
   statusNames,
   typeNames,
+  visibilities,
+  type Visibility,
+  visibilityNames,
 } from "./program";
 
 type Change = (patch: Partial<Conditions>) => void;
@@ -123,6 +127,7 @@ function TagField({ tags, problem, onProblem, onChange, inputRef }: TagFieldProp
 }
 
 interface ProgramFiltersProps extends Omit<TagFieldProps, "tags" | "inputRef"> {
+  scope: ListScope;
   conditions: Conditions;
   tagInputRef: Ref<HTMLInputElement>;
   /** 768px 미만에서만 접힌다. */
@@ -131,6 +136,7 @@ interface ProgramFiltersProps extends Omit<TagFieldProps, "tags" | "inputRef"> {
 }
 
 export function ProgramFilters({
+  scope,
   conditions,
   open,
   onOpenChange,
@@ -139,8 +145,8 @@ export function ProgramFilters({
   ...tagProps
 }: ProgramFiltersProps) {
   const panelId = useId();
-  const { type, status, category_id, tags } = conditions;
-  const count = [type, status, category_id].filter(Boolean).length + tags.length;
+  const { type, status, visibility, category_id, tags } = conditions;
+  const count = [type, status, visibility, category_id].filter(Boolean).length + tags.length;
 
   return (
     // 펼치면 정렬은 조건 아래로 내려간다. 보이는 순서와 초점 순서가 늘 같다.
@@ -186,6 +192,24 @@ export function ProgramFilters({
             ))}
           </SelectField>
         </div>
+        {scope === "mine" && (
+          <div className="md:w-36">
+            <SelectField
+              label="공개 범위"
+              value={visibility}
+              onChange={(event) =>
+                onChange({ visibility: event.target.value as Visibility | "" })
+              }
+            >
+              <option value="">모든 공개 범위</option>
+              {visibilities.map((value) => (
+                <option key={value} value={value}>
+                  {visibilityNames[value]}
+                </option>
+              ))}
+            </SelectField>
+          </div>
+        )}
         <div className="md:w-36">
           <CategoryField value={category_id} onChange={onChange} />
         </div>
@@ -223,7 +247,7 @@ export function AppliedConditions({
   onFocusLost,
 }: AppliedConditionsProps) {
   const listRef = useRef<HTMLUListElement>(null);
-  const { type, status, category_id, tags } = conditions;
+  const { type, status, visibility, category_id, tags } = conditions;
   const { selectedName } = useCategories(category_id);
 
   const items: { key: string; label: string; name: string; rest: Partial<Conditions> }[] = [];
@@ -231,6 +255,9 @@ export function AppliedConditions({
     items.push({ key, label, name, rest });
   if (type) push("type", "종류", typeNames[type], { type: "" });
   if (status) push("status", "상태", statusNames[status], { status: "" });
+  if (visibility) {
+    push("visibility", "공개 범위", visibilityNames[visibility], { visibility: "" });
+  }
   if (category_id) push("category", "분류", selectedName, { category_id: "" });
   for (const tag of tags) {
     push(`tag-${tag}`, "태그", tag, { tags: tags.filter((other) => other !== tag) });

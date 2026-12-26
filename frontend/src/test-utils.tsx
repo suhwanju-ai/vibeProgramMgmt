@@ -85,12 +85,13 @@ type Answer = () => Response | Promise<Response>;
 
 /**
  * `"POST /api/auth/login": [답, 답]`처럼 요청마다 차례로 답한다. 마지막 답은 되풀이한다.
- * `GET /api/me`를 정하지 않으면 방문자이고, 첫 화면의 프로그램과 분류는 비어 있다. `calls`에는 `GET /api/me`를 뺀 요청이 쌓인다.
+ * `GET /api/me`를 정하지 않으면 방문자이고, 프로그램 목록과 분류는 비어 있다. `calls`에는 `GET /api/me`를 뺀 요청이 쌓인다.
  */
 export function stubApi(answers: Record<string, Answer[]> = {}) {
   const all: Record<string, Answer[]> = {
     "GET /api/me": [() => errorResponse(401, "UNAUTHENTICATED")],
     "GET /api/programs": [() => listResponse([])],
+    "GET /api/me/programs": [() => listResponse([])],
     "GET /api/categories": [() => Response.json({ items: [] })],
     ...answers,
   };

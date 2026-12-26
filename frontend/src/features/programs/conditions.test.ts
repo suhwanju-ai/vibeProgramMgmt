@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { visiblePages } from "../../components/Pagination";
-import { addTag, noConditions, parseConditions, toSearch } from "./conditions";
+import { addTag, noConditions, parseConditions, programsPath, toSearch } from "./conditions";
 
 const CATEGORY = "0193f5a0-3333-7000-8000-000000000001";
 const parse = (search: string) => parseConditions(new URLSearchParams(search));
@@ -16,12 +16,21 @@ describe("주소의 조건", () => {
       q: "50% & _",
       type: "app",
       status: "operating",
+      visibility: "",
       category_id: CATEGORY,
       tags: ["사진", "C++"],
       sort: "name",
       page: 3,
     });
     expect(parse(toSearch(conditions))).toEqual(conditions);
+  });
+
+  it("공개 범위는 내 프로그램에서만 읽는다", () => {
+    const params = new URLSearchParams("?type=app&visibility=members&page=2");
+    expect(parseConditions(params).visibility).toBe("");
+    const mine = parseConditions(params, "mine");
+    expect(programsPath(mine, "mine")).toBe("/my/programs?type=app&visibility=members&page=2");
+    expect(parseConditions(new URLSearchParams("visibility=all"), "mine")).toEqual(noConditions);
   });
 
   it("기본값은 쓰지 않는다", () => {

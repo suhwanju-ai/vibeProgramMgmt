@@ -12,6 +12,11 @@ const menu: { to: string; label: string; icon: ReactNode }[] = [
     icon: <path d="M4 4h6v6H4ZM14 4h6v6h-6ZM4 14h6v6H4ZM14 14h6v6h-6Z" />,
   },
   {
+    to: "/my/programs",
+    label: "내 프로그램",
+    icon: <path d="M3 6h6l2 2h10v11H3Z" />,
+  },
+  {
     to: "/my/settings",
     label: "내 설정",
     icon: <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 20c.8-3.6 4-5.5 8-5.5s7.2 1.9 8 5.5" />,

@@ -79,7 +79,8 @@ test("프로그램을 등록하고, 고치고, 지운다", async ({ page }, test
   await remove.click();
   await dialog.getByRole("button", { name: "프로그램 삭제" }).click();
   await expect(page.getByText(`${name} 프로그램을 삭제했습니다.`)).toBeVisible();
-  await expect(page).toHaveURL("/");
+  await expect(page).toHaveURL("/my/programs");
+  await expect(heading(page, "내 프로그램")).toBeFocused();
 
   await page.goto(detailUrl);
   await expect(heading(page, "페이지를 찾을 수 없습니다")).toBeVisible();

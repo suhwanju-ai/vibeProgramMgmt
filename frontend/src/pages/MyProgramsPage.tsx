@@ -1,0 +1,36 @@
+import { Link, useLocation } from "react-router";
+
+import { buttonClass } from "../components/button-class";
+import { PageHeading } from "../components/PageHeading";
+import { StatusNotice } from "../components/StatusNotice";
+import { useRecheckMember, useSession } from "../features/auth/session";
+import { ProgramList } from "../features/programs/ProgramList";
+import { StorageUsage } from "../features/programs/StorageUsage";
+import { usePageNotice } from "../page-notice";
+
+/** 본인이 등록한 프로그램과 저장 공간 (UX 스펙 9장) */
+export function MyProgramsPage() {
+  const { search } = useLocation();
+  // 목록과 같이 로그인한 사람을 다시 확인한다. 저장 공간도 이때 새로 받는다.
+  useRecheckMember(search);
+  const session = useSession();
+  const notice = usePageNotice();
+
+  // RequireMember 아래에서만 연다. 사람이 바뀌면 RequireMember가 화면을 새로 만든다.
+  if (session.status !== "member") return null;
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-4 md:flex-row md:flex-wrap md:items-center md:justify-between">
+        <PageHeading screenName="내 프로그램">내 프로그램</PageHeading>
+        <Link to="/programs/new" className={buttonClass("primary")}>
+          프로그램 등록
+        </Link>
+      </div>
+      {notice && <StatusNotice tone={notice.tone}>{notice.message}</StatusNotice>}
+      <div className="rounded-panel border border-line bg-surface p-4">
+        <StorageUsage storage={session.me.storage} />
+      </div>
+      <ProgramList scope="mine" isMember />
+    </div>
+  );
+}

@@ -59,7 +59,10 @@ export function DeleteProgram({ memberId, program }: { memberId: string; program
               tone: "info",
             },
       );
-      await navigate("/", { replace: true });
+      // 돌아간 목록에 지운 카드가 잠깐 남지 않게 저장해 둔 목록을 버린다.
+      queryClient.removeQueries({ queryKey: [...programsKey, "list"] });
+      // 관리자가 남의 프로그램을 지웠으면 내 프로그램에서는 확인할 수 없다.
+      await navigate(program.is_owner ? "/my/programs" : "/", { replace: true });
       queryClient.removeQueries({ queryKey });
       void queryClient.invalidateQueries({ queryKey: programsKey });
       recheckMember(queryClient);
