@@ -16,6 +16,7 @@ export function TextAreaField({
   required,
   counter,
   action,
+  autoFilled,
   preview,
   rows = 6,
   ...textarea
@@ -28,6 +29,7 @@ export function TextAreaField({
       required={required}
       counter={counter}
       action={action}
+      autoFilled={autoFilled}
     >
       {(control) => (
         <>

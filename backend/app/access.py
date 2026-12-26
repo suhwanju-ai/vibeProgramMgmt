@@ -1,6 +1,7 @@
 """공개 범위와 권한 판단. 라우터에서 따로 비교하지 않고 이 모듈만 쓴다 (TRD 6.5)."""
 
 import uuid
+from datetime import timedelta
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -9,8 +10,10 @@ from sqlalchemy.orm import Session
 
 from app.db import SessionDep
 from app.errors import AppError, ErrorCode
-from app.models import Program, ProgramFile, User
+from app.models import ImportJob, Program, ProgramFile, User, utcnow
 from app.services.sessions import find_session_user, read_session_cookie
+
+IMPORT_LIFETIME = timedelta(days=30)
 
 
 def get_viewer(request: Request, session: SessionDep) -> User | None:
@@ -151,3 +154,20 @@ def require_editable_program(
 
 
 EditableProgram = Annotated[Program, Depends(require_editable_program)]
+
+
+# --- 자동 정리 작업 (3단계 계약 4.3) ---
+
+
+def find_own_import(session: Session, member: User, import_id: uuid.UUID) -> ImportJob:
+    """요청한 본인만 본다. 남의 작업은 관리자에게도 없는 작업이나 30일이 지난 작업과 같은 404다."""
+    job = session.scalar(
+        select(ImportJob).where(
+            ImportJob.id == import_id,
+            ImportJob.requested_by == member.id,
+            ImportJob.created_at > utcnow() - IMPORT_LIFETIME,
+        )
+    )
+    if not job:
+        raise AppError(ErrorCode.NOT_FOUND)
+    return job

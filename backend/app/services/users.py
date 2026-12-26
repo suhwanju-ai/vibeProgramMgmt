@@ -13,6 +13,7 @@ from app.db import DUPLICATE_ENTRY, run_transaction
 from app.errors import AppError, ErrorCode
 from app.models import PasswordResetToken, Role, User, UserSession, UserStatus
 from app.security import hash_password
+from app.services.importer import cancel_imports
 
 
 def create_user(
@@ -99,7 +100,7 @@ def change_status(
                 links = links.where(PasswordResetToken.user_id == user_id)
             session.execute(links)
             session.execute(delete(UserSession).where(UserSession.user_id == user_id))
-            # 3단계: 진행 중인 자동 정리(import_jobs)도 여기서, 같은 트랜잭션으로 취소한다.
+            cancel_imports(session, user_id)
         user.status = status
         return user
 

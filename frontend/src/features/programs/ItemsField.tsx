@@ -14,10 +14,11 @@ interface ItemsFieldProps {
   form: UseFormReturn<ProgramFormValues>;
   name: keyof typeof itemRules;
   help: string;
+  autoFilled?: boolean;
 }
 
 /** 여러 개를 하나씩 넣는 입력란(태그, 기술 스택). 넣지 않은 글도 저장할 때 함께 보낸다. */
-export function ItemsField({ form, name, help }: ItemsFieldProps) {
+export function ItemsField({ form, name, help, autoFilled }: ItemsFieldProps) {
   const { control, setValue, setError, trigger, formState } = form;
   const draftName = `${name}_draft` as const;
   const items = useWatch({ control, name });
@@ -62,9 +63,10 @@ export function ItemsField({ form, name, help }: ItemsFieldProps) {
   }
 
   return (
-    <div className="flex flex-col gap-2">
+    <div data-field={name} className="flex flex-col gap-2">
       <TextField
         ref={inputRef}
+        autoFilled={autoFilled}
         label={label}
         help={help}
         error={error}

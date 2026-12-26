@@ -335,6 +335,8 @@ stateDiagram-v2
   awaiting_consent --> cancelled: 새 작업 시작
   fetching --> summarizing
   fetching --> failed: 저장소를 읽지 못함
+  summarizing --> awaiting_consent: 다시 요청하기 전 비공개로 바뀜
+  summarizing --> failed: 다시 요청하기 전 공개 여부를 확인하지 못함
   summarizing --> succeeded
   summarizing --> partial: ModelDock 실패
   fetching --> failed: INTERRUPTED, INTERNAL_ERROR
@@ -393,7 +395,7 @@ def parse_github_url(raw: str) -> tuple[str, str]:
 
 ### 7.3 GitHub 읽기
 
-1. `GET /repos/{owner}/{repo}`를 먼저 부릅니다. 비공개인데 `consented_at`이 없으면 여기서 멈추고, 내용은 읽지 않습니다. 동의하면 처음부터 다시 읽습니다.
+1. `GET /repos/{owner}/{repo}`를 먼저 부릅니다. 비공개인데 `consented_at`이 없으면 여기서 멈추고, 내용은 읽지 않습니다. 동의하면 처음부터 다시 읽습니다. 동의하지 않은 작업은 ModelDock으로 보내기 직전마다(다시 요청할 때 포함) 공개 여부를 다시 확인하고, 비공개로 바뀌었으면 읽은 내용을 버리고 동의를 기다립니다.
 2. 언어, README, 최신 릴리스, 폴더 구조를 읽습니다.
 3. 폴더 구조에서 의존성 파일을 얕은 경로부터 최대 3개 고릅니다. 대상은 `package.json`, `pyproject.toml`, `requirements.txt`, `Cargo.toml`, `go.mod`, `pom.xml`, `build.gradle`, `build.gradle.kts`, `pubspec.yaml`, `*.csproj`입니다.
 

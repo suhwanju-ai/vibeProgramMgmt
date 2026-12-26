@@ -34,6 +34,10 @@ class ErrorCode(Enum):
         "그 사이에 내용이 바뀌었습니다. 새로 불러온 뒤 다시 수정해 주세요.",
     )
     DUPLICATE_GITHUB_URL = 409, "같은 GitHub 주소로 등록한 프로그램이 있습니다."
+    IMPORT_IN_PROGRESS = (
+        409,
+        "이미 진행 중인 자동 정리가 있습니다. 끝난 뒤 다시 시도해 주세요.",
+    )
     FILE_COUNT_EXCEEDED = 409, "파일을 더 올릴 수 없습니다."
     LAST_ADMIN = 409, "마지막 관리자는 정지할 수 없습니다."
     MAIL_CONFIGURED = 409, "메일 서버가 있어 재설정 링크를 직접 만들 수 없습니다."
@@ -70,7 +74,7 @@ class AppError(Exception):
         self.code = code
         self.message = message or code.message
         self.fields = dict(fields or {})
-        self.details = details  # 있을 때만 응답에 넣는다. DUPLICATE_GITHUB_URL만 쓴다.
+        self.details = details  # 있을 때만 응답에 넣는다.
         self.headers = headers
 
 

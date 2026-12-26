@@ -29,6 +29,9 @@ import {
   MemberChangedError,
   type Storage,
 } from "../auth/session";
+import { ImportPanel, ImportStatusLine } from "../imports/ImportPanel";
+import { KeepFocusInPlace } from "../imports/KeepFocusInPlace";
+import { type ImportedDraft, useImport } from "../imports/use-import";
 import { categoriesQuery } from "./category";
 import { CategorySelect } from "./CategorySelect";
 import { ConflictAlert } from "./ConflictAlert";
@@ -111,6 +114,7 @@ interface Draft {
   unsettled: FieldKey[];
   /** 골랐지만 올리지 못한 파일이 있었는지. 파일은 남기지 않는다. */
   filesLost: boolean;
+  imported: ImportedDraft;
 }
 
 /** 등록한 뒤 파일을 올리다 로그인이 끝났을 때 남겨 두는 내용 */
@@ -262,6 +266,20 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
       ? { base, latest: mutation.error.latest, values: mutation.variables!.values, unsettled }
       : undefined;
   const duplicates = findDuplicates(mutation.error);
+  const pending = mutation.isPending || mutation.isSuccess;
+
+  const importer = useImport({
+    memberId,
+    form,
+    enabled: !base,
+    paused: pending,
+    restored: draft?.imported,
+    // 앞의 안내는 자동 정리가 바꾸기 전 주소의 것이다.
+    onFilled: () => {
+      if (duplicates) mutation.reset();
+    },
+  });
+  const { isAutoFilled } = importer;
 
   const hasUnsavedInput = () =>
     !saved.current &&
@@ -308,12 +326,13 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
         return;
       }
       const filesLost = picks.length > 0 || fileControl.hasUnfinished();
-      if (!filesLost && !hasUnsavedInput()) return;
+      if (!filesLost && !hasUnsavedInput() && !importer.isAddressCleared()) return;
       const content: Draft = {
         values: getValues(),
         base,
         unsettled: [...new Set([...unsettled, ...inFlight.current])],
         filesLost,
+        imported: importer.readDraft(),
       };
       keepFormDraft(queryClient, { memberId, path, content });
     };
@@ -487,8 +506,38 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
       readValue={() => clean(getValues(name))}
       attempts={submitCount + serverErrors}
       error={errors[name]?.message}
+      autoFilled={isAutoFilled(name)}
       counter={<CharacterCount control={control} name={name} limit={limits.markdown} />}
       {...register(name)}
+    />
+  );
+
+  /** 등록 화면에서는 자동 정리 영역에, 수정 화면에서는 추가 정보에 둔다. */
+  const githubField = (
+    <TextField
+      label="GitHub 주소"
+      help={
+        base
+          ? "예: https://github.com/소유자/저장소"
+          : "예: https://github.com/소유자/저장소. 자동 정리를 하지 않고 주소만 등록할 수도 있습니다."
+      }
+      error={errors.github_url?.message}
+      {...urlInput}
+      {...register("github_url", {
+        onChange: () => {
+          // 고치면 앞의 안내와 확인은 이 주소의 것이 아니다.
+          if (duplicates) mutation.reset();
+          // 자동 정리를 시작할 때 붙인 오류는 양식이 다시 검사하기 전에는 지워지지 않는다.
+          if (errors.github_url) clearErrors("github_url");
+        },
+      })}
+      onKeyDown={(event) => {
+        if (base || event.key !== "Enter" || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        importer.start();
+      }}
+      // 보낸 주소와 다른 주소 옆에 안내가 나타나지 않게 한다. 초점은 남는다.
+      readOnly={pending || importer.locked}
     />
   );
 
@@ -544,11 +593,11 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
     !duplicates &&
     !(error instanceof MemberChangedError) &&
     !isFieldError(error, visibleFields);
-  const pending = mutation.isPending || mutation.isSuccess;
   const title = base ? "프로그램 수정" : "프로그램 등록";
 
   return (
     <div className="flex max-w-settings flex-col gap-6">
+      <KeepFocusInPlace revision={JSON.stringify(importer.view)} />
       <div className="flex flex-col gap-2">
         <PageHeading ref={headingRef} screenName={title}>
           {title}
@@ -642,11 +691,15 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
           </FormAlert>
         )}
 
+        {!base && <ImportPanel importer={importer}>{githubField}</ImportPanel>}
+
         <Panel title="기본 정보">
           <div className="flex flex-col gap-2">
-            <FieldGroup legend="종류"
+            <FieldGroup
+              legend="종류"
               required
               radio
+              autoFilled={isAutoFilled("type")}
               error={
                 mustDeleteInstallers ? "설치 파일을 먼저 삭제해 주세요." : errors.type?.message
               }
@@ -674,6 +727,7 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
             label="이름"
             required
             error={errors.name?.message}
+            autoFilled={isAutoFilled("name")}
             {...register("name")}
           />
           <TextField
@@ -681,6 +735,7 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
             required
             help="목록과 검색에 표시됩니다."
             error={errors.summary?.message}
+            autoFilled={isAutoFilled("summary")}
             counter={<CharacterCount control={control} name="summary" limit={limits.summary} />}
             {...register("summary")}
           />
@@ -732,6 +787,7 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
                 label="접속 주소"
                 required
                 error={errors.website_url?.message}
+                autoFilled={isAutoFilled("website_url")}
                 {...urlInput}
                 {...register("website_url")}
               />
@@ -799,6 +855,7 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
             label="주요 기능"
             help="한 줄에 하나씩, 20개까지 적어 주세요."
             error={errors.features?.message}
+            autoFilled={isAutoFilled("features")}
             {...register("features")}
           />
           {markdownField("usage_guide", "사용법")}
@@ -823,28 +880,22 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
             form={form}
             name="tags"
             help="10개까지. 대소문자만 다르면 같은 태그입니다."
+            autoFilled={isAutoFilled("tags")}
           />
-          <ItemsField form={form} name="tech_stack" help="30개까지. 예: React" />
+          <ItemsField
+            form={form}
+            name="tech_stack"
+            help="30개까지. 예: React"
+            autoFilled={isAutoFilled("tech_stack")}
+          />
           <TextField
             label="버전"
             help="예: 1.2.0"
             error={errors.version?.message}
+            autoFilled={isAutoFilled("version")}
             {...register("version")}
           />
-          <TextField
-            label="GitHub 주소"
-            help="예: https://github.com/소유자/저장소"
-            error={errors.github_url?.message}
-            {...urlInput}
-            {...register("github_url", {
-              // 고치면 앞의 안내와 확인은 이 주소의 것이 아니다.
-              onChange: () => {
-                if (duplicates) mutation.reset();
-              },
-            })}
-            // 보낸 주소와 다른 주소 옆에 안내가 나타나지 않게 한다. 초점은 남는다.
-            readOnly={pending}
-          />
+          {base && githubField}
         </Panel>
 
         {!base && (
@@ -857,6 +908,7 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
           />
         )}
 
+        {!base && <ImportStatusLine importer={importer} />}
         <div className="flex flex-col gap-3 md:flex-row md:items-center">
           <SubmitButton
             pending={pending}

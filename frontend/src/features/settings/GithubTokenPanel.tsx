@@ -64,7 +64,7 @@ export function GithubTokenPanel({ me }: { me: Me }) {
     <Panel title="GitHub 토큰" headingRef={headingRef}>
       <p className="text-muted">
         본인의 비공개 저장소를 읽을 때 사용합니다. 공개 저장소만 쓰더라도 등록하면 GitHub 호출
-        한도가 늘어납니다. 자동 정리 기능이 열리면 사용됩니다.
+        한도가 늘어납니다.
       </p>
       <div className="flex flex-col gap-2">
         {token.registered ? (

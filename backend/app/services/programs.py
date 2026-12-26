@@ -247,7 +247,7 @@ def _resolve(
         raise AppError(ErrorCode.VALIDATION_ERROR, fields=errors)
 
     if result.get("github_url"):
-        result["github_url"] = _normalize_github_url(result["github_url"])
+        result["github_url"] = normalize_github_url(result["github_url"])
     return result | CLEARED_BY_TYPE[program_type]
 
 
@@ -264,7 +264,8 @@ def _lock_category(session: Session, category_id: uuid.UUID) -> bool:
     return session.scalar(statement.with_for_update(read=True)) is not None
 
 
-def _normalize_github_url(raw: str) -> str:
+def normalize_github_url(raw: str) -> str:
+    """저장할 모양으로 바꾼다. GitHub 저장소 주소가 아니면 GITHUB_URL_INVALID를 던진다."""
     try:
         owner, repo = parse_github_url(raw)
     except ValueError:

@@ -10,6 +10,8 @@ export interface FieldInfo {
   counter?: ReactNode;
   /** 이름 오른쪽의 버튼 */
   action?: ReactNode;
+  /** 자동 정리가 채운 뒤 고치지 않은 값이면 이름 옆에 `자동 작성`을 붙인다. */
+  autoFilled?: boolean;
 }
 
 /** 입력 요소에 그대로 넘기는 속성 */
@@ -31,12 +33,31 @@ export function RequiredMark() {
   return <span className="ml-1 text-caption font-normal text-muted">필수</span>;
 }
 
+/** 입력란의 이름이 바뀌지 않게 `<label>` 밖에 두고 `id`를 `aria-describedby`로 연결한다. */
+export function AutoFilledBadge({ id }: { id: string }) {
+  return (
+    <span id={id} className="rounded-control bg-info-bg px-2 text-caption text-info">
+      자동 작성
+    </span>
+  );
+}
+
 /** 이름, 입력 요소, 오류, 도움말을 묶고 서로 연결한다. */
-export function Field({ label, help, error, required, counter, action, children }: FieldProps) {
+export function Field({
+  label,
+  help,
+  error,
+  required,
+  counter,
+  action,
+  autoFilled,
+  children,
+}: FieldProps) {
   const id = useId();
+  const badgeId = `${id}-badge`;
   const helpId = `${id}-help`;
   const errorId = `${id}-error`;
-  const labelElement = (
+  const labelText = (
     <label htmlFor={id} className="text-label">
       {label}
       {required && (
@@ -46,6 +67,14 @@ export function Field({ label, help, error, required, counter, action, children 
         </>
       )}
     </label>
+  );
+  const labelElement = autoFilled ? (
+    <div className="flex flex-wrap items-center gap-x-2">
+      {labelText}
+      <AutoFilledBadge id={badgeId} />
+    </div>
+  ) : (
+    labelText
   );
 
   return (
@@ -64,7 +93,8 @@ export function Field({ label, help, error, required, counter, action, children 
         "aria-invalid": error ? true : undefined,
         "aria-required": required || undefined,
         "aria-describedby":
-          [help && helpId, error && errorId].filter(Boolean).join(" ") || undefined,
+          [autoFilled && badgeId, help && helpId, error && errorId].filter(Boolean).join(" ") ||
+          undefined,
       })}
       {error && (
         <p id={errorId} className="text-caption text-danger">

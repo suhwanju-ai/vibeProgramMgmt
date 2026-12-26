@@ -1,6 +1,6 @@
 import { type ComponentProps, type ReactNode, useId } from "react";
 
-import { RequiredMark } from "./Field";
+import { AutoFilledBadge, RequiredMark } from "./Field";
 
 interface GroupProps {
   legend: string;
@@ -10,12 +10,23 @@ interface GroupProps {
   required?: boolean;
   /** 라디오 묶음이면 켠다. */
   radio?: boolean;
+  /** 자동 정리가 채운 뒤 고치지 않은 값이면 이름 옆에 `자동 작성`을 붙인다. */
+  autoFilled?: boolean;
   children: ReactNode;
 }
 
 /** 이름이 있는 입력 묶음. 묶음 전체의 오류는 이름 바로 아래에 둔다. */
-export function FieldGroup({ legend, help, error, required, radio, children }: GroupProps) {
+export function FieldGroup({
+  legend,
+  help,
+  error,
+  required,
+  radio,
+  autoFilled,
+  children,
+}: GroupProps) {
   const id = useId();
+  const badgeId = `${id}-badge`;
   const helpId = `${id}-help`;
   const errorId = `${id}-error`;
   return (
@@ -24,7 +35,8 @@ export function FieldGroup({ legend, help, error, required, radio, children }: G
       aria-required={(radio && required) || undefined}
       aria-invalid={(radio && error !== undefined) || undefined}
       aria-describedby={
-        [help && helpId, error && errorId].filter(Boolean).join(" ") || undefined
+        [autoFilled && badgeId, help && helpId, error && errorId].filter(Boolean).join(" ") ||
+        undefined
       }
       data-invalid={error ? "" : undefined}
       className="min-w-0"
@@ -36,6 +48,12 @@ export function FieldGroup({ legend, help, error, required, radio, children }: G
             {" "}
             <RequiredMark />
           </>
+        )}
+        {autoFilled && (
+          // 묶음의 이름에 들어가지 않게 하고 설명으로만 읽는다.
+          <span aria-hidden="true" className="ml-2">
+            <AutoFilledBadge id={badgeId} />
+          </span>
         )}
       </legend>
       {error && (
