@@ -85,6 +85,6 @@ export function Field({ label, help, error, required, counter, action, children 
 export function focusFirstError(form: HTMLFormElement | null) {
   form
     ?.querySelector("[data-invalid]")
-    ?.querySelector<HTMLElement>("input, select, textarea")
+    ?.querySelector<HTMLElement>("input:enabled, select:enabled, textarea:enabled")
     ?.focus();
 }

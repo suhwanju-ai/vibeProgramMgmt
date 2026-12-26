@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+import respx
 from alembic import command
 from alembic.config import Config
 from cryptography.fernet import Fernet
@@ -38,6 +39,13 @@ def make_settings(**overrides: object) -> Settings:
         "cookie_secure": True,
     }
     return Settings.model_validate(values | overrides)
+
+
+@pytest.fixture(autouse=True)
+def outside() -> Iterator[respx.MockRouter]:
+    """GitHub와 ModelDock. 모의하지 않은 외부 요청은 실패하므로 실제 서버를 부르지 않는다."""
+    with respx.mock(assert_all_called=False) as router:
+        yield router
 
 
 @pytest.fixture(scope="session")

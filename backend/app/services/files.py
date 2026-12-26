@@ -16,11 +16,10 @@ from app.access import find_editable_program, lock_for_upload, lock_member
 from app.config import Settings
 from app.db import run_transaction
 from app.errors import AppError, ErrorCode
-from app.models import DeletedFile, FileKind, Program, ProgramFile, Setting, utcnow
+from app.models import DeletedFile, FileKind, Program, ProgramFile, utcnow
 from app.services import storage
+from app.services.settings import quota_bytes
 
-QUOTA_KEY = "storage.user_quota_bytes"
-DEFAULT_QUOTA_BYTES = 2 * 1024**3
 # 아이콘은 새 것이 이전 것을 대신한다 [K-23].
 MAX_FILES = 10
 COUNT_MESSAGES: dict[FileKind, str] = {
@@ -41,11 +40,6 @@ def used_bytes(session: Session, owner_id: uuid.UUID) -> int:
         .where(Program.owner_id == owner_id)
     )
     return int(session.scalar(statement) or 0)
-
-
-def quota_bytes(session: Session) -> int:
-    value = session.scalar(select(Setting.setting_value).where(Setting.setting_key == QUOTA_KEY))
-    return DEFAULT_QUOTA_BYTES if value is None else int(value)
 
 
 def max_bytes(settings: Settings, kind: FileKind) -> int:

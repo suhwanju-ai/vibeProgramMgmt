@@ -166,6 +166,7 @@ C-3을 구현하는 핵심 기능입니다. 기능 자체는 확정이고, 아�
 | 프로그램 상세 | `/programs/:id` | 공개 범위에 따름 |
 | 가입, 로그인, 비밀번호 재설정 | `/signup`, `/login`, `/reset-password` | 방문자 |
 | 프로그램 등록 | `/programs/new` | 회원 |
+| 다시 정리 | `/programs/:id/reimport` | 소유자, 관리자 |
 | 프로그램 수정 | `/programs/:id/edit` | 소유자, 관리자 |
 | 내 프로그램 | `/my/programs` | 회원 |
 | 내 설정 (GitHub 토큰) | `/my/settings` | 회원 |
