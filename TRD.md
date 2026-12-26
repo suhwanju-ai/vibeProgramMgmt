@@ -265,6 +265,7 @@ CREATE TABLE settings (
 |---|---|---|
 | `modeldock.base_url`, `modeldock.model` | 없음 | M-4 |
 | `modeldock.api_key` (비밀) | 없음 | M-4, M-6 |
+| `modeldock.api_key_last4` | 없음. 키가 12자보다 짧으면 끝 4자리는 저장하지 않음 | M-6 |
 | `modeldock.timeout_seconds` | 120 | M-4 |
 | `modeldock.max_input_chars` | 24000 (임시값, Q-4 확인 후 조정) | PRD 8.2 |
 | `import.daily_limit` | 20 | G-12 |
@@ -336,6 +337,12 @@ stateDiagram-v2
   fetching --> failed: 저장소를 읽지 못함
   summarizing --> succeeded
   summarizing --> partial: ModelDock 실패
+  fetching --> failed: INTERRUPTED, INTERNAL_ERROR
+  summarizing --> failed: INTERRUPTED, INTERNAL_ERROR
+  queued --> cancelled: 회원 정지
+  fetching --> cancelled: 회원 정지
+  awaiting_consent --> cancelled: 회원 정지
+  summarizing --> cancelled: 회원 정지
   succeeded --> [*]
   partial --> [*]
   failed --> [*]
@@ -346,6 +353,7 @@ stateDiagram-v2
 - 회원당 진행 중인 작업은 하나입니다. `ux_jobs_one_active`가 동시에 온 요청도 막습니다. '동의 필요'에서 멈춘 작업은 새 작업을 시작하면 자동으로 취소됩니다.
 - 하루 횟수는 회원 행을 잠근 상태에서 한국 시간 0시부터 만든 작업 수로 셉니다. 실패와 취소도 포함하고, 동의 후 이어서 하는 것은 새로 세지 않습니다.
 - 서버가 시작될 때 `fetching`과 `summarizing` 작업은 `failed`(`INTERRUPTED`)로 바꿉니다. `queued`는 그대로 이어서 처리합니다.
+- 처리하다 예상하지 못한 예외가 나면 `failed`(`INTERNAL_ERROR`)로 끝냅니다. 회원을 정지하면 진행 중인 작업을 `cancelled`로 바꿉니다.
 - 30일이 지난 작업은 초안과 함께 지웁니다.
 
 ### 7.2 주소 검사
@@ -400,7 +408,8 @@ def parse_github_url(raw: str) -> tuple[str, str]:
 | 401 | `GITHUB_TOKEN_INVALID` |
 | 404 (저장소) | `GITHUB_REPO_NOT_FOUND` |
 | 403 또는 429이고 `x-ratelimit-remaining: 0` 또는 `retry-after`가 있음 | `GITHUB_RATE_LIMITED`, `retry_at` 기록 |
-| 그 외 403 | `GITHUB_FORBIDDEN` |
+| 429인데 두 헤더가 모두 없거나 값이 틀림 | `GITHUB_RATE_LIMITED`, `retry_at`은 60초 뒤 |
+| 그 외 403, 451 | `GITHUB_FORBIDDEN` |
 | 5xx, 시간 초과 | 1회 다시 시도 후 `GITHUB_UNAVAILABLE` |
 
 ### 7.4 ModelDock 호출
@@ -439,8 +448,18 @@ app은 휴대폰이나 태블릿 앱입니다.
 - **결과 읽기:** `<think>...</think>` 블록과 코드 블록 표시를 떼고 JSON 객체를 읽은 뒤 아래 모델로 검증합니다.
 - **다시 요청:** 형식이 틀렸거나 `finish_reason`이 `length`이면 오류 내용을 덧붙여 한 번만 다시 요청합니다. 연결 실패, 시간 초과, 4xx, 5xx는 다시 요청하지 않고 `partial`로 끝냅니다.
 - **제한:** 응답은 1MB까지 받고, 리디렉션은 따라가지 않으며, 모델에 도구를 주지 않습니다.
-- **주소:** `https`를 기본으로 하고, `http`는 localhost, 사설 IP, 점이 없는 내부 호스트 이름에만 허용합니다.
+- **주소:** `https`를 기본으로 하고, `http`는 localhost, `host.docker.internal`, 사설 IP, 점이 없는 내부 호스트 이름에만 허용합니다. `134744072`나 `0x8080808`처럼 IP로 해석될 수 있는 숫자 이름과 링크 로컬 주소는 거절합니다.
+- **키 없는 연결:** API 키는 선택입니다. 키가 없으면 `Authorization` 헤더를 보내지 않습니다. 주소와 모델이 있으면 설정된 것으로 봅니다.
 - **연결 시험:** 짧은 요청을 보내 응답 시간과 오류 종류를 보여 줍니다. 저장된 주소와 다른 주소를 시험하거나 저장할 때는 API 키를 다시 입력해야 합니다. 저장된 키가 다른 서버로 전송되는 일을 막습니다.
+
+| ModelDock 응답 | 오류 코드 |
+|---|---|
+| 401, 403, 저장된 키를 복호화할 수 없음 | `MODELDOCK_AUTH` |
+| 404 | `MODELDOCK_NOT_FOUND` |
+| 그 외 4xx | `MODELDOCK_REJECTED` |
+| 연결한 뒤의 시간 초과 | `MODELDOCK_TIMEOUT` |
+| 연결 실패(연결 단계의 시간 초과 포함), 인증서 오류, 3xx, 5xx | `MODELDOCK_UNAVAILABLE` |
+| 형식이 틀린 응답 | `MODELDOCK_BAD_OUTPUT` |
 
 ```python
 from typing import Annotated, Literal
@@ -491,7 +510,7 @@ class ModelDraft(BaseModel):
 
 - 경로는 PRD 10장을 따릅니다. 요청과 응답은 JSON이며, 파일 올리기만 파일 내용을 본문으로 보냅니다.
 - JSON 본문은 64KiB까지이고, 프로그램 등록과 수정만 512KiB까지입니다. 파일 올리기는 9.1의 파일 크기 한도를 따릅니다.
-- `DUPLICATE_GITHUB_URL`에만 `error.details.programs`(최대 5개)가 더 있습니다.
+- `error.details`는 두 코드에만 있습니다. `DUPLICATE_GITHUB_URL`은 `programs`(최대 5개), `IMPORT_IN_PROGRESS`는 진행 중인 작업의 `import_id`입니다.
 - 목록은 `page`(1부터), `size`(기본 24, 최대 100)를 받고 `{"items": [], "total": 0, "page": 1, "size": 24}`로 답합니다.
 - 오류 형식은 하나입니다. `message`는 화면에 그대로 보여 줄 한국어 문장입니다.
 
@@ -514,7 +533,7 @@ class ModelDraft(BaseModel):
 | 403 | `FORBIDDEN`, `ORIGIN_MISMATCH`, `ACCOUNT_PENDING`, `ACCOUNT_SUSPENDED` | 권한 없음, 출처 불일치, 승인 대기, 정지 |
 | 404 | `NOT_FOUND` | 없거나 볼 수 없음 |
 | 405 | `METHOD_NOT_ALLOWED` | 지원하지 않는 메서드 |
-| 409 | `IMPORT_IN_PROGRESS`, `DUPLICATE_GITHUB_URL`, `EDIT_CONFLICT`, `PRIVATE_SOURCE_CONFIRM_REQUIRED`, `LAST_ADMIN`, `MAIL_CONFIGURED`, `FILE_COUNT_EXCEEDED` | 현재 상태와 충돌 |
+| 409 | `IMPORT_IN_PROGRESS`, `IMPORT_NOT_AWAITING_CONSENT`, `DUPLICATE_GITHUB_URL`, `EDIT_CONFLICT`, `PRIVATE_SOURCE_CONFIRM_REQUIRED`, `LAST_ADMIN`, `MAIL_CONFIGURED`, `FILE_COUNT_EXCEEDED` | 현재 상태와 충돌 |
 | 413 | `FILE_TOO_LARGE`, `QUOTA_EXCEEDED` | 파일 크기, 회원 용량 초과 |
 | 415 | `FILE_TYPE_NOT_ALLOWED` | 허용하지 않는 형식 |
 | 422 | `VALIDATION_ERROR` | 입력 오류 |
@@ -559,8 +578,8 @@ GitHub와 ModelDock 오류는 HTTP 오류가 아니라 작업의 `error_code`로
 
 - 저장할 때 모든 주소가 `http` 또는 `https`인지 검사합니다. `javascript:` 같은 주소가 링크로 표시되는 일을 막습니다.
 - 종류에 맞지 않는 항목은 저장할 때 비웁니다.
-- `import_job_id`는 본인 작업만 받으며, 그 작업의 `is_private`를 `source_private`에 기록합니다. 다시 정리한 결과를 `PATCH`로 적용할 때도 같습니다.
-- `source_private`인 프로그램을 `private`보다 넓게 공개하려면 `confirm_private_source: true`가 필요합니다. 없으면 `409`입니다.
+- `import_job_id`는 본인의 `succeeded`, `partial` 작업만 받으며, `PATCH`는 그 작업의 `program_id`도 같아야 합니다. 비공개 저장소의 작업이면 `source_private`를 `true`로 기록합니다. 공개 저장소의 작업이면 새 등록은 `false`로, 수정은 저장할 `github_url`이 작업의 주소와 같을 때만 `false`로 바꿉니다.
+- 저장한 뒤의 공개 범위가 `private`이 아니면서, 비공개 저장소의 작업을 쓰거나 `source_private`인 프로그램의 공개 범위를 넓히면 `confirm_private_source: true`가 필요합니다. 없으면 `409 PRIVATE_SOURCE_CONFIRM_REQUIRED`입니다.
 - 볼 수 있는 프로그램 중 같은 GitHub 주소가 있으면 `409 DUPLICATE_GITHUB_URL`과 그 프로그램을 알려 줍니다. `confirm_duplicate: true`면 저장합니다(P-5).
 - `PATCH`는 `expected_updated_at`을 받습니다. 그 사이 다른 사람이 고쳤으면 `409 EDIT_CONFLICT`입니다.
 
@@ -570,21 +589,29 @@ GitHub와 ModelDock 오류는 HTTP 오류가 아니라 작업의 `error_code`로
 |---|---|
 | `POST /api/imports` `{"github_url": "...", "program_id": null}` | `202` `{"id": "...", "status": "queued", "remaining_today": 19}` |
 | `GET /api/imports/{id}` | `200`, 아래 예 |
-| `POST /api/imports/{id}/consent` | `202`, 상태가 `awaiting_consent`일 때만 |
+| `POST /api/imports/{id}/consent` | `202`. 이미 동의한 작업도 `202`이고, 동의할 수 없는 작업은 `409 IMPORT_NOT_AWAITING_CONSENT` |
 
 ```json
 {
   "id": "0193...",
   "status": "partial",
   "github_url": "https://github.com/example/mytool",
+  "program_id": null,
   "is_private": false,
   "error_code": "MODELDOCK_TIMEOUT",
+  "message": "정리하는 데 시간이 너무 오래 걸려 GitHub 기본 정보만 채웠습니다. 나머지는 직접 입력해 주세요.",
   "retry_at": null,
-  "draft": {"name": "mytool", "version": "1.2.0", "summary": "Photo organizer", "tech_stack": ["Python"], "tags": []}
+  "draft": {
+    "name": "mytool", "type": null, "summary": "Photo organizer", "description": null,
+    "features": [], "tech_stack": ["Python"], "install_guide": null, "tags": [],
+    "version": "1.2.0", "website_url": null
+  },
+  "created_at": "2026-12-26T01:00:00.000Z",
+  "finished_at": "2026-12-26T01:02:10.000Z"
 }
 ```
 
-작업 오류 코드는 7.3의 GitHub 코드와 `MODELDOCK_NOT_CONFIGURED`, `MODELDOCK_AUTH`, `MODELDOCK_TIMEOUT`, `MODELDOCK_UNAVAILABLE`, `MODELDOCK_BAD_OUTPUT`, `INTERRUPTED`입니다. 관리자는 횟수 제한을 받지 않으므로 `remaining_today`가 `null`입니다.
+작업 오류 코드는 7.3의 GitHub 코드, 7.4의 ModelDock 코드, `MODELDOCK_NOT_CONFIGURED`, `INTERRUPTED`, `INTERNAL_ERROR`입니다. `message`는 `error_code`가 있을 때 화면에 그대로 보여 줄 문장이고, `draft`의 `null`과 `[]`는 확인되지 않았다는 뜻입니다. 관리자는 횟수 제한을 받지 않으므로 `remaining_today`가 `null`입니다.
 
 ## 9. 파일
 

@@ -23,9 +23,10 @@ from app.models import GithubToken, ProgramStatus, ProgramType, Role, User, Visi
 from app.outputs import Page, UtcTime
 from app.routers.programs import ProgramItem, describe_item
 from app.security import SecretBoxDep
-from app.services.files import quota_bytes, used_bytes
+from app.services.files import used_bytes
 from app.services.github_tokens import delete_token, save_token
 from app.services.programs import ProgramSort, list_programs
+from app.services.settings import quota_bytes
 
 router = APIRouter(prefix="/api/me")
 

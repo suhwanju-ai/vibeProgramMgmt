@@ -73,7 +73,11 @@ test("분류를 추가하고 고치고 지우면 프로그램이 분류 없음�
   await test.step("메뉴로 열고 키보드로 추가한다", async () => {
     await page.goto("/");
     const menu = page.getByRole("navigation", { name: "주 메뉴" });
-    await expect(menu.getByRole("link")).toHaveCount(4);
+    if (testInfo.project.name === "360px") {
+      await expect(menu.getByRole("link")).toHaveCount(3);
+      await menu.getByRole("button", { name: "관리" }).click();
+    }
+    await expect(menu.getByRole("link")).toHaveCount(5);
     await expectNoHorizontalScroll(page);
     await menu.getByRole("link", { name: "분류 관리" }).click();
     await expect(heading(page, "분류 관리")).toBeFocused();

@@ -79,6 +79,12 @@ export const routes: RouteObject[] = [
                       Component: (await import("./pages/CategoriesPage")).CategoriesPage,
                     }),
                   },
+                  {
+                    path: "admin/integrations",
+                    lazy: async () => ({
+                      Component: (await import("./pages/IntegrationsPage")).IntegrationsPage,
+                    }),
+                  },
                 ],
               },
             ],

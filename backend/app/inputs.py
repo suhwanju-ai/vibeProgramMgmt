@@ -1,15 +1,18 @@
-"""입력 규칙 (1단계 API 계약 2.1, 2.7과 2단계 3.3~3.5, 3.8)."""
+"""입력 규칙 (1단계 API 계약 2.1, 2.7과 2단계 3.3~3.5, 3.8, 3단계 3.2~3.4)."""
 
 import re
 import unicodedata
 import uuid
 from collections.abc import Callable
+from ipaddress import IPv4Address, IPv6Address, ip_address, ip_network
 from typing import Annotated, Any, Literal, get_args
 from urllib.parse import urlsplit
 
+import httpx
 from fastapi import Query
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, SecretStr
 
+from app.config import DEFAULT_PORTS
 from app.errors import FieldError
 from app.models import ProgramStatus, ProgramType
 
@@ -287,6 +290,178 @@ CategoryName = Annotated[
     AfterValidator(lambda value: check_name(value, 50, "분류 이름을 입력해 주세요.")),
 ]
 SortOrder = Annotated[int, BeforeValidator(_check_sort_order)]
+
+# --- ModelDock 연결과 한도 (3단계 계약 3장) ---
+
+MODELDOCK_URL_MESSAGE = "https://로 시작하는 ModelDock 서버 주소를 입력해 주세요."
+MODELDOCK_HTTP_MESSAGE = "http는 내부 주소에만 쓸 수 있습니다. https 주소를 입력해 주세요."
+# 이름은 글자, 숫자, "-", "_"로 된 마디다. 국제 도메인은 xn-- 형식으로 받는다.
+HOST_NAME = re.compile(r"[a-z0-9_-]+(\.[a-z0-9_-]+)*")
+# 마지막 마디가 숫자면 IP로 해석될 수 있다. 예: 134744072, 0x8080808, 127.1
+NUMERIC_HOST = re.compile(r"(.*\.)?([0-9]+|0x[0-9a-f]*)")
+MODELDOCK_PATH = re.compile(r"[A-Za-z0-9._~!$&'()*+,;=:@%/-]*")
+MODELDOCK_KEY_PATTERN = re.compile(r"[\x21-\x7E]{1,512}")
+INTERNAL_NAMES = ("localhost", "host.docker.internal")
+# `is_private`는 링크 로컬과 문서용 대역도 참이라 쓰지 않는다.
+INTERNAL_NETWORKS = [
+    ip_network(network)
+    for network in (
+        "127.0.0.0/8",
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "::1/128",
+        "fc00::/7",
+    )
+]
+
+# 끝 32비트에 IPv4를 담는 대역: IPv4 호환 주소, NAT64
+IPV4_SUFFIX_NETWORKS = [ip_network("::/96"), ip_network("64:ff9b::/96")]
+
+
+def _parse_ip(host: str) -> IPv4Address | IPv6Address | None:
+    """IPv4를 감싼 IPv6는 안쪽 IPv4로 본다."""
+    try:
+        address = ip_address(host)
+    except ValueError:
+        return None
+    return (isinstance(address, IPv6Address) and address.ipv4_mapped) or address
+
+
+def _is_link_local(address: IPv4Address | IPv6Address) -> bool:
+    """IPv4를 담은 IPv6(`::a.b.c.d`, NAT64, 6to4, Teredo)는 안쪽 IPv4도 본다."""
+    if address.is_link_local or isinstance(address, IPv4Address):
+        return address.is_link_local
+    inner = [address.sixtofour, *(address.teredo or ())]
+    if any(address in network for network in IPV4_SUFFIX_NETWORKS):
+        inner.append(IPv4Address(int(address) & 0xFFFFFFFF))
+    return any(item is not None and item.is_link_local for item in inner)
+
+
+def _is_resolvable(host: str) -> bool:
+    """마디나 전체가 너무 길거나 `xn--` 마디가 틀린 이름은 연결할 때 예외가 난다."""
+    labels = host.split(".")
+    if len(host) > 253 or any(len(label) > 63 for label in labels):
+        return False
+    try:
+        for label in labels:
+            if label.startswith("xn--"):
+                _ = httpx.URL(f"https://{label}").host  # 읽을 때 IDNA를 푼다.
+    except httpx.InvalidURL, UnicodeError:
+        return False
+    return True
+
+
+def _check_modeldock_url(value: str | None) -> str | None:
+    """`https://호스트[:포트][/경로]`로 정리한다. 저장된 주소와 글자 그대로 비교한다.
+
+    이름을 DNS로 찾아보지 않는다. 찾아본 뒤에 가리키는 곳이 바뀔 수 있어 막지 못한다.
+    """
+    if value is None:
+        return None
+    bad_url = FieldError(MODELDOCK_URL_MESSAGE)
+    value = value.strip()
+    if len(value) > 2048 or any(map(_is_invisible, value)) or "?" in value or "#" in value:
+        raise bad_url
+    try:
+        parts = urlsplit(value)
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        raise bad_url from None
+    if (
+        parts.scheme not in DEFAULT_PORTS
+        or not host
+        or BAD_AUTHORITY.search(parts.netloc)
+        or parts.netloc.endswith(":")
+        or port == 0
+        or not MODELDOCK_PATH.fullmatch(parts.path)
+    ):
+        raise bad_url
+
+    address = _parse_ip(host)
+    if address:
+        if _is_link_local(address) or address.is_unspecified or address.is_multicast:
+            raise bad_url
+        internal = any(address in network for network in INTERNAL_NETWORKS)
+    elif not HOST_NAME.fullmatch(host) or not _is_resolvable(host):
+        raise bad_url
+    else:
+        numeric = NUMERIC_HOST.fullmatch(host) is not None
+        if numeric and parts.scheme == "https":  # 링크 로컬 주소를 숫자로 써서 피할 수 있다.
+            raise bad_url
+        internal = not numeric and ("." not in host or host in INTERNAL_NAMES)
+    if parts.scheme == "http" and not internal:
+        raise FieldError(MODELDOCK_HTTP_MESSAGE)
+
+    if ":" in host:
+        host = f"[{ip_address(host)}]"
+    if port and port != DEFAULT_PORTS[parts.scheme]:
+        host = f"{host}:{port}"
+    # 정리한 값을 다시 정리해도 같도록 남지 않을 때까지 뗀다.
+    path = parts.path.rstrip("/")
+    while path.endswith("/v1"):
+        path = path.removesuffix("/v1").rstrip("/")
+    return f"{parts.scheme}://{host}{path}"
+
+
+def _check_model_name(value: str | None) -> str | None:
+    if value is None:
+        return None
+    value = _one_line(value, 200)
+    if all(map(_is_invisible, value)) or any(map(_is_control, value)):
+        raise FieldError("입력값이 올바르지 않습니다.")
+    return value
+
+
+def _check_modeldock_key(secret: SecretStr | None) -> SecretStr | None:
+    """빈 값은 `null`(키 삭제)과 같다."""
+    value = secret.get_secret_value().strip() if secret else ""
+    if not value:
+        return None
+    if not MODELDOCK_KEY_PATTERN.fullmatch(value):
+        raise FieldError("API 키 형식이 올바르지 않습니다. 공백 없이 전체를 붙여 넣어 주세요.")
+    return SecretStr(value)
+
+
+def _not_blank(message: str) -> BeforeValidator:
+    def check(value: Any) -> Any:
+        if _blank_as_null(value) is None:
+            raise FieldError(message)
+        return value
+
+    return BeforeValidator(check)
+
+
+def _integer(low: int, high: int, message: str | None = None) -> BeforeValidator:
+    """글자로 온 숫자, 소수, 참·거짓은 정수로 바꾸지 않고 거절한다."""
+
+    def check(value: Any) -> Any:
+        if type(value) is not int or not low <= value <= high:
+            raise FieldError(message or f"{low:,}~{high:,} 사이의 정수를 입력해 주세요.")
+        return value
+
+    return BeforeValidator(check)
+
+
+ModelDockUrl = Annotated[
+    str | None, BeforeValidator(_blank_as_null), AfterValidator(_check_modeldock_url)
+]
+RequiredModelDockUrl = Annotated[
+    str, _not_blank("ModelDock 주소를 입력해 주세요."), AfterValidator(_check_modeldock_url)
+]
+ModelName = Annotated[
+    str | None, BeforeValidator(_blank_as_null), AfterValidator(_check_model_name)
+]
+RequiredModelName = Annotated[
+    str, _not_blank("모델 이름을 입력해 주세요."), AfterValidator(_check_model_name)
+]
+ModelDockKey = Annotated[SecretStr | None, AfterValidator(_check_modeldock_key)]
+TimeoutSeconds = Annotated[int, _integer(10, 600)]
+MaxInputChars = Annotated[int, _integer(2_000, 200_000)]
+ImportDailyLimit = Annotated[int, _integer(0, 1_000)]
+UserQuotaBytes = Annotated[
+    int, _integer(100 * 1024**2, 1024**4, "100MB부터 1TB까지 입력할 수 있습니다.")
+]
 
 # --- 목록의 쿼리 (API 계약 2.6) ---
 PageNumber = Annotated[int, Query(ge=1)]

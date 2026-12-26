@@ -107,6 +107,8 @@ def field_message(error: Mapping[str, Any]) -> str:
 
 # 모르는 항목의 이름은 보낸 사람이 정한다. 토큰(40자 이상)이 이름으로 오면 되돌려 주지 않는다.
 MAX_UNKNOWN_FIELD_NAME = 32
+# 안쪽 항목의 이름으로 답하는 묶음 (3단계 계약 3.2). 항목 이름은 두 묶음에서 겹치지 않는다.
+FIELD_GROUPS = ("modeldock", "limits")
 
 
 def _validation_error(errors: Sequence[Mapping[str, Any]]) -> AppError:
@@ -116,6 +118,8 @@ def _validation_error(errors: Sequence[Mapping[str, Any]]) -> AppError:
     fields: dict[str, str] = {}
     for error in errors:
         loc = error["loc"]
+        if len(loc) > 2 and loc[1] in FIELD_GROUPS:
+            loc = loc[1:]
         # 깨진 JSON의 loc에는 항목 이름 대신 글자 위치(숫자)가 온다.
         if len(loc) > 1 and isinstance(loc[1], str):
             if error["type"] == "extra_forbidden" and len(loc[1]) > MAX_UNKNOWN_FIELD_NAME:
