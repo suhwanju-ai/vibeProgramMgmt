@@ -96,7 +96,8 @@ export const itemRules = {
 };
 type ItemRule = (typeof itemRules)[keyof typeof itemRules];
 
-const clean = (value: string) => value.trim().normalize("NFC");
+/** 저장할 때 글을 다듬는 방법. 서버도 앞뒤 공백을 없앤다. */
+export const clean = (value: string) => value.trim().normalize("NFC");
 
 /** 쉼표로 나눠 넣는다. 대소문자만 다른 것은 이미 있는 것으로 본다. */
 export function addItems(items: string[], text: string): string[] {

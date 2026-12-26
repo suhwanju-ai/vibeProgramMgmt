@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, matchPath, Outlet, ScrollRestoration, useLocation } from "react-router";
 
 import { api } from "../api/client";
@@ -48,7 +48,8 @@ export function AppShell() {
   const { reset: resetLogout } = logout;
 
   // 화면이 바뀌었거나 `다시 시도`의 결과가 나오면 h1로 초점을 옮긴다. 처음 열 때는 옮기지 않는다.
-  useEffect(() => {
+  // 새 h1과 초점이 함께 바뀌게 useLayoutEffect를 쓴다. PageHeading의 것이 먼저 돈다.
+  useLayoutEffect(() => {
     if (session.status === "loading") return;
     if (lastPathname.current === pathname && !retried.current) return;
     lastPathname.current = pathname;
