@@ -374,6 +374,8 @@ Python의 `is_private`는 링크 로컬과 문서용 대역도 참이므로 쓰�
 | `fetching` | `awaiting_consent` | 비공개이고 `consented_at`이 없음 | 작업자 |
 | `fetching` | `summarizing` | 읽기가 끝남 | 작업자 |
 | `fetching` | `failed` | 저장소를 읽지 못함, 토큰 오류, 호출 한도 | 작업자 |
+| `summarizing` | `awaiting_consent` | 형식 오류로 다시 보내기 직전에 비공개로 바뀐 것을 확인함(7.2) | 작업자 |
+| `summarizing` | `failed` | 다시 보내기 직전에 공개 여부를 확인하지 못함(7.2) | 작업자 |
 | `awaiting_consent` | `queued` | 동의 | API |
 | `awaiting_consent` | `cancelled` | 새 작업을 시작함 | API |
 | `summarizing` | `succeeded` | 초안 검증 통과 | 작업자 |
@@ -387,7 +389,8 @@ Python의 `is_private`는 링크 로컬과 문서용 대역도 참이므로 쓰�
 ### 5.2 작업자
 
 - `IMPORT_WORKERS`개(기본 2)의 스레드가 `queued`를 오래된 순서로 `FOR UPDATE SKIP LOCKED`로 가져간다. 새 작업이 생기면 바로 깨우고, 신호를 놓쳐도 5초마다 확인한다.
-- **모든 전이는 `UPDATE ... WHERE id = ? AND status = <지금 상태>`로 한다.** 바뀐 행이 0이면 취소된 것이므로 결과를 버리고 멈춘다. `fetching → summarizing` 전이가 ModelDock으로 보내기 직전의 확인이다. 정지된 회원의 자료는 그 뒤 보내지 않는다. 이미 보낸 요청은 되돌릴 수 없다.
+- **모든 전이는 `UPDATE ... WHERE id = ? AND status = <지금 상태>`로 한다.** 바뀐 행이 0이면 취소된 것이므로 결과를 버리고 멈춘다. `fetching → summarizing` 전이가 ModelDock으로 보내기 직전의 확인이다. 정지된 회원의 자료는 그 뒤 보내지 않는다. 이미 보낸 요청은 되돌릴 수 없다. 형식 오류로 다시 요청하기 직전에도 작업이 아직 `summarizing`인지와 공개 여부(7.2)를 확인한다(#18).
+- 예상하지 못한 오류로 결과도 실패도 쓰지 못한 작업은, DB가 돌아온 뒤 다음 작업을 가져가기 전에 `INTERNAL_ERROR`로 끝낸다(#18).
 - 외부 호출 중에는 DB 연결과 트랜잭션을 잡지 않는다.
 - 어떤 예외가 나도 작업을 끝난 상태로 바꾼다. 그대로 두면 그 회원은 새 작업을 만들 수 없다.
 - 저장소 원문과 모델 응답은 메모리에만 두고, 초안만 저장한다. `programs`에는 쓰지 않는다.
@@ -395,7 +398,7 @@ Python의 `is_private`는 링크 로컬과 문서용 대역도 참이므로 쓰�
 
 ### 5.3 시작, 종료, 정리
 
-- 시작할 때 작업자를 띄우기 전에 `fetching`과 `summarizing`을 `failed`(`INTERRUPTED`)로 바꾼다. `queued`는 이어서 처리하고 `awaiting_consent`는 그대로 둔다.
+- 서버를 시작하면 작업자가 첫 작업을 가져가기 전에 `fetching`과 `summarizing`을 `failed`(`INTERRUPTED`)로 바꾼다. DB를 쓸 수 없으면 될 때까지 다시 하고, 그동안 새 작업을 가져가지 않는다. 서버는 이 처리를 기다리지 않고 요청을 받으므로, 시작 직후 잠깐 이전 작업이 진행 중으로 보이고 새 작업은 `409 IMPORT_IN_PROGRESS`일 수 있다. `queued`는 이어서 처리하고 `awaiting_consent`는 그대로 둔다.
 - 종료할 때 새 작업을 가져오지 않고 5초까지 기다린다. 남은 작업은 다음 시작 때 `INTERRUPTED`가 된다. 늦게 끝난 스레드의 결과는 5.2의 조건에 걸려 저장되지 않는다.
 - 만든 지 30일이 지난 작업은 하루에 한 번 지운다(#18). 지금의 하루 한 번 정리(`services/cleanup`)에 더한다. 프로그램에는 영향이 없다.
 
@@ -506,6 +509,7 @@ Python의 `is_private`는 링크 로컬과 문서용 대역도 참이므로 쓰�
 - UTF-8로 읽을 수 없는 글자는 대체 문자로 바꾼다.
 - 빈 저장소(폴더 구조가 `409`)도 나머지로 진행한다.
 - 동의한 뒤 처음부터 다시 읽을 때도 1번을 다시 확인한다.
+- 동의하지 않은 작업은 ModelDock으로 보내기 직전마다 1번을 다시 요청한다(#18). 형식 오류로 다시 보낼 때(8장)도 같다. 그사이 비공개로 바뀌었으면 읽은 내용을 버리고 `awaiting_consent`에서 멈춘다. 확인하지 못하면 7.3대로 `failed`이고 보내지 않는다.
 
 ### 7.3 오류 변환
 

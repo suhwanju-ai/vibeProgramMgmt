@@ -12,10 +12,18 @@ export function SelectField({
   error,
   required,
   counter,
+  autoFilled,
   ...select
 }: SelectFieldProps) {
   return (
-    <Field label={label} help={help} error={error} required={required} counter={counter}>
+    <Field
+      label={label}
+      help={help}
+      error={error}
+      required={required}
+      counter={counter}
+      autoFilled={autoFilled}
+    >
       {(control) => <select {...select} {...control} className={controlClass} />}
     </Field>
   );

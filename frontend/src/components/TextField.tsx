@@ -14,11 +14,19 @@ export function TextField({
   error,
   required,
   counter,
+  autoFilled,
   trailing,
   ...input
 }: TextFieldProps) {
   return (
-    <Field label={label} help={help} error={error} required={required} counter={counter}>
+    <Field
+      label={label}
+      help={help}
+      error={error}
+      required={required}
+      counter={counter}
+      autoFilled={autoFilled}
+    >
       {(control) => (
         <div className="flex gap-2">
           <input {...input} {...control} className={controlClass} />

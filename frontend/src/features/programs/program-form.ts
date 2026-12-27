@@ -229,6 +229,9 @@ export function parseGithubUrl(value: string): string | undefined {
   return `${owner}/${repo}`;
 }
 
+export const GITHUB_URL_MESSAGE =
+  "https://github.com/소유자/저장소 형식의 주소를 입력해 주세요.";
+
 const required = (message: string, limit: number) =>
   z.string().min(1, { error: message, abort: true }).check(maxCharacters(limit));
 
@@ -273,7 +276,7 @@ const fieldSchemas = {
     .nullable()
     .refine(
       (value) => value === null || parseGithubUrl(value) !== undefined,
-      "https://github.com/소유자/저장소 형식의 주소를 입력해 주세요.",
+      GITHUB_URL_MESSAGE,
     ),
 } satisfies Record<FieldKey, z.ZodType>;
 

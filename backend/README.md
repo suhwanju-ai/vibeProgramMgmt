@@ -88,6 +88,13 @@ SELECT COUNT(*) FROM github_tokens WHERE updated_at < '1에서 다시 시작한 
 - 지운 파일은 기록만 바로 없어지고, 24시간이 지난 뒤 서버가 시작할 때나 하루에 한 번 하는 정리에서 디스크에서 지워진다.
 - 로그의 `file cleanup failed`와 `file cleanup skipped`는 지우지 못했다는 뜻이다. 1시간 뒤에 다시 한다. `unrecorded file left`는 DB 오류로 기록 여부를 확인하지 못해 남긴 파일이다. `program_files`와 `deleted_files`에 그 이름이 없으면 직접 지운다.
 
+### 자동 정리 작업
+
+- `POST /api/imports`가 만든 작업을 `IMPORT_WORKERS`개(기본 2)의 스레드가 처리한다. 진행 중인 작업을 메모리로 구분하므로 Uvicorn 작업자는 1개여야 한다. 같은 DB에 서버를 두 개 띄우면 나중 서버가 앞 서버의 작업을 중단시킨다.
+- 서버를 다시 시작하면 읽거나 정리하던 작업은 `INTERRUPTED`로 끝나고, 기다리던 작업은 이어서 처리한다.
+- 로그의 `import job`에 작업 ID, 상태, 오류 코드, 걸린 시간이 남는다. `import job crashed`는 예상하지 못한 오류이고, `import worker failed`가 이어지면 DB 연결을 확인한다.
+- 만든 지 30일이 지난 작업은 하루에 한 번 하는 정리에서 지운다.
+
 ### 비밀번호 재설정 메일
 
 - `SMTP_HOST`가 있으면 링크를 메일로 보내고, 없으면 관리자가 `POST /api/admin/users/{id}/reset-link`로 만든다. 둘을 함께 쓸 수는 없다.

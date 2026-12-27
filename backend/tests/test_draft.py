@@ -87,7 +87,7 @@ def draft(
     contents: RepositoryContents = CONTENTS,
     settings: ModelDockSettings = SETTINGS,
 ) -> DraftResult:
-    result = make_draft(repository, contents, settings, BOX)
+    result = make_draft(repository, contents, settings, BOX, before_retry=lambda: None)
     assert_savable(result.draft)
     return result
 

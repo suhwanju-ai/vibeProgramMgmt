@@ -71,8 +71,13 @@ def make_draft(
     contents: RepositoryContents,
     settings: ModelDockSettings,
     box: SecretBox,
+    *,
+    before_retry: Callable[[], None],
 ) -> DraftResult:
     """ModelDock이 실패해도 예외를 던지지 않고 GitHub 기본 정보로 만든 초안을 준다(G-9).
+
+    `before_retry`는 형식이 틀린 답 때문에 자료를 다시 보내기 직전에 부른다. 더 보내면 안 되면
+    여기서 예외를 던진다. 그 예외는 그대로 나간다.
 
     `settings.timeout_seconds`의 두 배까지 걸리므로 DB 연결을 돌려준 뒤에 부른다.
     """
@@ -82,7 +87,7 @@ def make_draft(
         website_url=_website_url(repository.homepage),
     )
     try:
-        model = _ask_model(repository, contents, settings, box)
+        model = _ask_model(repository, contents, settings, box, before_retry)
     except _NotConfiguredError:
         code: DraftErrorCode = "MODELDOCK_NOT_CONFIGURED"
     except SecretUnreadableError:
@@ -238,6 +243,7 @@ def _ask_model(
     contents: RepositoryContents,
     settings: ModelDockSettings,
     box: SecretBox,
+    before_retry: Callable[[], None],
 ) -> ModelDraft:
     """형식이 틀린 답이면 한 번만 다시 요청한다."""
     if not settings.base_url or not settings.model:
@@ -247,6 +253,8 @@ def _ask_model(
     problems: tuple[str, ...] = ()
     for _ in range(2):
         messages = build_messages(repository, contents, settings.max_input_chars, problems)
+        if problems:
+            before_retry()
         try:
             return _read_choice(
                 complete(

@@ -4,10 +4,13 @@
 함께 제공한다. 데이터베이스는 끝난 뒤가 아니라 다음에 시작할 때 지운다(Windows에서는 서버가 강제로 꺼진다).
 """
 
+import json
 import os
 import socket
 import sys
 import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import uvicorn
@@ -23,6 +26,7 @@ from app.config import Settings  # noqa: E402
 from app.db import make_engine, make_session_factory  # noqa: E402
 from app.main import FRONTEND_DIST, create_app  # noqa: E402
 from app.models import Category  # noqa: E402
+from app.services import github  # noqa: E402
 from app.services.users import create_user  # noqa: E402
 
 PORT = int(os.environ["E2E_PORT"])
@@ -44,6 +48,54 @@ def make_settings(db_name: str, data_dir: Path) -> Settings:
             "data_dir": data_dir,
         }
     )
+
+
+class FakeGithub(BaseHTTPRequestHandler):
+    """실제 GitHub 대신 답한다. 저장소 이름에 든 말로 경우를 고른다: missing, private."""
+
+    def do_GET(self) -> None:
+        _, _, owner, name, *rest = self.path.partition("?")[0].split("/")
+        if "missing" in name:
+            self._answer(404, {"message": "Not Found"})
+        elif not rest:
+            self._answer(
+                200,
+                {
+                    "full_name": f"{owner}/{name}",
+                    "private": "private" in name,
+                    "description": "Photo organizer",
+                    "homepage": "https://example.com",
+                    "topics": ["photo"],
+                    "default_branch": "main",
+                },
+            )
+        elif rest == ["languages"]:
+            self._answer(200, {"Python": 10})
+        elif rest == ["readme"]:
+            self._answer(200, "# README")
+        elif rest == ["releases", "latest"]:
+            self._answer(200, {"tag_name": "v1.2.0"})
+        elif rest[:2] == ["git", "trees"]:
+            self._answer(200, {"tree": []})
+        else:
+            self._answer(404, {"message": "Not Found"})
+
+    def _answer(self, status: int, body: object) -> None:
+        content = (body if isinstance(body, str) else json.dumps(body)).encode()
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
+def use_fake_github() -> None:
+    """운영 코드에는 GitHub 주소를 바꾸는 설정이 없으므로 여기서만 바꾼다 (3단계 계약 9.4)."""
+    server = ThreadingHTTPServer(("127.0.0.1", 0), FakeGithub)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    github.API = f"http://127.0.0.1:{server.server_address[1]}"
 
 
 def main() -> None:
@@ -94,6 +146,7 @@ def main() -> None:
         session.add(Category(name="유틸리티", sort_order=10))
     engine.dispose()
 
+    use_fake_github()
     uvicorn.Server(uvicorn.Config(create_app(settings))).run(sockets=[listener])
 
 

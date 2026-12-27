@@ -332,7 +332,8 @@ def test_api_paths_are_not_replaced_by_index(spa_client: TestClient) -> None:
 
 def test_docs_only_in_development(client: TestClient, tmp_path: Path) -> None:
     assert client.get("/openapi.json").status_code == 404
-    app = create_app(make_settings(cookie_secure=False), frontend_dist=tmp_path)
+    # 시험용이 아닌 기본 이름의 DB를 쓰므로 개발용 작업을 건드리지 않게 한다.
+    app = create_app(make_settings(cookie_secure=False), frontend_dist=tmp_path, run_imports=False)
     with TestClient(app, headers=ORIGIN) as dev_client:
         assert "/api/health" in dev_client.get("/openapi.json").json()["paths"]
         assert dev_client.get("/docs").status_code == 200

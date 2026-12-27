@@ -16,7 +16,16 @@ from typing import Any
 request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
 
 # extra로 넘긴 값 중 여기 있는 이름만 남긴다.
-EXTRA_FIELDS = ("method", "path", "status", "duration_ms", "user_id", "job_id", "check")
+EXTRA_FIELDS = (
+    "method",
+    "path",
+    "status",
+    "duration_ms",
+    "user_id",
+    "job_id",
+    "error_code",
+    "check",
+)
 
 
 def _describe_exception(exc: BaseException | None) -> list[dict[str, Any]]:

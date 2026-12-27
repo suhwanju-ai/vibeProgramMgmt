@@ -96,7 +96,8 @@ def settings(database: str, tmp_path: Path) -> Settings:
 
 @pytest.fixture
 def app(settings: Settings, session_factory: sessionmaker[Session], tmp_path: Path) -> FastAPI:
-    return create_app(settings, frontend_dist=tmp_path / "no-frontend")
+    """자동 정리는 스레드 없이 `app.state.import_worker.run_next()`로 한 건씩 처리한다."""
+    return create_app(settings, frontend_dist=tmp_path / "no-frontend", run_imports=False)
 
 
 @pytest.fixture

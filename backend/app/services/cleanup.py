@@ -1,4 +1,7 @@
-"""24시간이 지난 삭제 파일과 `tmp/` 파일 정리 (API 계약 5.4, TRD 9.2)."""
+"""24시간이 지난 삭제 파일과 `tmp/` 파일, 30일이 지난 자동 정리 작업의 정리.
+
+2단계 API 계약 5.4, 3단계 5.3, TRD 7.1, 9.2.
+"""
 
 import logging
 import threading
@@ -11,6 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.db import run_transaction
 from app.models import DeletedFile, utcnow
+from app.services.importer import delete_old_imports
 from app.services.storage import files_dir, tmp_dir
 
 # 백업은 DB를 먼저, 파일을 나중에 복사한다. 그사이 지운 파일이 사라지지 않게 남겨 두는 시간이다.
@@ -86,7 +90,7 @@ class FileCleaner:
                 return
 
     def run_once(self) -> bool:
-        """하나가 실패해도 다른 하나는 한다."""
+        """하나가 실패해도 나머지는 한다."""
         done = True
         try:
             done = clean_tmp_files(self._data_dir)
@@ -98,6 +102,12 @@ class FileCleaner:
                 done = clean_deleted_files(session, self._data_dir) and done
         except Exception:
             logger.exception("file cleanup failed")
+            done = False
+        try:
+            with self._session_factory() as session:
+                delete_old_imports(session)
+        except Exception:
+            logger.exception("import cleanup failed")
             done = False
         return done
 

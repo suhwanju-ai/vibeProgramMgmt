@@ -1,0 +1,384 @@
+"""자동 정리 작업의 시작, 취소, 처리 (TRD 7.1, 7.5, 3단계 계약 4장, 5장).
+
+초안은 `import_jobs.draft`에만 저장하고 `programs`는 바꾸지 않는다(G-5). 저장소 이름, 저장소 원문,
+모델의 답은 로그에 남기지 않는다.
+"""
+
+import logging
+import threading
+import time
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
+from functools import partial
+from typing import Any, Literal
+
+from pydantic import SecretStr
+from sqlalchemy import delete, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.access import IMPORT_LIFETIME, lock_member
+from app.db import DUPLICATE_ENTRY, run_transaction
+from app.errors import AppError, ErrorCode
+from app.models import ImportJob, ImportStatus, utcnow
+from app.security import SecretBox, SecretUnreadableError
+from app.services.draft import DraftErrorCode, make_draft
+from app.services.github import GithubCode, GithubError, Repository, read_contents, read_repository
+from app.services.github_tokens import load_requester_token
+from app.services.programs import normalize_github_url
+from app.services.settings import read_settings
+
+type OrphanCode = Literal["INTERRUPTED", "INTERNAL_ERROR"]
+type ImportErrorCode = GithubCode | DraftErrorCode | OrphanCode
+
+POLL_SECONDS = 5  # 깨우는 신호를 놓쳤거나 오류가 났을 때 다시 확인하는 간격
+SHUTDOWN_WAIT_SECONDS = 5
+WORKING: tuple[ImportStatus, ...] = ("fetching", "summarizing")
+ACTIVE: tuple[ImportStatus, ...] = ("queued", "awaiting_consent", *WORKING)
+
+_NO_SERVER = (
+    "자동 정리 서버를 쓸 수 없어 GitHub 기본 정보만 채웠습니다. 나머지는 직접 입력해 주세요."
+)
+# 회원에게 그대로 보여 주는 문구 (계약 5.4)
+MESSAGES: dict[ImportErrorCode, str] = {
+    "GITHUB_REPO_NOT_FOUND": "저장소가 없거나 볼 권한이 없습니다.",
+    "GITHUB_TOKEN_INVALID": (
+        "등록한 GitHub 토큰을 쓸 수 없습니다. 내 설정에서 토큰을 다시 등록해 주세요."
+    ),
+    "GITHUB_RATE_LIMITED": "GitHub 호출 한도를 넘었습니다.",
+    "GITHUB_FORBIDDEN": "GitHub가 이 저장소를 읽는 것을 허용하지 않았습니다.",
+    "GITHUB_UNAVAILABLE": "GitHub에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
+    "INTERRUPTED": "서버가 다시 시작되어 중단되었습니다. 다시 시도해 주세요.",
+    "INTERNAL_ERROR": "서버에서 문제가 생겼습니다. 잠시 뒤 다시 시도해 주세요.",
+    "MODELDOCK_NOT_CONFIGURED": (
+        "자동 정리 서버가 아직 설정되지 않아 GitHub 기본 정보만 채웠습니다. "
+        "나머지는 직접 입력해 주세요."
+    ),
+    "MODELDOCK_AUTH": _NO_SERVER,
+    "MODELDOCK_NOT_FOUND": _NO_SERVER,
+    "MODELDOCK_REJECTED": _NO_SERVER,
+    "MODELDOCK_UNAVAILABLE": _NO_SERVER,
+    "MODELDOCK_TIMEOUT": (
+        "정리하는 데 시간이 너무 오래 걸려 GitHub 기본 정보만 채웠습니다. "
+        "나머지는 직접 입력해 주세요."
+    ),
+    "MODELDOCK_BAD_OUTPUT": (
+        "정리 결과를 읽을 수 없어 GitHub 기본 정보만 채웠습니다. 나머지는 직접 입력해 주세요."
+    ),
+}
+
+logger = logging.getLogger(__name__)
+
+
+# --- API와 정지가 쓰는 것. 회원 행을 먼저 잠그고 작업을 바꾼다 (계약 9.2) ---
+
+
+def start_import(session: Session, *, member_id: uuid.UUID, github_url: str) -> ImportJob:
+    """`queued` 작업을 만든다. '동의 필요'에서 멈춘 이전 작업은 취소한다."""
+    url = normalize_github_url(github_url)
+
+    def create(session: Session) -> ImportJob:
+        lock_member(session, member_id)
+        if current := _active_job_id(session, member_id, ("queued", *WORKING)):
+            raise _in_progress(current)
+        cancel_imports(session, member_id, ("awaiting_consent",))
+        job = ImportJob(requested_by=member_id, github_url=url, status="queued")
+        session.add(job)
+        return job
+
+    try:
+        return run_transaction(session, create)
+    except IntegrityError as exc:  # 잠금을 빠뜨린 코드가 생겨도 고유 색인이 막는다.
+        if not exc.orig or exc.orig.args[0] != DUPLICATE_ENTRY:
+            raise
+        session.rollback()
+        raise _in_progress(_active_job_id(session, member_id, ACTIVE)) from None
+
+
+def _active_job_id(
+    session: Session, member_id: uuid.UUID, statuses: Sequence[ImportStatus]
+) -> uuid.UUID | None:
+    return session.scalar(
+        select(ImportJob.id).where(
+            ImportJob.requested_by == member_id, ImportJob.status.in_(statuses)
+        )
+    )
+
+
+def _in_progress(job_id: uuid.UUID | None) -> AppError:
+    details = {"import_id": str(job_id)} if job_id else None
+    return AppError(ErrorCode.IMPORT_IN_PROGRESS, details=details)
+
+
+def cancel_imports(
+    session: Session, member_id: uuid.UUID, statuses: Sequence[ImportStatus] = ACTIVE
+) -> None:
+    """회원 행을 잠근 트랜잭션 안에서 부른다. 작업자는 다음 단계로 넘어갈 때 알고 멈춘다."""
+    session.execute(
+        update(ImportJob)
+        .where(ImportJob.requested_by == member_id, ImportJob.status.in_(statuses))
+        .values(status="cancelled", finished_at=utcnow())
+    )
+
+
+def delete_old_imports(session: Session) -> None:
+    """만든 지 30일이 지난 작업을 초안과 함께 지운다."""
+    statement = delete(ImportJob).where(ImportJob.created_at <= utcnow() - IMPORT_LIFETIME)
+    run_transaction(session, lambda session: session.execute(statement).close())
+
+
+# --- 작업자 ---
+
+
+class _CancelledError(Exception):
+    """처리하는 사이에 작업이 취소되었거나 지워졌다. 결과를 버린다."""
+
+
+class _ConsentNeededError(Exception):
+    """다시 보내기 전에 저장소가 비공개로 바뀌었다. 작업은 이미 '동의 필요'에서 멈췄다."""
+
+
+# 비공개 저장소는 이름도 정보이므로 repr에 주소를 넣지 않는다.
+@dataclass(frozen=True)
+class _Claimed:
+    id: uuid.UUID
+    requested_by: uuid.UUID
+    github_url: str = field(repr=False)
+    consented: bool
+    started: float
+
+
+class ImportWorker:
+    """`queued` 작업을 오래된 순서로 처리하는 스레드들. 앱마다 하나다.
+
+    `threads`가 0이면 스레드 없이 `run_next()`로 한 건씩 처리한다. 진행 중인 작업을 메모리로
+    구분하므로 서버 프로세스는 하나여야 한다 (TRD 3장).
+    """
+
+    def __init__(
+        self, session_factory: sessionmaker[Session], box: SecretBox, *, threads: int
+    ) -> None:
+        self._session_factory = session_factory
+        self._box = box
+        self._closed = threading.Event()
+        self._signal = threading.Semaphore(0)
+        self._lock = threading.Lock()  # 아래 두 값과, 작업을 가져가는 일을 지킨다.
+        self._running: set[uuid.UUID] = set()
+        # 처리하는 스레드가 없는 작업이 DB에 남았을 수 있으면, 그 작업에 남길 오류 코드
+        self._orphan_code: OrphanCode | None = "INTERRUPTED"
+        self._threads = [
+            threading.Thread(target=self._work, name=f"import-{number}", daemon=True)
+            for number in range(threads)
+        ]
+        for thread in self._threads:
+            thread.start()
+
+    def wake(self) -> None:
+        """새 작업을 커밋한 뒤에 부른다."""
+        self._signal.release()
+
+    def close(self) -> None:
+        """새 작업을 가져오지 않고 잠시 기다린다. 남은 작업은 다음 시작 때 `INTERRUPTED`가 된다."""
+        self._closed.set()
+        self._signal.release(len(self._threads) or 1)
+        deadline = time.monotonic() + SHUTDOWN_WAIT_SECONDS
+        for thread in self._threads:
+            thread.join(max(deadline - time.monotonic(), 0))
+        if any(thread.is_alive() for thread in self._threads):
+            logger.warning("import jobs abandoned at shutdown")
+
+    def _work(self) -> None:
+        while not self._closed.is_set():
+            try:
+                found = self.run_next()
+            except Exception:  # DB 오류. 스레드가 끝나면 아무도 작업을 처리하지 않는다.
+                logger.exception("import worker failed")
+                found = False
+            if not found:
+                self._signal.acquire(timeout=POLL_SECONDS)
+
+    def run_next(self) -> bool:
+        """작업 하나를 끝이나 '동의 필요'까지 처리한다. 기다리는 작업이 없으면 False다."""
+        job = self._claim()
+        if not job:
+            return False
+        crashed = False
+        try:
+            self._process(job)
+        except _CancelledError:
+            logger.info("import job dropped", extra={"job_id": job.id})
+        except Exception:
+            logger.exception("import job crashed", extra={"job_id": job.id})
+            crashed = True
+        finally:
+            with self._lock:
+                self._running.discard(job.id)
+                if crashed:
+                    self._orphan_code = "INTERNAL_ERROR"
+        if crashed:
+            with self._lock:
+                self._fail_orphans()
+        return True
+
+    def _claim(self) -> _Claimed | None:
+        with self._lock:
+            self._fail_orphans()
+            # 커밋의 답을 받지 못하면 가져간 작업인지 알 수 없다. 다음에 끝난 상태로 바꾼다.
+            self._orphan_code = "INTERNAL_ERROR"
+            with self._session_factory() as session:
+                job = run_transaction(session, _take_oldest)
+            if job:
+                self._running.add(job.id)
+            self._orphan_code = None
+        return job
+
+    def _fail_orphans(self) -> None:
+        """처리하는 스레드가 없는 작업을 끝낸다. 그대로 두면 그 회원은 새 작업을 만들 수 없다.
+
+        서버를 시작한 뒤의 첫 작업을 가져가기 전에, 그리고 예상하지 못한 오류가 난 뒤에 한다.
+        DB 오류로 실패하면 성공할 때까지 새 작업을 가져가지 않는다.
+        """
+        if not self._orphan_code:
+            return
+        statement = (
+            update(ImportJob)
+            .where(ImportJob.status.in_(WORKING), ImportJob.id.not_in(self._running))
+            .values(status="failed", error_code=self._orphan_code, finished_at=utcnow())
+        )
+        with self._session_factory() as session:
+            run_transaction(session, lambda session: session.execute(statement).close())
+        self._orphan_code = None
+
+    def _process(self, job: _Claimed) -> None:
+        """외부 응답을 기다리는 동안 DB 연결을 잡지 않는다."""
+        try:
+            with self._session_factory() as session:
+                token = load_requester_token(session, self._box, requested_by=job.requested_by)
+            repository = read_repository(job.github_url, token)
+            if not self._record(job, "fetching", repository, "fetching"):
+                return
+            contents = read_contents(repository, token, consented=job.consented)
+            if not job.consented:
+                # 읽는 사이에 비공개로 바뀌었으면 읽은 내용을 버리고 동의를 받는다 (G-8).
+                repository = read_repository(repository.github_url, token)
+            if not self._record(job, "fetching", repository, "summarizing"):
+                return
+        except SecretUnreadableError:
+            self._fail(job, "fetching", "GITHUB_TOKEN_INVALID")
+            return
+        except GithubError as exc:
+            self._fail(job, "fetching", exc.code, exc.retry_at)
+            return
+        assert contents  # 동의가 필요하면 위에서 멈췄다.
+
+        with self._session_factory() as session:
+            modeldock, _ = read_settings(session)
+        try:
+            result = make_draft(
+                repository,
+                contents,
+                modeldock,
+                self._box,
+                before_retry=partial(self._check_retry, job, repository, token),
+            )
+        except _ConsentNeededError:
+            return
+        except GithubError as exc:
+            self._fail(job, "summarizing", exc.code, exc.retry_at)
+            return
+        self._change(
+            job,
+            "summarizing",
+            "partial" if result.error_code else "succeeded",
+            draft=result.draft.model_dump(),
+            error_code=result.error_code,
+            finished_at=utcnow(),
+        )
+
+    def _check_retry(self, job: _Claimed, repository: Repository, token: SecretStr | None) -> None:
+        """모델에 다시 보내기 직전의 확인. 첫 요청 직전처럼 취소와 공개 여부를 본다 (계약 7.2)."""
+        with self._session_factory() as session:
+            status = session.scalar(select(ImportJob.status).where(ImportJob.id == job.id))
+        if status != "summarizing":
+            raise _CancelledError
+        if job.consented:
+            return
+        latest = read_repository(repository.github_url, token)
+        if not self._record(job, "summarizing", latest, "summarizing"):
+            raise _ConsentNeededError
+
+    def _record(
+        self,
+        job: _Claimed,
+        current: ImportStatus,
+        repository: Repository,
+        following: ImportStatus,
+    ) -> bool:
+        """읽은 결과를 적고 `following`으로 넘어간다. 동의가 필요하면 멈추고 False다."""
+        needs_consent = repository.is_private and not job.consented
+        self._change(
+            job,
+            current,
+            "awaiting_consent" if needs_consent else following,
+            github_url=repository.github_url,
+            is_private=repository.is_private,
+        )
+        return not needs_consent
+
+    def _fail(
+        self,
+        job: _Claimed,
+        current: ImportStatus,
+        code: GithubCode,
+        retry_at: datetime | None = None,
+    ) -> None:
+        self._change(
+            job, current, "failed", error_code=code, retry_at=retry_at, finished_at=utcnow()
+        )
+
+    def _change(
+        self, job: _Claimed, current: ImportStatus, following: ImportStatus, **values: Any
+    ) -> None:
+        """`current`일 때만 바꾼다. 아니면 `_CancelledError`를 던진다. 회원 행은 잠그지 않는다."""
+        statement = (
+            update(ImportJob)
+            .where(ImportJob.id == job.id, ImportJob.status == current)
+            .values(status=following, **values)
+        )
+        with self._session_factory() as session:
+            changed = run_transaction(
+                session, lambda session: session.connection().execute(statement).rowcount
+            )
+        if not changed:
+            raise _CancelledError
+        logger.info(
+            "import job",
+            extra={
+                "job_id": job.id,
+                "status": following,
+                "error_code": values.get("error_code"),
+                "duration_ms": round((time.perf_counter() - job.started) * 1000, 1),
+            },
+        )
+
+
+def _take_oldest(session: Session) -> _Claimed | None:
+    job = session.scalar(
+        select(ImportJob)
+        .where(ImportJob.status == "queued")
+        .order_by(ImportJob.created_at, ImportJob.id)
+        .limit(1)
+        .with_for_update(skip_locked=True)
+    )
+    if not job:
+        return None
+    job.status = "fetching"
+    return _Claimed(
+        id=job.id,
+        requested_by=job.requested_by,
+        github_url=job.github_url,
+        consented=job.consented_at is not None,
+        started=time.perf_counter(),
+    )
