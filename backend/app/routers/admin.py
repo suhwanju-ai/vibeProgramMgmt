@@ -1,4 +1,4 @@
-"""관리자 기능 (1단계 API 계약 3.8~3.10, 2단계 7.2). 모든 엔드포인트는 `CurrentAdmin`을 받는다."""
+"""관리자 기능 (1단계 API 계약 3.8~3.10, 2단계 7.2, 4단계 3장). 모두 `CurrentAdmin`을 받는다."""
 
 import uuid
 from typing import Annotated, Literal
@@ -15,6 +15,7 @@ from app.inputs import (
     PageNumber,
     PageSize,
     RequestModel,
+    SearchText,
     SortOrder,
     not_sent,
 )
@@ -64,8 +65,9 @@ def read_users(
     page: PageNumber = 1,
     size: PageSize = DEFAULT_PAGE_SIZE,
     status: UserStatus | None = None,
+    q: SearchText = "",
 ) -> Page[UserItem]:
-    found, total = users.list_users(session, status=status, page=page, size=size)
+    found, total = users.list_users(session, status=status, q=q, page=page, size=size)
     items = [UserItem.model_validate(user) for user in found]
     return Page(items=items, total=total, page=page, size=size)
 

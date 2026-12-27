@@ -120,7 +120,7 @@ def test_minimal_program(client: TestClient, session_factory: SessionFactory) ->
     assert body == LOCAL | {
         "id": body["id"],
         "visibility": "private",
-        "owner": {"name": "홍길동"},
+        "owner": {"name": "홍길동", "suspended": False},
         "category": None,
         "tags": [],
         "description": "",
@@ -201,7 +201,7 @@ def test_admin_cannot_edit_as_owner_and_sees_no_contact(
     admin_id = add_user(session_factory, "admin@example.com", role="admin", name="관리자")
     admin = client_for(app, session_factory, admin_id)
     response = patch(admin, program, summary="관리자가 고침")
-    assert response.json()["owner"] == {"name": "홍길동"}
+    assert response.json()["owner"] == {"name": "홍길동", "suspended": False}
     assert (response.json()["can_edit"], response.json()["is_owner"]) == (True, False)
     assert str(user_id) not in response.text and "@" not in response.text
 

@@ -18,6 +18,7 @@ describe("주소의 조건", () => {
       status: "operating",
       visibility: "",
       category_id: CATEGORY,
+      owner_id: "",
       tags: ["사진", "C++"],
       sort: "name",
       page: 3,
@@ -31,6 +32,15 @@ describe("주소의 조건", () => {
     const mine = parseConditions(params, "mine");
     expect(programsPath(mine, "mine")).toBe("/my/programs?type=app&visibility=members&page=2");
     expect(parseConditions(new URLSearchParams("visibility=all"), "mine")).toEqual(noConditions);
+  });
+
+  it("등록자는 프로그램 관리에서만 읽고, 형식이 틀리면 버린다", () => {
+    const params = new URLSearchParams(`?owner_id=${CATEGORY.toUpperCase()}`);
+    expect(parseConditions(params).owner_id).toBe("");
+    expect(parseConditions(params, "mine").owner_id).toBe("");
+    const admin = parseConditions(params, "admin");
+    expect(programsPath(admin, "admin")).toBe(`/admin/programs?owner_id=${CATEGORY}`);
+    expect(parseConditions(new URLSearchParams("owner_id=abc"), "admin")).toEqual(noConditions);
   });
 
   it("기본값은 쓰지 않는다", () => {

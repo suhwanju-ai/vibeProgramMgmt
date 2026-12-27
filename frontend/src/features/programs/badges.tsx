@@ -14,6 +14,15 @@ export function StatusBadge({ status }: { status: ProgramStatus }) {
   );
 }
 
+/** 공개 범위와 관계없이 관리자만 볼 수 있다. 관리자가 아니면 서버가 `owner.suspended`를 늘 `false`로 준다. */
+export function SuspendedOwnerBadge() {
+  return (
+    <span className="inline-block rounded-control bg-warning-bg px-3 py-1 text-label text-warning">
+      정지된 회원 · 관리자만 볼 수 있음
+    </span>
+  );
+}
+
 /** 방문자에게는 모두 전체 공개이므로 로그인한 사람에게만 보여 준다. */
 export function VisibilityBadge({ visibility }: { visibility: Visibility }) {
   return (

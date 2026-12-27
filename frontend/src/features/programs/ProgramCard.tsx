@@ -3,7 +3,7 @@ import { Link } from "react-router";
 
 import { textLinkClass } from "../../components/button-class";
 import { formatDate } from "../../datetime";
-import { StatusBadge, VisibilityBadge } from "./badges";
+import { StatusBadge, SuspendedOwnerBadge, VisibilityBadge } from "./badges";
 import { type ProgramItem, typeNames } from "./program";
 import { ProgramIcon } from "./ProgramIcon";
 
@@ -74,6 +74,7 @@ export function ProgramCard({
         <p className="flex flex-wrap gap-2">
           <StatusBadge status={program.status} />
           {showVisibility && <VisibilityBadge visibility={program.visibility} />}
+          {!mine && program.owner.suspended && <SuspendedOwnerBadge />}
         </p>
         <div className="flex flex-wrap items-center justify-between gap-x-4">
           <p className="text-caption text-muted">

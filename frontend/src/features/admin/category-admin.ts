@@ -3,16 +3,13 @@ import { z } from "zod";
 
 import { api } from "../../api/client";
 import { isNotFound, isOutcomeUnknown } from "../../api/errors";
+import type { Notice } from "../../components/StatusNotice";
 import { maxCharacters, requiredText } from "../auth/fields";
 import { confirmMember } from "../auth/session";
 import { categoriesQuery, type Category } from "../programs/category";
 import { type ProgramList, programsKey } from "../programs/program";
 
-/** 화면 위에 보여 주는 결과 */
-export interface Notice {
-  message: string;
-  tone?: "success" | "info";
-}
+export type { Notice };
 
 export const goneNotice: Notice = { message: "이미 삭제된 분류입니다.", tone: "info" };
 

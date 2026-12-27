@@ -80,6 +80,18 @@ export const routes: RouteObject[] = [
                 Component: RequireAdmin,
                 children: [
                   {
+                    path: "admin/members",
+                    lazy: async () => ({
+                      Component: (await import("./pages/MembersPage")).MembersPage,
+                    }),
+                  },
+                  {
+                    path: "admin/programs",
+                    lazy: async () => ({
+                      Component: (await import("./pages/AdminProgramsPage")).AdminProgramsPage,
+                    }),
+                  },
+                  {
                     path: "admin/categories",
                     lazy: async () => ({
                       Component: (await import("./pages/CategoriesPage")).CategoriesPage,

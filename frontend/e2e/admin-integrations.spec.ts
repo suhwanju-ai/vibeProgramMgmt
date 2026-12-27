@@ -108,10 +108,10 @@ test("ModelDock을 시험하고 저장하며, 다른 주소에는 키를 다시 
       const toggle = menu.getByRole("button", { name: "관리" });
       await toggle.focus();
       await page.keyboard.press("Enter");
-      await expect(menu.getByRole("link", { name: "분류 관리" })).toBeInViewport({ ratio: 1 });
+      await expect(menu.getByRole("link", { name: "회원 관리" })).toBeInViewport({ ratio: 1 });
       await expectNoHorizontalScroll(page);
       await page.keyboard.press("Tab");
-      await expect(menu.getByRole("link", { name: "분류 관리" })).toBeFocused();
+      await expect(menu.getByRole("link", { name: "회원 관리" })).toBeFocused();
       await page.keyboard.press("Escape");
       await expect(toggle).toBeFocused();
       await expect(menu.getByRole("link", { name: "분류 관리" })).toBeHidden();

@@ -86,6 +86,8 @@ const CODES_WITHOUT_REQUEST_ID = new Set([
   "IMPORT_DAILY_LIMIT",
   "IMPORT_NOT_AWAITING_CONSENT",
   "PRIVATE_SOURCE_CONFIRM_REQUIRED",
+  "LAST_ADMIN",
+  "MAIL_CONFIGURED",
 ]);
 
 /** UX 스펙 3.5의 공통 문구. API 오류가 아니면 기술적인 내용을 숨긴다. */

@@ -183,6 +183,8 @@ export function ProgramFilters({
 
 interface AppliedConditionsProps {
   conditions: Conditions;
+  /** 등록자 조건에 보일 이름 */
+  ownerName?: string;
   onChange: Change;
   onClear: () => void;
   /** 지운 뒤 초점을 둘 조건이 없을 때 */
@@ -192,17 +194,19 @@ interface AppliedConditionsProps {
 /** 적용한 조건. 검색어는 입력란에 그대로 보이므로 넣지 않는다. */
 export function AppliedConditions({
   conditions,
+  ownerName = "선택한 회원",
   onChange,
   onClear,
   onFocusLost,
 }: AppliedConditionsProps) {
   const listRef = useRef<HTMLUListElement>(null);
-  const { type, status, visibility, category_id, tags } = conditions;
+  const { type, status, visibility, category_id, owner_id, tags } = conditions;
   const { selectedName } = useCategories(category_id);
 
   const items: { key: string; label: string; name: string; rest: Partial<Conditions> }[] = [];
   const push = (key: string, label: string, name: string, rest: Partial<Conditions>) =>
     items.push({ key, label, name, rest });
+  if (owner_id) push("owner", "등록자", ownerName, { owner_id: "" });
   if (type) push("type", "종류", typeNames[type], { type: "" });
   if (status) push("status", "상태", statusNames[status], { status: "" });
   if (visibility) {

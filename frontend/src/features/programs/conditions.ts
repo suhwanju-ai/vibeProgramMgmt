@@ -18,6 +18,8 @@ export interface Conditions {
   /** 내 프로그램에서만 쓴다. */
   visibility: Visibility | "";
   category_id: string;
+  /** 프로그램 관리에서만 쓴다. */
+  owner_id: string;
   tags: string[];
   sort: "updated" | "name";
   page: number;
@@ -29,6 +31,7 @@ export const noConditions: Conditions = {
   status: "",
   visibility: "",
   category_id: "",
+  owner_id: "",
   tags: [],
   sort: "updated",
   page: 1,
@@ -58,37 +61,51 @@ export function addTag(tags: string[], text: string): { tags: string[] } | { pro
   return { tags: [...tags, tag] };
 }
 
-const oneOf = <T extends string>(values: readonly T[], value: string | null): T | "" =>
+export const oneOf = <T extends string>(values: readonly T[], value: string | null): T | "" =>
   values.find((item) => item === value) ?? "";
+
+/** 지나치게 긴 검색어는 보내지 않는다. */
+export function parseQuery(params: URLSearchParams): string {
+  const q = cleanText(params.get("q") ?? "");
+  return countCharacters(q) > MAX_QUERY ? "" : q;
+}
+
+export function parsePage(params: URLSearchParams): number {
+  const page = params.get("page") ?? "";
+  return /^[1-9]\d{0,8}$/.test(page) ? Number(page) : 1;
+}
+
+/** API가 주는 ID와 글자 그대로 비교하므로 소문자로 맞춘다. */
+function parseId(value: string | null): string {
+  return value !== null && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
+    ? value.toLowerCase()
+    : "";
+}
 
 /** 틀린 값과 이 목록에서 쓰지 않는 조건은 없는 것으로 본다. */
 export function parseConditions(
   params: URLSearchParams,
   scope: ListScope = "all",
 ): Conditions {
-  const q = cleanText(params.get("q") ?? "");
-  const categoryId = params.get("category_id") ?? "";
-  const page = params.get("page") ?? "";
   return {
-    q: countCharacters(q) > MAX_QUERY ? "" : q,
+    q: parseQuery(params),
     type: oneOf(programTypes, params.get("type")),
     status: oneOf(programStatuses, params.get("status")),
     visibility: scope === "mine" ? oneOf(visibilities, params.get("visibility")) : "",
-    category_id: /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(categoryId)
-      ? categoryId.toLowerCase() // API가 주는 ID와 글자 그대로 비교한다.
-      : "",
+    category_id: parseId(params.get("category_id")),
+    owner_id: scope === "admin" ? parseId(params.get("owner_id")) : "",
     tags: params.getAll("tag").reduce<string[]>((tags, value) => {
       const result = addTag(tags, value);
       return "tags" in result ? result.tags : tags;
     }, []),
     sort: params.get("sort") === "name" ? "name" : "updated",
-    page: /^[1-9]\d{0,8}$/.test(page) ? Number(page) : 1,
+    page: parsePage(params),
   };
 }
 
 /** 주소와 API가 함께 쓰는 쿼리. 기본값은 뺀다. 조건이 없으면 빈 글자다. */
 export function toSearch(conditions: Partial<Conditions>): string {
-  const { q, type, status, visibility, category_id, tags, sort, page } = {
+  const { q, type, status, visibility, category_id, owner_id, tags, sort, page } = {
     ...noConditions,
     ...conditions,
   };
@@ -98,13 +115,18 @@ export function toSearch(conditions: Partial<Conditions>): string {
   if (status) params.set("status", status);
   if (visibility) params.set("visibility", visibility);
   if (category_id) params.set("category_id", category_id);
+  if (owner_id) params.set("owner_id", owner_id);
   for (const tag of tags) params.append("tag", tag);
   if (sort !== "updated") params.set("sort", sort);
   if (page > 1) params.set("page", String(page));
   return params.size > 0 ? `?${params}` : "";
 }
 
-const listPaths: Record<ListScope, string> = { all: "/", mine: "/my/programs" };
+const listPaths: Record<ListScope, string> = {
+  all: "/",
+  mine: "/my/programs",
+  admin: "/admin/programs",
+};
 
 export const programsPath = (conditions: Partial<Conditions>, scope: ListScope = "all") =>
   `${listPaths[scope]}${toSearch(conditions)}`;

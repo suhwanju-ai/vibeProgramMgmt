@@ -9,7 +9,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from app.access import can_edit, visible_to
+import app.services.programs as programs_service
+from app.access import can_edit, owner_suspended, visible_to
 from app.models import Program, User, UserSession, UserStatus, Visibility, utcnow
 from app.security import hash_token, new_token
 from app.services.sessions import SESSION_LIFETIME
@@ -127,6 +128,7 @@ def test_read_table(world: World, owner_status: UserStatus, who: str, expected: 
             assert body["visibility"] == visibility
             assert body["can_edit"] is (who in ("owner", "admin"))
             assert body["is_owner"] is (who == "owner")
+            assert body["owner"]["suspended"] is (owner_status == "suspended")
         else:
             assert_error(response, 404, "NOT_FOUND", {})
             assert without_request_id(response) == unknown
@@ -281,3 +283,72 @@ def test_malformed_id_is_not_found(world: World) -> None:
         client.delete(f"{PROGRAMS}/not-a-uuid"),
     ):
         assert_error(response, 404, "NOT_FOUND", {})
+
+
+# --- 소유자의 정지 여부 (4단계 계약 5.1) ---
+
+
+def test_only_admin_sees_that_the_owner_is_suspended(world: World) -> None:
+    clients = {who: world.client(who) for who in world.users}
+
+    def flags(who: str) -> set[bool]:
+        """목록과 상세에서 `who`에게 보이는 모든 `owner.suspended`."""
+        items = clients[who].get(PROGRAMS).json()["items"]
+        details = [clients[who].get(f"{PROGRAMS}/{item['id']}").json() for item in items]
+        assert all(item["owner"].keys() == {"name", "suspended"} for item in items + details)
+        return {item["owner"]["suspended"] for item in items + details}
+
+    assert {who: flags(who) for who in clients} == dict.fromkeys(clients, {False})
+    world.suspend_owner()
+    # 관리자가 아니면 값은커녕 프로그램도 보이지 않는다.
+    hidden: set[bool] = set()
+    expected = {"visitor": hidden, "other": hidden, "owner": hidden, "admin": {True}}
+    assert {who: flags(who) for who in clients} == expected
+    url = f"{PROGRAMS}/{world.programs['public']}"
+    before = clients["admin"].get(url).json()
+    body = {"expected_updated_at": before["updated_at"], "summary": "바꿈"}
+    assert clients["admin"].patch(url, json=body).json()["owner"]["suspended"] is True
+
+    set_values(world.session_factory, User, status="active")
+    assert {who: flags(who) for who in clients} == dict.fromkeys(clients, {False})
+
+
+def test_admins_own_programs_are_not_suspended(world: World) -> None:
+    admin_id = world.users["admin"]
+    assert admin_id
+    program_id = add_program(world.session_factory, admin_id)
+    world.suspend_owner()
+    admin = world.client("admin")
+    [mine] = admin.get("/api/me/programs").json()["items"]
+    assert (mine["id"], mine["owner"]["suspended"]) == (str(program_id), False)
+    found = {item["id"]: item["owner"]["suspended"] for item in admin.get(PROGRAMS).json()["items"]}
+    assert found == {str(program_id): False} | {str(id): True for id in world.programs.values()}
+
+
+def test_suspension_during_a_request_is_not_revealed(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """수정을 저장한 뒤 응답을 만들기 전에 정지되어도 소유자에게 드러나지 않는다."""
+    owner = world.client("owner")
+    url = f"{PROGRAMS}/{world.programs['public']}"
+    before = owner.get(url).json()
+    update_program = programs_service.update_program
+
+    def then_suspend(*args: Any, **kwargs: Any) -> Program:
+        program = update_program(*args, **kwargs)
+        world.suspend_owner()
+        return program
+
+    monkeypatch.setattr(programs_service, "update_program", then_suspend)
+    body = {"expected_updated_at": before["updated_at"], "summary": "바꿈"}
+    response = owner.patch(url, json=body)
+    assert (response.status_code, response.json()["owner"]["suspended"]) == (200, False)
+    with world.session_factory() as session:
+        assert session.get_one(User, world.users["owner"]).status == "suspended"
+
+
+@pytest.mark.parametrize("status", get_args(UserStatus))
+def test_owner_suspended_rule(status: UserStatus) -> None:
+    assert owner_suspended(User(role="admin"), status) is (status == "suspended")
+    assert owner_suspended(User(role="member"), status) is False
+    assert owner_suspended(None, status) is False

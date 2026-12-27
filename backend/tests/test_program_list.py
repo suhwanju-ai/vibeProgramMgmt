@@ -101,6 +101,7 @@ def test_read_table(world: World, owner_status: UserStatus, who: str, expected: 
         assert body["total"] == len(body["items"]) == len(expected), params
         for item in body["items"]:
             assert item["can_edit"] is (who in ("owner", "admin"))
+            assert item["owner"]["suspended"] is (owner_status == "suspended")
             assert item["tags"] == sorted(["공통", f"{item['visibility']} 태그"])
         # 쪽을 나누거나 마지막 쪽을 넘겨도 볼 수 없는 프로그램의 수가 섞이지 않는다.
         assert listed(client, **params, size=1)["total"] == len(expected)
@@ -169,7 +170,7 @@ def test_item_shape(
         "summary": "사진 정리",
         "status": "operating",
         "visibility": "private",
-        "owner": {"name": owner_name},
+        "owner": {"name": owner_name, "suspended": False},
         "category": {"id": str(category_id), "name": "유틸리티"},
         "tags": ["사진", "정리"],
         "icon_id": detail["icon"]["id"],

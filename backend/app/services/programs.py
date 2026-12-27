@@ -28,6 +28,7 @@ from app.models import (
     ProgramType,
     Tag,
     User,
+    UserStatus,
     Visibility,
     utcnow,
 )
@@ -57,6 +58,7 @@ class ListedProgram:
 
     program: Program
     owner_name: str
+    owner_status: UserStatus
     category_name: str | None
     icon_id: uuid.UUID | None
     tags: list[str]
@@ -119,7 +121,7 @@ def list_programs(
         raiseload=True,
     )
     rows = session.execute(
-        select(Program, User.name, Category.name, ProgramFile.id)
+        select(Program, User.name, User.status, Category.name, ProgramFile.id)
         .join(User, User.id == Program.owner_id)
         .outerjoin(Category, Category.id == Program.category_id)
         # 아이콘은 프로그램마다 하나뿐이라 행이 늘어나지 않는다.
@@ -142,8 +144,8 @@ def list_programs(
     ):
         names[program_id].append(name)
     items = [
-        ListedProgram(program, owner_name, category_name, icon_id, names[program.id])
-        for program, owner_name, category_name, icon_id in rows
+        ListedProgram(program, owner_name, owner_status, category_name, icon_id, names[program.id])
+        for program, owner_name, owner_status, category_name, icon_id in rows
     ]
     return items, total
 

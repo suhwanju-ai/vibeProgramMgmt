@@ -86,7 +86,8 @@ export interface ProgramInput {
 /** API 계약 3.1. 분류는 ID로 보내고, 이름과 함께 받는다. */
 export interface Program extends Omit<ProgramInput, "category_id"> {
   id: string;
-  owner: { name: string };
+  /** `suspended`는 등록한 회원이 정지되어 관리자만 볼 수 있다는 뜻이다 (4단계 API 계약 5.1). */
+  owner: { name: string; suspended: boolean };
   category: { id: string; name: string } | null;
   icon: ProgramFile | null;
   screenshots: ProgramFile[];
@@ -136,10 +137,15 @@ export const programQuery = (id: string) =>
     queryFn: ({ client, signal }) => fetchProgram(client, id, signal),
   });
 
-/** 볼 수 있는 모든 프로그램(`/`)과 본인이 등록한 프로그램(`/my/programs`) */
-export type ListScope = "all" | "mine";
+/** 볼 수 있는 모든 프로그램(`/`), 본인이 등록한 프로그램(`/my/programs`), 프로그램 관리(`/admin/programs`) */
+export type ListScope = "all" | "mine" | "admin";
 
-const listEndpoints = { all: "/api/programs", mine: "/api/me/programs" } as const;
+const listEndpoints = {
+  all: "/api/programs",
+  mine: "/api/me/programs",
+  // 관리자에게는 같은 API가 모든 프로그램을 준다.
+  admin: "/api/programs",
+} as const;
 
 /** `search`는 `toSearch`가 만든 쿼리다. */
 export const programsQuery = (scope: ListScope, search: string) =>
