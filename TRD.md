@@ -581,7 +581,7 @@ GitHub와 ModelDock 오류는 HTTP 오류가 아니라 작업의 `error_code`로
 
 - 저장할 때 모든 주소가 `http` 또는 `https`인지 검사합니다. `javascript:` 같은 주소가 링크로 표시되는 일을 막습니다.
 - 종류에 맞지 않는 항목은 저장할 때 비웁니다.
-- `import_job_id`는 본인의 `succeeded`, `partial` 작업만 받으며, `PATCH`는 그 작업의 `program_id`도 같아야 합니다. 비공개 저장소의 작업이면 `source_private`를 `true`로 기록합니다. 공개 저장소의 작업이면 새 등록은 `false`로, 수정은 저장할 `github_url`이 작업의 주소와 같을 때만 `false`로 바꿉니다.
+- `import_job_id`는 본인의 `succeeded`, `partial` 작업만 받으며, `PATCH`는 그 작업의 `program_id`도 같아야 합니다. 비공개 저장소의 작업이면 `source_private`를 `true`로 기록합니다. 공개 저장소의 작업이면 새 등록은 `false`로 두고, 수정은 `false`로 바꾸지 않습니다. 주소를 바꿔 다시 정리해도 비공개 내용이 남아 있을 수 있기 때문입니다.
 - 저장한 뒤의 공개 범위가 `private`이 아니면서, 비공개 저장소의 작업을 쓰거나 `source_private`인 프로그램의 공개 범위를 넓히면 `confirm_private_source: true`가 필요합니다. 없으면 `409 PRIVATE_SOURCE_CONFIRM_REQUIRED`입니다.
 - 볼 수 있는 프로그램 중 같은 GitHub 주소가 있으면 `409 DUPLICATE_GITHUB_URL`과 그 프로그램을 알려 줍니다. `confirm_duplicate: true`면 저장합니다(P-5).
 - `PATCH`는 `expected_updated_at`을 받습니다. 그 사이 다른 사람이 고쳤으면 `409 EDIT_CONFLICT`입니다.

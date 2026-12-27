@@ -18,6 +18,8 @@ const answer = {
   program_type: "local",
 };
 
+const ASK = "동의가 필요합니다. 비공개 저장소의 내용을 보내기 전에 확인해 주세요.";
+
 let admin: APIRequestContext;
 let fake: Server;
 /** 가짜 ModelDock이 받은 요청 수 */
@@ -183,9 +185,7 @@ test("실패와 비공개는 까닭을 알리고 다시 시도할 수 있다", a
 
   await github(page).fill(repo("private"));
   await button(page, "자동 정리").click();
-  await expect(live(page)).toHaveText(
-    "비공개 저장소는 아직 자동 정리할 수 없습니다. 직접 입력해 등록해 주세요.",
-  );
+  await expect(live(page)).toHaveText(ASK);
   await expectNoHorizontalScroll(page);
   expect(received).toBe(0);
   await expect(page.getByLabel("이름")).toHaveValue("직접 쓴 이름");
@@ -218,6 +218,92 @@ test("기다리지 않기로 한 결과는 채우지 않고, 다른 저장소는
   await expect(page.getByLabel("한 줄 소개")).toHaveValue("Photo organizer");
   await expect(button(page, "다시 시도")).toBeVisible();
   await expectNoHorizontalScroll(page);
+});
+
+/** 이슈 #20 완료 조건 */
+test("비공개 저장소는 동의한 뒤에만 보내고, 그 내용을 공개할 때마다 확인받는다", async ({
+  page,
+}) => {
+  test.slow();
+  const url = repo("private");
+  await page.goto("/programs/new");
+  await github(page).fill(url);
+  await button(page, "자동 정리").click();
+  await expect(live(page)).toHaveText(ASK);
+  await expect(panel(page).getByText(url)).toBeVisible();
+  await expect(
+    panel(page).getByText("동의하기 전에는 이 저장소의 내용을 더 읽거나 보내지 않습니다."),
+  ).toBeVisible();
+  await expectNoHorizontalScroll(page);
+
+  // 새로고침해도 다시 묻고, 묻는 동안에는 보내지 않는다.
+  await page.reload();
+  await expect(live(page)).toHaveText(ASK);
+  expect(received).toBe(0);
+
+  await button(page, "동의하고 정리하기").click();
+  await expect(live(page)).toHaveText("정리하는 중");
+  await expect(page.getByRole("heading", { name: "GitHub로 초안 만들기" })).toBeFocused();
+  release();
+  await expect(live(page)).toHaveText("초안을 채웠습니다. 내용을 확인한 뒤 등록해 주세요.");
+  expect(received).toBe(1);
+
+  const name = `비공개 내용 ${Date.now()}`;
+  await page.getByLabel("이름").fill(name);
+  await page.getByLabel("상태").selectOption({ label: "운영 중" });
+  const visibility = page.getByRole("radiogroup", { name: "공개 범위" });
+  await expect(visibility).toHaveAccessibleDescription(
+    /비공개 저장소에서 정리한 내용이 들어 있습니다/,
+  );
+  await page.getByRole("radio", { name: "회원 공개" }).check();
+  await button(page, "프로그램 등록").click();
+  const dialog = page.getByRole("dialog", { name: "비공개 저장소의 내용을 공개할까요?" });
+  await expect(dialog).toContainText("등록하면 로그인한 회원이 저장소 주소와 정리한 내용을");
+  await expect(dialog.getByRole("button", { name: "취소" })).toBeFocused();
+  await expectNoHorizontalScroll(page);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("radio", { name: "회원 공개" })).toBeFocused();
+
+  await button(page, "프로그램 등록").click();
+  await dialog.getByRole("button", { name: "확인하고 등록" }).click();
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+
+  // 저장한 뒤에도 더 넓힐 때는 다시 묻고, 다른 수정에서는 묻지 않는다.
+  const detail = page.url();
+  await page.goto(`${detail}/edit`);
+  await page.getByLabel("한 줄 소개").fill("고친 소개");
+  await button(page, "저장").click();
+  await expect(page.getByText("저장했습니다.")).toBeVisible();
+  await page.goto(`${detail}/edit`);
+  await page.getByRole("radio", { name: "전체 공개" }).check();
+  await button(page, "저장").click();
+  await expect(dialog).toContainText("저장하면 로그인하지 않은 사람도");
+  await dialog.getByRole("button", { name: "확인하고 저장" }).click();
+  await expect(page.getByText("저장했습니다.")).toBeVisible();
+  await expect(page).toHaveURL(detail);
+});
+
+test("동의하지 않으면 보내지 않고 직접 입력해 확인 없이 등록한다", async ({ page }) => {
+  await page.goto("/programs/new");
+  await github(page).fill(repo("private"));
+  await button(page, "자동 정리").click();
+  await expect(live(page)).toHaveText(ASK);
+  await button(page, "동의하지 않고 직접 입력").click();
+  await expect(live(page)).toHaveText("자료를 보내지 않았습니다. 직접 입력해 등록해 주세요.");
+  await expect(page.getByRole("radio", { name: "웹사이트" })).toBeFocused();
+  await expect(page).toHaveURL(/\/programs\/new$/);
+  expect(received).toBe(0);
+
+  const name = `직접 입력 ${Date.now()}`;
+  await page.getByRole("radio", { name: "로컬 프로그램" }).check();
+  await page.getByLabel("이름").fill(name);
+  await page.getByLabel("한 줄 소개").fill("직접 쓴 소개");
+  await page.getByLabel("상태").selectOption({ label: "운영 중" });
+  await page.getByRole("radio", { name: "회원 공개" }).check();
+  await button(page, "프로그램 등록").click();
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  expect(received).toBe(0);
 });
 
 /** 이슈 #19 완료 조건 */

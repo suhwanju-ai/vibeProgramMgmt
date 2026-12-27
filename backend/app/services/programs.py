@@ -14,10 +14,10 @@ from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.dialects.mysql import insert
 from sqlalchemy.orm import Session, load_only
 
-from app.access import find_editable_program, lock_member, visible_to
+from app.access import find_editable_program, find_import_to_save, lock_member, visible_to
 from app.db import run_transaction
 from app.errors import AppError, ErrorCode
-from app.inputs import NO_CATEGORY
+from app.inputs import NO_CATEGORY, NO_IMPORT
 from app.models import (
     Category,
     DeletedFile,
@@ -36,6 +36,7 @@ from app.services.github import parse_github_url
 ProgramSort = Literal["updated", "name"]
 
 MAX_DUPLICATES_SHOWN = 5
+VISIBILITY_ORDER: tuple[Visibility, ...] = ("private", "members", "public")  # 좁은 순서
 NO_STORE_URLS = {"google_play": None, "app_store": None, "other": None}
 # 종류에 맞지 않아 저장할 때 비우는 항목 [K-15]
 CLEARED_BY_TYPE: dict[str, dict[str, Any]] = {
@@ -153,15 +154,21 @@ def create_program(
     owner_id: uuid.UUID,
     values: Mapping[str, Any],
     tags: list[str],
+    import_job_id: uuid.UUID | None,
     confirm_duplicate: bool,
+    confirm_private_source: bool,
 ) -> Program:
     """`values`에는 등록할 때 받는 항목이 모두 있어야 한다."""
 
     def create(session: Session) -> Program:
         owner = lock_member(session, owner_id)
+        from_private = _is_from_private(session, owner, import_job_id, None)
         resolved = _resolve(session, values, None)
+        resolved["source_private"] = from_private
         if not confirm_duplicate:
             _check_duplicate(session, owner, resolved.get("github_url"), None)
+        if not confirm_private_source:
+            _check_private_source(resolved["visibility"], None, from_private)
         now = utcnow()
         program = Program(owner_id=owner_id, created_at=now, updated_at=now, **resolved)
         session.add(program)
@@ -180,7 +187,9 @@ def update_program(
     expected_updated_at: datetime,
     values: Mapping[str, Any],
     tags: list[str] | None,
+    import_job_id: uuid.UUID | None,
     confirm_duplicate: bool,
+    confirm_private_source: bool,
 ) -> Program:
     """`values`에 있는 항목만 바꾼다. `tags`가 None이면 태그는 그대로 둔다."""
 
@@ -190,11 +199,18 @@ def update_program(
             # 분류 삭제는 분류, 그 분류의 프로그램 순으로 잠근다. 프로그램을 먼저 잠그면 엇갈린다.
             _lock_category(session, category_id)
         program = find_editable_program(session, actor, program_id, for_update=True)
+        from_private = _is_from_private(session, actor, import_job_id, program)
         resolved = _resolve(session, values, program)
+        if from_private:
+            # 공개 저장소를 다시 정리해도 되돌리지 않는다. 앞서 넣은 비공개 내용이 남을 수 있다.
+            resolved["source_private"] = True
         if program.updated_at != expected_updated_at:
             raise AppError(ErrorCode.EDIT_CONFLICT)
         if not confirm_duplicate:
             _check_duplicate(session, actor, resolved.get("github_url"), program.github_url)
+        if not confirm_private_source:
+            visibility = resolved.get("visibility", program.visibility)
+            _check_private_source(visibility, program, from_private)
 
         changed = tags is not None and _save_tags(session, program.id, tags)
         for name, value in resolved.items():
@@ -249,6 +265,31 @@ def _resolve(
     if result.get("github_url"):
         result["github_url"] = normalize_github_url(result["github_url"])
     return result | CLEARED_BY_TYPE[program_type]
+
+
+def _is_from_private(
+    session: Session, member: User, import_job_id: uuid.UUID | None, program: Program | None
+) -> bool:
+    """이 저장에 비공개 저장소의 초안을 썼는지. 쓸 수 없는 작업이면 422다."""
+    if not import_job_id:
+        return False
+    job = find_import_to_save(session, member, import_job_id, program)
+    if not job:
+        raise AppError(ErrorCode.VALIDATION_ERROR, fields={"import_job_id": NO_IMPORT})
+    return job.is_private is not False  # 모르면 공개로 보지 않는다.
+
+
+def _check_private_source(
+    visibility: Visibility, current: Program | None, from_private: bool
+) -> None:
+    """비공개 저장소의 내용을 볼 수 있는 사람이 늘어나면 확인을 받는다 (계약 4.5)."""
+    if visibility == "private":
+        return
+    is_wider = current is not None and (
+        VISIBILITY_ORDER.index(visibility) > VISIBILITY_ORDER.index(current.visibility)
+    )
+    if from_private or (current and current.source_private and is_wider):
+        raise AppError(ErrorCode.PRIVATE_SOURCE_CONFIRM_REQUIRED)
 
 
 def _has_installer(session: Session, program_id: uuid.UUID) -> bool:

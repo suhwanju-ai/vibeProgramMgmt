@@ -1255,6 +1255,50 @@ describe("동시 수정 충돌", () => {
   });
 });
 
+describe("비공개 저장소의 내용으로 만든 프로그램의 공개 범위를 넓힐 때", () => {
+  const refused = () => errorResponse(409, "PRIVATE_SOURCE_CONFIRM_REQUIRED");
+
+  it("확인하면 같은 값에 확인을 더해 다시 저장하고, 작업은 보내지 않는다", async () => {
+    const { calls } = await openEdit({ [PATCH]: [refused, found({ visibility: "members" })] });
+    await userEvent.click(radio("회원 공개"));
+    await userEvent.click(button("저장"));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(
+      "저장하면 로그인한 회원이 저장소 주소와 정리한 내용을 볼 수 있습니다.",
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await userEvent.click(button("확인하고 저장"));
+    await heading("MyTool");
+    const body = { visibility: "members", expected_updated_at: program.updated_at };
+    expect(sentBody(calls, "PATCH")).toEqual([body, { ...body, confirm_private_source: true }]);
+  });
+
+  it("취소하면 입력을 남기고 공개 범위로 간다", async () => {
+    const { calls } = await openEdit({ [PATCH]: [refused] });
+    await userEvent.click(radio("전체 공개"));
+    await userEvent.click(button("저장"));
+    await screen.findByRole("dialog");
+    expect(button("취소")).toHaveFocus();
+    await userEvent.click(button("취소"));
+    expect(radio("전체 공개")).toHaveFocus();
+    expect(radio("전체 공개")).toBeChecked();
+    expect(sentBody(calls, "PATCH")).toHaveLength(1);
+  });
+
+  it("확인한 저장이 충돌하면 대화 상자를 닫고 충돌을 알린다", async () => {
+    await openEdit({
+      [GET]: [found(), found({ name: "남이 바꾼 이름", updated_at: "2026-12-25T11:00:00.000Z" })],
+      [PATCH]: [refused, () => errorResponse(409, "EDIT_CONFLICT")],
+    });
+    await userEvent.click(radio("전체 공개"));
+    await userEvent.click(button("저장"));
+    await userEvent.click(await screen.findByRole("button", { name: "확인하고 저장" }));
+    expect(await screen.findByRole("alert")).toHaveFocus();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
 describe("같은 GitHub 주소", () => {
   const URL_A = "https://github.com/example/mytool";
   const URL_B = "https://github.com/example/other";

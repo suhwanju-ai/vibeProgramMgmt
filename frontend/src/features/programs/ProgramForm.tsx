@@ -45,6 +45,7 @@ import {
   fetchProgram,
   type FileKind,
   findDuplicates,
+  needsPrivateSourceConfirm,
   operatingSystems,
   osNames,
   type Program,
@@ -137,6 +138,10 @@ interface SaveRequest {
   values: ProgramFormValues;
   /** `values`의 GitHub 주소가 겹쳐도 된다고 회원이 확인했는지 */
   confirmed: boolean;
+  /** 이 값과 작업으로 비공개 저장소의 내용이 공개됨을 회원이 확인했는지 */
+  privateConfirmed: boolean;
+  /** 양식을 채운 초안의 작업 */
+  importJobId: string | undefined;
 }
 
 /** 입력할 때마다 양식 전체를 다시 그리지 않게 따로 둔다. */
@@ -180,6 +185,8 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
   const [unchanged, setUnchanged] = useState(false);
   /** 종류를 바꾸면 지워지는 값이 있어 묻는 중. 그 앞에서 확인한 GitHub 주소를 들고 있는다. */
   const [typeQuestion, setTypeQuestion] = useState<{ confirmedUrl?: string }>();
+  /** 비공개 저장소의 내용이 공개되어 묻는 중. 확인하면 이 요청을 그대로 다시 보낸다 (UX 스펙 6장). */
+  const [privateQuestion, setPrivateQuestion] = useState<SaveRequest>();
   const [serverErrors, setServerErrors] = useState(0);
 
   // 되살린 기준값은 옛것일 수 있으므로 파일은 방금 받은 내용으로 시작한다.
@@ -228,19 +235,24 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
   const leaveLoses = useRef({ uploads: false, input: false });
 
   const mutation = useMutation({
-    mutationFn: async ({ values, confirmed }: SaveRequest): Promise<Program> => {
+    mutationFn: async (request: SaveRequest): Promise<Program> => {
+      const { values, confirmed, privateConfirmed, importJobId } = request;
       requested.current = false;
       await assertSameMember(queryClient, memberId);
       requested.current = true;
-      const confirmation = confirmed ? { confirm_duplicate: true as const } : {};
-      if (!base) return createProgram({ ...inputFor(values), ...confirmation });
+      const options = {
+        ...(confirmed && { confirm_duplicate: true as const }),
+        ...(privateConfirmed && { confirm_private_source: true as const }),
+        ...(importJobId && { import_job_id: importJobId }),
+      };
+      if (!base) return createProgram({ ...inputFor(values), ...options });
       const changes = changesFor(base, values, unsettled);
       const affected = affectedKeys(base, values, changes);
       inFlight.current = affected;
       try {
         return await updateProgram(base.id, {
           ...changes,
-          ...confirmation,
+          ...options,
           expected_updated_at: base.updated_at,
         });
       } catch (error) {
@@ -272,7 +284,8 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
     memberId,
     form,
     enabled: !base,
-    paused: pending,
+    // 묻는 동안 초안이 채워지면 물은 내용과 달라진다.
+    paused: pending || privateQuestion !== undefined,
     restored: draft?.imported,
     // 앞의 안내는 자동 정리가 바꾸기 전 주소의 것이다.
     onFilled: () => {
@@ -392,7 +405,6 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
   /** `confirmedUrl`은 겹쳐도 된다고 회원이 확인한 GitHub 주소. 지금 입력과 다르면 확인으로 보지 않는다. */
   function send(confirmedUrl?: string) {
     if (sending.current) return;
-    sending.current = true;
     // 보내는 동안 막히는 라디오나 사라지는 알림에 초점이 있으면 잃지 않게 옮긴다.
     const focused = document.activeElement;
     if (
@@ -404,7 +416,18 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
     const values = getValues();
     const confirmed =
       confirmedUrl !== undefined && cleanValues(values).github_url === confirmedUrl;
-    mutation.mutate({ values, confirmed }, {
+    save({
+      values,
+      confirmed,
+      privateConfirmed: false,
+      importJobId: importer.readSourceJob()?.id,
+    });
+  }
+
+  function save(request: SaveRequest) {
+    sending.current = true;
+    const { values } = request;
+    mutation.mutate(request, {
       onSuccess: (result) => {
         if (base && fileControl.isUploading()) {
           stayAfterSave(result, values);
@@ -424,6 +447,7 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
       },
       onError: (error) => {
         sending.current = false;
+        if (needsPrivateSourceConfirm(error)) setPrivateQuestion(request);
         showFieldErrors(error, visibleFields as FieldPath<ProgramFormValues>[], setError);
         if (isFieldError(error, visibleFields)) setServerErrors((count) => count + 1);
         // 다른 곳에서 설치 파일을 올렸을 수 있다.
@@ -478,6 +502,21 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
     // 대화 상자가 닫혀야 뒤쪽 버튼이 초점을 받을 수 있다.
     flushSync(() => setTypeQuestion(undefined));
     formRef.current?.querySelector<HTMLElement>("[type=submit]")?.focus();
+  }
+
+  function confirmPrivateSource(request: SaveRequest) {
+    // 먼저 보내야 대화 상자를 닫는 사이에 기다리던 초안이 채워지지 않는다.
+    save({ ...request, privateConfirmed: true });
+    flushSync(() => setPrivateQuestion(undefined));
+    formRef.current?.querySelector<HTMLElement>("[type=submit]")?.focus();
+  }
+
+  function cancelPrivateSource() {
+    flushSync(() => {
+      setPrivateQuestion(undefined);
+      mutation.reset();
+    });
+    formRef.current?.querySelector<HTMLElement>("[name=visibility]:checked")?.focus();
   }
 
   function resolveConflict(latest: Program, values: ProgramFormValues, message?: string) {
@@ -591,6 +630,7 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
     error !== null &&
     !conflict &&
     !duplicates &&
+    !needsPrivateSourceConfirm(error) &&
     !(error instanceof MemberChangedError) &&
     !isFieldError(error, visibleFields);
   const title = base ? "프로그램 수정" : "프로그램 등록";
@@ -660,7 +700,7 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
                       code: "NOT_FOUND",
                       message: "삭제되었거나 볼 수 없는 프로그램입니다.",
                     })
-                  : error
+                  : describeLostImport(error)
             }
           >
             {error instanceof ConflictError && (
@@ -761,6 +801,11 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
             radio
             help="관리자는 운영을 위해 비공개 프로그램도 볼 수 있습니다."
             error={errors.visibility?.message}
+            note={
+              importer.readSourceJob()?.isPrivate
+                ? "비공개 저장소에서 정리한 내용이 들어 있습니다. 공개하기 전에 확인해 주세요."
+                : undefined
+            }
           >
             {visibilities.map((value) => (
               <Choice
@@ -955,9 +1000,24 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
           onCancel={closeTypeDialog}
         />
       )}
+      {privateQuestion && (
+        <ConfirmDialog
+          title="비공개 저장소의 내용을 공개할까요?"
+          description={`이 프로그램에는 비공개 저장소에서 정리한 내용이 들어 있습니다. ${base ? "저장하면" : "등록하면"} ${privateQuestion.values.visibility === "public" ? "로그인하지 않은 사람도" : "로그인한 회원이"} 저장소 주소와 정리한 내용을 볼 수 있습니다.`}
+          confirmLabel={base ? "확인하고 저장" : "확인하고 등록"}
+          onConfirm={() => confirmPrivateSource(privateQuestion)}
+          onCancel={cancelPrivateSource}
+        />
+      )}
       {leaveDialog}
     </div>
   );
+}
+
+/** 초안의 작업을 가리키는 입력란이 없으므로 그 문구를 양식 위 알림에 보여 준다. */
+function describeLostImport(error: unknown): unknown {
+  const message = error instanceof ApiError ? error.fields.import_job_id : undefined;
+  return message ? new ApiError({ status: 422, code: "VALIDATION_ERROR", message }) : error;
 }
 
 /** 고른 종류에 맞지 않아 저장되지 않는 값을 저장하기 전에 알린다. */

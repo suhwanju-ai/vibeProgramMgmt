@@ -11,7 +11,7 @@ from app.inputs import NotYetAllowed, RequestModel, RequiredGithubUrlText
 from app.models import ImportStatus
 from app.outputs import UtcTime
 from app.services.draft import Draft
-from app.services.importer import MESSAGES, ImportErrorCode, start_import
+from app.services.importer import MESSAGES, ImportErrorCode, consent_import, start_import
 
 router = APIRouter(prefix="/api/imports")
 
@@ -49,6 +49,16 @@ def create_import(
 ) -> StartedImport:
     """작업을 저장하고 바로 답한다. GitHub를 기다리지 않는다."""
     job, remaining = start_import(session, member_id=member.id, github_url=body.github_url)
+    request.app.state.import_worker.wake()
+    return StartedImport(id=job.id, status=job.status, remaining_today=remaining)
+
+
+@router.post("/{import_id}/consent", status_code=202)
+def create_consent(
+    import_id: uuid.UUID, member: CurrentMember, session: SessionDep, request: Request
+) -> StartedImport:
+    """비공개 저장소의 내용을 읽어 ModelDock으로 보내는 데 동의한다 (G-8)."""
+    job, remaining = consent_import(session, member_id=member.id, import_id=import_id)
     request.app.state.import_worker.wake()
     return StartedImport(id=job.id, status=job.status, remaining_today=remaining)
 

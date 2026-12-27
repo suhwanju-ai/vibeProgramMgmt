@@ -188,7 +188,7 @@ def test_empty_strings_become_null(client: TestClient) -> None:
     assert [body[name] for name in names if name != "category_id"] == [None] * 4
 
 
-@pytest.mark.parametrize("name", ["owner_id", "import_job_id", "confirm_private_source"])
+@pytest.mark.parametrize("name", ["owner_id", "source_private"])
 def test_unknown_fields(client: TestClient, name: str) -> None:
     response = client.post(PROGRAMS, json=LOCAL | {name: None})
     assert_invalid(response, **{name: "허용되지 않는 항목입니다."})

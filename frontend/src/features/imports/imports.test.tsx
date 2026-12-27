@@ -171,7 +171,7 @@ describe("시작과 진행", () => {
     expect(posts(calls, "/api/programs")).toEqual([]);
   });
 
-  it("등록할 때 계약에 없는 항목을 보내지 않는다", async () => {
+  it("등록할 때 채운 작업을 함께 보내고, 맞지 않는 항목은 보내지 않는다", async () => {
     const { calls } = await open({
       [GET]: [done()],
       "POST /api/programs": [() => Response.json(program, { status: 201 })],
@@ -191,7 +191,8 @@ describe("시작과 진행", () => {
       tags: ["사진"],
       install_guide: "",
     });
-    expect(sent).not.toHaveProperty("import_job_id");
+    expect(sent).toHaveProperty("import_job_id", ID);
+    expect(sent).not.toHaveProperty("confirm_private_source");
     expect(sent).not.toHaveProperty("website_url");
   });
 
@@ -379,19 +380,371 @@ describe("끝난 뒤", () => {
     expect(button("다시 시도")).toBeInTheDocument();
   });
 
-  it("비공개 저장소면 직접 입력하라고 알리고 확인을 멈춘다", async () => {
-    const { counts } = await open({
-      [GET]: [answer({ status: "awaiting_consent", is_private: true })],
-    });
+});
+
+describe("비공개 저장소 동의", () => {
+  const CONSENT = `POST /api/imports/${ID}/consent`;
+  const ASK = "동의가 필요합니다. 비공개 저장소의 내용을 보내기 전에 확인해 주세요.";
+  const waiting = answer({ status: "awaiting_consent", is_private: true });
+  const agreed =
+    (status = "queued") =>
+    () =>
+      Response.json({ id: ID, status, remaining_today: 18 }, { status: 202 });
+  const consents = (calls: ReturnType<typeof stubApi>["calls"]) =>
+    calls.filter(([path]) => path === `/api/imports/${ID}/consent`);
+  const agree = () => user.click(button("동의하고 정리하기"));
+
+  async function openWaiting(answers: Parameters<typeof stubApi>[0] = {}) {
+    const app = await open({ [GET]: [waiting], ...answers });
     await start();
-    await waitFor(() =>
-      expect(live()).toHaveTextContent(
-        "비공개 저장소는 아직 자동 정리할 수 없습니다. 직접 입력해 등록해 주세요.",
-      ),
-    );
+    await waitFor(() => expect(live()).toHaveTextContent(ASK));
+    return app;
+  }
+
+  it("보내는 자료를 알리고 확인을 멈추며, 누르기 전에는 동의를 보내지 않는다", async () => {
+    const { calls, counts } = await openWaiting();
+    const title = panel().getByRole("heading", {
+      level: 3,
+      name: "비공개 저장소입니다. 내용을 보내도 될까요?",
+    });
+    expect(title.parentElement).toHaveClass("border-warning");
+    expect(panel().getByText(URL_A)).toBeInTheDocument();
+    expect(panel().getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual([
+      "README",
+      "폴더 구조",
+      "의존성 파일 (package.json 등 3개까지)",
+      "저장소 설명",
+    ]);
+    expect(
+      panel().getByText("동의하기 전에는 이 저장소의 내용을 더 읽거나 보내지 않습니다."),
+    ).toBeInTheDocument();
+    expect(panel().queryByText(/아직 이 자료를 읽거나/)).not.toBeInTheDocument();
+    expect(panel().queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(screen.getByText(/^자동 정리: 확인이 필요합니다/)).toBeInTheDocument();
     await wait(6_000);
     expect(counts[GET]).toBe(1);
+    expect(consents(calls)).toEqual([]);
     expect(field("GitHub 주소")).not.toHaveAttribute("readonly");
+  });
+
+  it("동의하면 한 번만 보내고 받은 상태부터 이어서 확인해 채운다", async () => {
+    const { calls } = await openWaiting({
+      [GET]: [waiting, answer({ status: "summarizing", is_private: true }), done({ is_private: true })],
+      [CONSENT]: [agreed()],
+    });
+    const agreeButton = button("동의하고 정리하기");
+    act(() => agreeButton.focus());
+    fireEvent.click(agreeButton);
+    fireEvent.click(agreeButton);
+    await waitFor(() => expect(live()).toHaveTextContent("순서를 기다리는 중"));
+    expect(consents(calls)).toHaveLength(1);
+    expect(consents(calls)[0]![1]?.body).toBeUndefined();
+    expect(screen.getByRole("heading", { name: "GitHub로 초안 만들기" })).toHaveFocus();
+    expect(field("GitHub 주소")).toHaveAttribute("readonly");
+    expect(screen.getByText("오늘 20회 중 19회 남음")).toBeInTheDocument();
+    await wait(2_000);
+    expect(live()).toHaveTextContent("정리하는 중");
+    await wait(2_000);
+    expect(field("이름 필수")).toHaveValue("mytool");
+    expect(posts(calls)).toHaveLength(1);
+  });
+
+  it("보내는 동안 두 버튼과 새 정리를 막는다", async () => {
+    const { calls, router } = await openWaiting({ [CONSENT]: [() => new Promise(() => {})] });
+    await agree();
+    await waitFor(() => expect(live()).toHaveTextContent("동의를 보내는 중…"));
+    await user.click(button("동의하지 않고 직접 입력"));
+    await user.click(button("자동 정리 중…"));
+    expect(router.state.location.search).toBe(`?import=${ID}`);
+    expect(posts(calls)).toHaveLength(1);
+  });
+
+  it("동의하지 않으면 요청 없이 첫 빈 필수 항목으로 가고 주소를 남긴다", async () => {
+    const { calls, router } = await openWaiting();
+    await user.click(screen.getByRole("radio", { name: /^로컬 프로그램/ }));
+    await user.type(field("이름 필수"), "내 이름");
+    const count = calls.length;
+    await user.click(button("동의하지 않고 직접 입력"));
+    expect(live()).toHaveTextContent("자료를 보내지 않았습니다. 직접 입력해 등록해 주세요.");
+    expect(field("한 줄 소개 필수")).toHaveFocus();
+    expect(field("GitHub 주소")).toHaveValue(URL_A);
+    expect(router.state.location.search).toBe("");
+    await wait(4_000);
+    expect(calls).toHaveLength(count);
+  });
+
+  it("종류부터 비었으면 첫 라디오로, 빈 항목이 없으면 영역 제목으로 간다", async () => {
+    await openWaiting();
+    await user.click(button("동의하지 않고 직접 입력"));
+    expect(screen.getAllByRole("radio")[0]).toHaveFocus();
+
+    await user.click(screen.getByRole("radio", { name: /^로컬 프로그램/ }));
+    await user.type(field("이름 필수"), "내 이름");
+    await user.type(field("한 줄 소개 필수"), "소개");
+    await user.selectOptions(screen.getByRole("combobox", { name: "상태 필수" }), "운영 중");
+    await user.click(button("자동 정리"));
+    await user.click(await screen.findByRole("button", { name: "동의하지 않고 직접 입력" }));
+    expect(screen.getByRole("heading", { name: "GitHub로 초안 만들기" })).toHaveFocus();
+  });
+
+  it("동의할 수 없는 작업이면 서버의 문구와 다시 시도를 보여 준다", async () => {
+    const { calls } = await openWaiting({
+      [POST]: [started(), started(ID_2)],
+      [GET_2]: [answer({ id: ID_2 })],
+      [CONSENT]: [() => errorResponse(409, "IMPORT_NOT_AWAITING_CONSENT")],
+    });
+    await agree();
+    await waitFor(() => expect(live()).toHaveTextContent("IMPORT_NOT_AWAITING_CONSENT 문구"));
+    expect(screen.queryByText(/^오류 번호/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "동의하고 정리하기" })).not.toBeInTheDocument();
+    await user.click(button("다시 시도"));
+    await waitFor(() => expect(live()).toHaveTextContent("순서를 기다리는 중"));
+    expect(posts(calls)).toHaveLength(2);
+  });
+
+  it.each([
+    ["연결 실패", offline],
+    ["5xx", () => errorResponse(500, "INTERNAL_ERROR")],
+  ])("%s: 아직 기다리는 작업이면 오류와 버튼을 남긴다", async (_, response) => {
+    const { calls, counts } = await openWaiting({ [CONSENT]: [response, agreed()] });
+    await agree();
+    await waitFor(() => expect(counts[GET]).toBe(2));
+    await waitFor(() => expect(live()).not.toHaveTextContent(/동의를 보내는 중|동의가 필요/));
+    const agreeButton = await screen.findByRole("button", { name: "동의하고 정리하기" });
+    expect(agreeButton).toHaveFocus();
+    await agree();
+    await waitFor(() => expect(live()).toHaveTextContent("순서를 기다리는 중"));
+    expect(consents(calls)).toHaveLength(2);
+  });
+
+  it("응답을 잃었지만 동의가 됐으면 이어서 보여 준다", async () => {
+    await openWaiting({
+      [GET]: [waiting, answer({ status: "fetching", is_private: true })],
+      [CONSENT]: [offline],
+    });
+    await agree();
+    await waitFor(() => expect(live()).toHaveTextContent("저장소 읽는 중"));
+  });
+
+  it("이미 끝난 작업에 동의했으면 결과를 읽어 채운다", async () => {
+    await openWaiting({
+      [GET]: [waiting, done({ is_private: true })],
+      [CONSENT]: [agreed("succeeded")],
+    });
+    await agree();
+    await waitFor(() => expect(field("이름 필수")).toHaveValue("mytool"));
+  });
+
+  it("사라진 작업이면 그렇게 알리고 주소에서 지운다", async () => {
+    const { router } = await openWaiting({
+      [GET]: [waiting, () => errorResponse(404, "NOT_FOUND")],
+      [CONSENT]: [() => errorResponse(404, "NOT_FOUND")],
+    });
+    await agree();
+    await waitFor(() =>
+      expect(live()).toHaveTextContent("자동 정리 결과를 찾을 수 없습니다. 다시 정리해 주세요."),
+    );
+    expect(router.state.location.search).toBe("");
+  });
+
+  it("마지막 횟수를 쓴 작업이면, 새 정리가 거절돼도 동의할 수 있다", async () => {
+    const me = () =>
+      Response.json({ ...member, imports: { remaining_today: 0, daily_limit: 20 } });
+    await openWaiting({
+      "GET /api/me": [me],
+      [POST]: [started(), () => errorResponse(429, "IMPORT_DAILY_LIMIT")],
+      [CONSENT]: [agreed()],
+    });
+    expect(screen.queryByText(/^오늘 남은 횟수가 없습니다/)).not.toBeInTheDocument();
+    await user.click(button("자동 정리"));
+    await waitFor(() => expect(live()).toHaveTextContent("IMPORT_DAILY_LIMIT 문구"));
+    await agree();
+    await waitFor(() => expect(live()).toHaveTextContent("순서를 기다리는 중"));
+  });
+});
+
+describe("비공개 저장소의 내용을 등록할 때", () => {
+  const CREATE = "POST /api/programs";
+  const NOTE = "비공개 저장소에서 정리한 내용이 들어 있습니다. 공개하기 전에 확인해 주세요.";
+  const refused = () => errorResponse(409, "PRIVATE_SOURCE_CONFIRM_REQUIRED");
+  const created = () => Response.json(program, { status: 201 });
+  const secret = done({ is_private: true });
+  const sent = (calls: ReturnType<typeof stubApi>["calls"]) => posts(calls, "/api/programs");
+  const group = () => screen.getByRole("radiogroup", { name: "공개 범위 필수" });
+
+  async function openFilled(answers: Parameters<typeof stubApi>[0] = {}) {
+    const app = await open({
+      [GET]: [secret],
+      [CREATE]: [refused, created],
+      [`GET /api/programs/${program.id}`]: [() => Response.json(program)],
+      ...answers,
+    });
+    await start();
+    await screen.findByText(/^채운 항목/);
+    await user.selectOptions(screen.getByRole("combobox", { name: "상태 필수" }), "운영 중");
+    return app;
+  }
+
+  it("미리 알리고, 확인하면 같은 값에 확인을 더해 다시 보낸다", async () => {
+    const { calls } = await openFilled();
+    expect(group()).toHaveAccessibleDescription(new RegExp(NOTE.replaceAll(".", "\\.")));
+    await user.click(screen.getByRole("radio", { name: "전체 공개" }));
+    await user.click(button("프로그램 등록"));
+
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(
+      dialog.getByRole("heading", { name: "비공개 저장소의 내용을 공개할까요?" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "이 프로그램에는 비공개 저장소에서 정리한 내용이 들어 있습니다. 등록하면 로그인하지 않은 사람도 저장소 주소와 정리한 내용을 볼 수 있습니다.",
+    );
+    expect(dialog.getByRole("button", { name: "취소" })).toHaveFocus();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(sent(calls)[0]).toMatchObject({ import_job_id: ID, visibility: "public" });
+    expect(sent(calls)[0]).not.toHaveProperty("confirm_private_source");
+
+    await user.click(dialog.getByRole("button", { name: "확인하고 등록" }));
+    await screen.findByRole("heading", { level: 1, name: program.name });
+    expect(sent(calls)).toHaveLength(2);
+    expect(sent(calls)[1]).toEqual({ ...sent(calls)[0], confirm_private_source: true });
+  });
+
+  it("취소하면 공개 범위로 가고, 확인은 다음 저장에 이어 쓰지 않는다", async () => {
+    const { calls } = await openFilled({
+      [CREATE]: [refused, () => errorResponse(500, "INTERNAL_ERROR"), refused],
+    });
+    await user.click(screen.getByRole("radio", { name: "회원 공개" }));
+    await user.click(button("프로그램 등록"));
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "등록하면 로그인한 회원이 저장소 주소와",
+    );
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "회원 공개" })).toHaveFocus();
+    expect(field("이름 필수")).toHaveValue("mytool");
+    expect(sent(calls)).toHaveLength(1);
+
+    await user.click(button("프로그램 등록"));
+    await screen.findByRole("alert");
+    await user.click(button("프로그램 등록"));
+    await screen.findByRole("dialog");
+    expect(sent(calls)[2]).not.toHaveProperty("confirm_private_source");
+  });
+
+  it("겹치는 주소를 확인한 것도 함께 보내고, 다시 겹치면 대화 상자를 닫고 알린다", async () => {
+    const duplicated = () => errorResponse(409, "DUPLICATE_GITHUB_URL");
+    const { calls } = await openFilled({ [CREATE]: [duplicated, refused, duplicated] });
+    await user.click(screen.getByRole("radio", { name: "전체 공개" }));
+    await user.click(button("프로그램 등록"));
+    await user.click(await screen.findByRole("button", { name: "그래도 등록" }));
+    await user.click(await screen.findByRole("button", { name: "확인하고 등록" }));
+    expect(await screen.findByRole("alert")).toHaveFocus();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(sent(calls)[2]).toMatchObject({
+      confirm_duplicate: true,
+      confirm_private_source: true,
+      import_job_id: ID,
+    });
+  });
+
+  it("비공개 글을 다른 항목으로 옮긴 뒤 공개 저장소를 정리해도 비공개 작업을 보내고 알린다", async () => {
+    const { calls } = await openFilled({
+      [POST]: [started(), started(ID_2)],
+      [GET]: [done({ is_private: true, draft: { ...draft, install_guide: "비공개 설치 글" } })],
+      [GET_2]: [
+        done({ id: ID_2, github_url: URL_B, draft: { ...draft, install_guide: "공개 설치 글" } }),
+      ],
+      [CREATE]: [refused],
+    });
+    await user.clear(field("설치와 실행 방법"));
+    await user.type(field("사용법"), "비공개 설치 글");
+    await user.clear(field("GitHub 주소"));
+    await start(URL_B);
+    await waitFor(() => expect(field("설치와 실행 방법")).toHaveValue("공개 설치 글"));
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("radio", { name: "전체 공개" }));
+    await user.click(button("프로그램 등록"));
+    await screen.findByRole("dialog");
+    expect(sent(calls)[0]).toMatchObject({
+      import_job_id: ID,
+      github_url: URL_B,
+      usage_guide: "비공개 설치 글",
+      visibility: "public",
+    });
+  });
+
+  it("채운 값을 모두 고치거나 지워도 비공개 작업을 보내고 알린다", async () => {
+    const { calls } = await openFilled();
+    for (const name of ["상세 소개", "주요 기능", "버전", "GitHub 주소"]) {
+      await user.clear(field(name));
+    }
+    for (const name of ["이름 필수", "한 줄 소개 필수"]) {
+      await user.clear(field(name));
+      await user.type(field(name), "새로 씀");
+    }
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+    await user.click(button("프로그램 등록"));
+    await waitFor(() => expect(sent(calls)).toHaveLength(1));
+    expect(sent(calls)[0]).toMatchObject({ import_job_id: ID, github_url: null });
+  });
+
+  it("공개 저장소만 정리했으면 마지막 작업을 보내고 알리지 않는다", async () => {
+    const { calls } = await openFilled({
+      [POST]: [started(), started(ID_2)],
+      [GET]: [done()],
+      [GET_2]: [done({ id: ID_2, github_url: URL_B })],
+    });
+    await user.clear(field("GitHub 주소"));
+    await start(URL_B);
+    await waitFor(() => expect(field("GitHub 주소")).not.toHaveAttribute("readonly"));
+    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+    await user.click(button("프로그램 등록"));
+    await waitFor(() => expect(sent(calls)).toHaveLength(1));
+    expect(sent(calls)[0]).toMatchObject({ import_job_id: ID_2 });
+  });
+
+  it("작업을 찾을 수 없다고 하면 그 문구를 양식 위에 보여 준다", async () => {
+    const message = "자동 정리 결과를 찾을 수 없습니다. 다시 정리해 주세요.";
+    await openFilled({
+      [CREATE]: [() => errorResponse(422, "VALIDATION_ERROR", { import_job_id: message })],
+    });
+    await user.click(button("프로그램 등록"));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    expect(alert).toHaveFocus();
+  });
+
+  it("공개 저장소를 이어 정리하고 로그인하고 돌아와도 비공개 작업을 기억한다", async () => {
+    let signedIn = true;
+    const { calls } = await openFilled({
+      [POST]: [started(), started(ID_2)],
+      [GET_2]: [done({ id: ID_2, github_url: URL_B })],
+      "GET /api/me": [
+        () => (signedIn ? Response.json(member) : errorResponse(401, "UNAUTHENTICATED")),
+      ],
+      "POST /api/auth/login": [
+        () => {
+          signedIn = true;
+          return Response.json(member);
+        },
+      ],
+    });
+    await user.clear(field("GitHub 주소"));
+    await start(URL_B);
+    await waitFor(() => expect(field("GitHub 주소")).not.toHaveAttribute("readonly"));
+    signedIn = false;
+    act(() => {
+      window.dispatchEvent(new Event("visibilitychange"));
+    });
+    await screen.findByRole("heading", { level: 1, name: "로그인" });
+    await user.type(screen.getByLabelText("이메일"), "user@example.com");
+    await user.type(screen.getByLabelText("비밀번호"), "pw{Enter}");
+    await screen.findByRole("heading", { level: 1, name: "프로그램 등록" });
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+    await user.click(button("프로그램 등록"));
+    await waitFor(() => expect(sent(calls)).toHaveLength(1));
+    expect(sent(calls)[0]).toMatchObject({ import_job_id: ID });
   });
 });
 
@@ -610,7 +963,7 @@ it.each([
   [
     "awaiting_consent",
     answer({ status: "awaiting_consent", is_private: true }),
-    "비공개 저장소는 아직 자동 정리할 수 없습니다.",
+    "동의가 필요합니다. 비공개 저장소의 내용을 보내기 전에 확인해 주세요.",
   ],
   [
     "GitHub 오류의 failed",

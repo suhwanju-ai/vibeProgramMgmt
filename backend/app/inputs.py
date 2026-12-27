@@ -136,6 +136,7 @@ LINE_BREAK = re.compile("[\n\v\f\r\x1c-\x1e\x85\u2028\u2029]")
 BAD_AUTHORITY = re.compile(r"[@\\\"<>^`{|}%]")
 URL_MESSAGE = "http:// 또는 https://로 시작하는 주소를 입력해 주세요."
 NO_CATEGORY = "없는 분류입니다. 다시 골라 주세요."
+NO_IMPORT = "자동 정리 결과를 찾을 수 없습니다. 다시 정리해 주세요."
 
 
 def _one_line(value: str, limit: int) -> str:
@@ -190,14 +191,19 @@ def _check_url(value: str | None) -> str | None:
     return value
 
 
-def _check_category_id(value: Any) -> Any:
-    value = _blank_as_null(value)
-    if isinstance(value, str):
-        try:
-            return uuid.UUID(value.strip())
-        except ValueError:
-            raise FieldError(NO_CATEGORY) from None
-    return value
+def _optional_id(message: str) -> BeforeValidator:
+    """형식이 틀린 ID에는 없는 대상과 같은 문구로 답한다."""
+
+    def check(value: Any) -> Any:
+        value = _blank_as_null(value)
+        if isinstance(value, str):
+            try:
+                return uuid.UUID(value.strip())
+            except ValueError:
+                raise FieldError(message) from None
+        return value
+
+    return BeforeValidator(check)
 
 
 def _check_items(
@@ -246,7 +252,8 @@ ProgramName = Annotated[
 ProgramTypeChoice = Annotated[ProgramType, _choice(ProgramType, "종류를 골라 주세요.")]
 ProgramSummary = Annotated[str, BeforeValidator(_null_as_empty), AfterValidator(_check_summary)]
 ProgramStatusChoice = Annotated[ProgramStatus, _choice(ProgramStatus, "상태를 골라 주세요.")]
-CategoryId = Annotated[uuid.UUID | None, BeforeValidator(_check_category_id)]
+CategoryId = Annotated[uuid.UUID | None, _optional_id(NO_CATEGORY)]
+ImportJobId = Annotated[uuid.UUID | None, _optional_id(NO_IMPORT)]
 Markdown = Annotated[str, AfterValidator(_text(10_000))]
 Features = Annotated[list[str], _check_items(20, 200, "20개까지 입력할 수 있습니다.")]
 TechStack = Annotated[list[str], _check_items(30, 50, "기술 스택은 30개까지 넣을 수 있습니다.")]

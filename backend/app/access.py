@@ -5,7 +5,7 @@ from datetime import timedelta
 from typing import Annotated
 
 from fastapi import Depends, Request
-from sqlalchemy import ColumnElement, and_, or_, select, true
+from sqlalchemy import ColumnElement, Select, and_, or_, select, true
 from sqlalchemy.orm import Session
 
 from app.db import SessionDep
@@ -159,15 +159,38 @@ EditableProgram = Annotated[Program, Depends(require_editable_program)]
 # --- 자동 정리 작업 (3단계 계약 4.3) ---
 
 
-def find_own_import(session: Session, member: User, import_id: uuid.UUID) -> ImportJob:
-    """요청한 본인만 본다. 남의 작업은 관리자에게도 없는 작업이나 30일이 지난 작업과 같은 404다."""
-    job = session.scalar(
-        select(ImportJob).where(
-            ImportJob.id == import_id,
-            ImportJob.requested_by == member.id,
-            ImportJob.created_at > utcnow() - IMPORT_LIFETIME,
-        )
+def _own_import(member: User, import_id: uuid.UUID) -> Select[ImportJob]:
+    return select(ImportJob).where(
+        ImportJob.id == import_id,
+        ImportJob.requested_by == member.id,
+        ImportJob.created_at > utcnow() - IMPORT_LIFETIME,
     )
+
+
+def find_own_import(
+    session: Session, member: User, import_id: uuid.UUID, *, for_update: bool = False
+) -> ImportJob:
+    """요청한 본인만 본다. 남의 작업은 관리자에게도 없는 작업이나 30일이 지난 작업과 같은 404다.
+
+    바꿀 때는 `lock_member`로 회원 행을 먼저 잠근 뒤 `for_update=True`로 부른다.
+    """
+    statement = _own_import(member, import_id)
+    if for_update:
+        statement = statement.with_for_update()
+    job = session.scalar(statement)
     if not job:
         raise AppError(ErrorCode.NOT_FOUND)
     return job
+
+
+def find_import_to_save(
+    session: Session, member: User, import_id: uuid.UUID, program: Program | None
+) -> ImportJob | None:
+    """프로그램 저장에 쓸 수 있는 작업: 초안이 있는 본인의 작업이고, 수정이면 그 프로그램의 것.
+
+    쓸 수 없는 까닭은 구분하지 않는다 (계약 4.5). 끝난 작업은 바뀌지 않으므로 잠그지 않는다.
+    """
+    statement = _own_import(member, import_id).where(ImportJob.status.in_(("succeeded", "partial")))
+    if program:
+        statement = statement.where(ImportJob.program_id == program.id)
+    return session.scalar(statement)

@@ -21,6 +21,7 @@ from app.inputs import (
     CategoryId,
     Features,
     GithubUrlText,
+    ImportJobId,
     Markdown,
     PageNumber,
     PageSize,
@@ -78,11 +79,20 @@ class _ProgramInput(RequestModel):
     store_urls: StoreUrls = StoreUrls()
     supported_os: SupportedOs = []
     github_url: GithubUrlText = None
-    confirm_duplicate: bool = False  # 저장하지 않는다.
+    # 아래는 프로그램에 저장하지 않는다.
+    import_job_id: ImportJobId = None
+    confirm_duplicate: bool = False
+    confirm_private_source: bool = False
 
     def values(self, names: set[str]) -> dict[str, Any]:
         """`names` 중 `programs`에 저장할 항목."""
-        names = names - {"tags", "confirm_duplicate", "expected_updated_at"}
+        names = names - {
+            "tags",
+            "import_job_id",
+            "confirm_duplicate",
+            "confirm_private_source",
+            "expected_updated_at",
+        }
         values = {name: getattr(self, name) for name in names}
         if "store_urls" in values:
             values["store_urls"] = self.store_urls.model_dump()
@@ -302,7 +312,9 @@ def create_program(
         owner_id=member.id,
         values=body.values(set(ProgramCreate.model_fields)),
         tags=body.tags,
+        import_job_id=body.import_job_id,
         confirm_duplicate=body.confirm_duplicate,
+        confirm_private_source=body.confirm_private_source,
     )
     return describe_program(session, member, program)
 
@@ -325,7 +337,9 @@ def update_program(
         expected_updated_at=body.expected_updated_at,
         values=body.values(body.model_fields_set),
         tags=body.tags if "tags" in body.model_fields_set else None,
+        import_job_id=body.import_job_id,
         confirm_duplicate=body.confirm_duplicate,
+        confirm_private_source=body.confirm_private_source,
     )
     return describe_program(session, member, program)
 

@@ -183,20 +183,29 @@ export function findDuplicates(error: unknown): DuplicateProgram[] | undefined {
   return parsed.success ? parsed.data.programs : [];
 }
 
-/** 같은 GitHub 주소를 써도 된다고 회원이 확인했을 때만 넣는다. */
-interface DuplicateConfirmation {
+/** 비공개 저장소의 내용이 공개되므로 확인해 달라는 답인지 (3단계 API 계약 4.5) */
+export const needsPrivateSourceConfirm = (error: unknown): boolean =>
+  error instanceof ApiError && error.code === "PRIVATE_SOURCE_CONFIRM_REQUIRED";
+
+/** 저장할 값과 함께 보내는 것 */
+interface SaveOptions {
+  /** 같은 GitHub 주소를 써도 된다고 회원이 확인했을 때만 넣는다. */
   confirm_duplicate?: true;
+  /** 비공개 저장소의 내용이 공개됨을 회원이 확인했을 때만 넣는다. */
+  confirm_private_source?: true;
+  /** 이 저장에 쓴 초안의 작업 */
+  import_job_id?: string;
 }
 
 export function createProgram(
-  input: Partial<ProgramInput> & DuplicateConfirmation,
+  input: Partial<ProgramInput> & SaveOptions,
 ): Promise<Program> {
   return api.post("/api/programs", input);
 }
 
 export function updateProgram(
   id: string,
-  input: Partial<ProgramInput> & DuplicateConfirmation & { expected_updated_at: string },
+  input: Partial<ProgramInput> & SaveOptions & { expected_updated_at: string },
 ): Promise<Program> {
   return api.patch(programPath(id), input);
 }

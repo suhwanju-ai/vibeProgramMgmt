@@ -60,6 +60,10 @@ const POLL_MS = 2_000;
 export const startImport = (githubUrl: string) =>
   api.post<StartedImport>("/api/imports", { github_url: githubUrl });
 
+/** 이 작업의 자료를 읽어 보내는 데 동의한다. 두 번 보내도 안전하다 (3단계 API 계약 4.4). */
+export const consentToImport = (id: string) =>
+  api.post<StartedImport>(`/api/imports/${encodeURIComponent(id)}/consent`);
+
 export const fetchImport = (id: string, signal?: AbortSignal) =>
   api.get<ImportJob>(`/api/imports/${encodeURIComponent(id)}`, signal);
 
@@ -93,6 +97,10 @@ export function findImportInProgress(error: unknown): string | undefined {
 
 export const isDailyLimit = (error: unknown): boolean =>
   error instanceof ApiError && error.code === "IMPORT_DAILY_LIMIT";
+
+/** 취소되었거나 이미 끝나 동의할 수 없는 작업 */
+export const isConsentRejected = (error: unknown): boolean =>
+  error instanceof ApiError && error.code === "IMPORT_NOT_AWAITING_CONSENT";
 
 const MINUTE_MS = 60_000;
 const seoulParts = new Intl.DateTimeFormat("ko-KR", {
