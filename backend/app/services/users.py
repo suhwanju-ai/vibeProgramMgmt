@@ -41,10 +41,20 @@ def create_user(
 
 
 def list_users(
-    session: Session, *, status: UserStatus | None, page: int, size: int
+    session: Session, *, status: UserStatus | None, q: str, page: int, size: int
 ) -> tuple[Sequence[User], int]:
     """최근 가입순 회원과 전체 수."""
-    conditions = [User.status == status] if status else []
+    conditions = []
+    if status:
+        conditions.append(User.status == status)
+    if q:
+        # 이름은 DB의 정렬 규칙이 대소문자를 구분하지 않는다. 이메일은 구분하지만 소문자로 저장한다.
+        conditions.append(
+            or_(
+                User.name.contains(q, autoescape=True),
+                User.email.contains(q.lower(), autoescape=True),
+            )
+        )
     total = session.scalar(select(func.count()).select_from(User).where(*conditions)) or 0
     offset = (page - 1) * size
     if offset >= total:  # DB가 받지 못하는 큰 값도 여기서 걸러진다.

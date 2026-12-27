@@ -58,7 +58,21 @@ async function setModelDock(baseUrl: string | null, dailyLimit = ENOUGH) {
   expect(response.ok()).toBe(true);
 }
 
-test.beforeEach(async ({ playwright, baseURL }) => {
+// 로그인은 IP마다 횟수 제한이 있어 시험마다 하지 않고 파일마다 한 번만 한다.
+test.beforeAll(async ({ playwright }) => {
+  // 회원의 쿠키를 물려받으면 관리자로 로그인할 때 회원의 로그인이 끝난다.
+  admin = await playwright.request.newContext({
+    baseURL: process.env.E2E_ORIGIN!,
+    extraHTTPHeaders,
+    storageState: { cookies: [], origins: [] },
+  });
+  const login = await admin.post("/api/auth/login", { data: { email: adminEmail, password } });
+  expect(login.ok()).toBe(true);
+});
+
+test.afterAll(() => admin.dispose());
+
+test.beforeEach(async () => {
   received = 0;
   const released = new Promise<void>((resolve) => (release = resolve));
   fake = createServer((request, response) => {
@@ -71,21 +85,12 @@ test.beforeEach(async ({ playwright, baseURL }) => {
     });
   });
   await new Promise<void>((resolve) => fake.listen(0, "127.0.0.1", resolve));
-  // 회원의 쿠키를 물려받으면 관리자로 로그인할 때 회원의 로그인이 끝난다.
-  admin = await playwright.request.newContext({
-    baseURL,
-    extraHTTPHeaders,
-    storageState: { cookies: [], origins: [] },
-  });
-  const login = await admin.post("/api/auth/login", { data: { email: adminEmail, password } });
-  expect(login.ok()).toBe(true);
   await setModelDock(`http://127.0.0.1:${(fake.address() as AddressInfo).port}`);
 });
 
 test.afterEach(async () => {
   release();
   await setModelDock(null, 20);
-  await admin.dispose();
   await new Promise((resolve) => fake.close(resolve));
 });
 

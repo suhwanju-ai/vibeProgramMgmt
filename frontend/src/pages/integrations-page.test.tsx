@@ -102,10 +102,12 @@ describe("들어가기와 메뉴", () => {
       "프로그램",
       "내 프로그램",
       "내 설정",
+      "회원 관리",
+      "프로그램 관리",
       "분류 관리",
       "연동과 한도",
     ]);
-    expect(links[4]).toHaveAttribute("aria-current", "page");
+    expect(links[6]).toHaveAttribute("aria-current", "page");
     expect(sidebar!.querySelectorAll(".border-t")).toHaveLength(1);
     expect(links[3]!.parentElement).toHaveClass("border-t");
   });
@@ -122,12 +124,14 @@ describe("들어가기와 메뉴", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     const list = document.getElementById(toggle.getAttribute("aria-controls")!)!;
     expect(within(list).getAllByRole("link").map((link) => link.textContent)).toEqual([
+      "회원 관리",
+      "프로그램 관리",
       "분류 관리",
       "연동과 한도",
     ]);
     expect(tabs.getByRole("link", { name: "연동과 한도" })).toHaveAttribute("aria-current", "page");
     await userEvent.tab();
-    expect(tabs.getByRole("link", { name: "분류 관리" })).toHaveFocus();
+    expect(tabs.getByRole("link", { name: "회원 관리" })).toHaveFocus();
     await userEvent.keyboard("{Escape}");
     expect(toggle).toHaveFocus();
     expect(toggle).toHaveAttribute("aria-expanded", "false");

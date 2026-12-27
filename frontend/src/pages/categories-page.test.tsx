@@ -74,7 +74,7 @@ async function replace(input: HTMLElement, text: string) {
 }
 
 describe("들어가기", () => {
-  it("관리자의 사이드바 네 번째에 있다", async () => {
+  it("관리자의 사이드바에서 회원 관리와 프로그램 관리 다음에 있다", async () => {
     await open();
     const [sidebar] = screen.getAllByRole("navigation", { name: "주 메뉴" });
     const links = within(sidebar!).getAllByRole("link");
@@ -82,10 +82,12 @@ describe("들어가기", () => {
       "프로그램",
       "내 프로그램",
       "내 설정",
+      "회원 관리",
+      "프로그램 관리",
       "분류 관리",
       "연동과 한도",
     ]);
-    expect(links[3]).toHaveAttribute("aria-current", "page");
+    expect(links[5]).toHaveAttribute("aria-current", "page");
   });
 
   it("회원에게는 메뉴가 없고 403 화면이다", async () => {

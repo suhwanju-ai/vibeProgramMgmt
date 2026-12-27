@@ -72,7 +72,22 @@ const expectNoSidewaysScroll = async (page: Page) =>
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
   ).toBe(true);
 
-test.beforeEach(async ({ playwright, baseURL }) => {
+// 로그인은 IP마다 횟수 제한이 있어 시험마다 하지 않고 파일마다 한 번만 한다.
+test.beforeAll(async ({ playwright }) => {
+  admin = await playwright.request.newContext({
+    baseURL: process.env.E2E_ORIGIN!,
+    extraHTTPHeaders: headers,
+    storageState: { cookies: [], origins: [] },
+  });
+  const login = await admin.post("/api/auth/login", {
+    data: { email: process.env.E2E_ADMIN_EMAIL!, password: process.env.E2E_PASSWORD! },
+  });
+  expect(login.ok()).toBe(true);
+});
+
+test.afterAll(() => admin.dispose());
+
+test.beforeEach(async () => {
   gate = undefined;
   modelDock = createServer((request, response) => {
     request.resume();
@@ -93,22 +108,12 @@ test.beforeEach(async ({ playwright, baseURL }) => {
     });
   });
   await new Promise<void>((resolve) => modelDock.listen(0, "127.0.0.1", resolve));
-  admin = await playwright.request.newContext({
-    baseURL,
-    extraHTTPHeaders: headers,
-    storageState: { cookies: [], origins: [] },
-  });
-  const login = await admin.post("/api/auth/login", {
-    data: { email: process.env.E2E_ADMIN_EMAIL!, password: process.env.E2E_PASSWORD! },
-  });
-  expect(login.ok()).toBe(true);
   const { port } = modelDock.address() as AddressInfo;
   await configure({ base_url: `http://127.0.0.1:${port}`, model: "e2e-model" });
 });
 
 test.afterEach(async () => {
   await configure({ base_url: null, model: null });
-  await admin.dispose();
   await new Promise((resolve) => modelDock.close(resolve));
 });
 

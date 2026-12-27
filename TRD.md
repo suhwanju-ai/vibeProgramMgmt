@@ -585,6 +585,9 @@ GitHub와 ModelDock 오류는 HTTP 오류가 아니라 작업의 `error_code`로
 - 저장한 뒤의 공개 범위가 `private`이 아니면서, 비공개 저장소의 작업을 쓰거나 `source_private`인 프로그램의 공개 범위를 넓히면 `confirm_private_source: true`가 필요합니다. 소유자가 아닌 회원(관리자)이 비공개 저장소의 작업을 쓰면 저장한 뒤의 공개 범위가 `private`이어도 필요합니다. 소유자가 볼 수 없던 저장소의 내용이 소유자에게 보이기 때문입니다. 없으면 `409 PRIVATE_SOURCE_CONFIRM_REQUIRED`입니다.
 - 볼 수 있는 프로그램 중 같은 GitHub 주소가 있으면 `409 DUPLICATE_GITHUB_URL`과 그 프로그램을 알려 줍니다. `confirm_duplicate: true`면 저장합니다(P-5).
 - `PATCH`는 `expected_updated_at`을 받습니다. 그 사이 다른 사람이 고쳤으면 `409 EDIT_CONFLICT`입니다.
+- 응답의 `owner.suspended`는 소유자가 정지된 회원인지 알립니다. 관리자에게만 실제 값을 주고, 다른 사람에게는 늘 `false`입니다.
+
+`GET /api/admin/users`는 `status`와 `q`를 받습니다. `q`는 이름과 이메일의 부분 일치이며 처리 방식은 위의 `q`와 같고, 100자를 넘으면 `422`입니다.
 
 ### 8.3 자동 정리
 

@@ -6,7 +6,10 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { buttonClass } from "../../components/button-class";
 import { isPlainClick, Pagination } from "../../components/Pagination";
 import { RegionError } from "../../components/RegionError";
+import { type Notice, NoticeRegion } from "../../components/StatusNotice";
 import { TextField } from "../../components/TextField";
+import { useLastPage } from "../../components/use-last-page";
+import { useListNotice } from "../../components/use-list-notice";
 import { useSlow } from "../../components/use-slow";
 import {
   addTag,
@@ -16,21 +19,28 @@ import {
   programsPath,
   toSearch,
 } from "./conditions";
-import { type ListScope, programsQuery } from "./program";
+import { DeleteListedProgram } from "./DeleteListedProgram";
+import { type ListScope, type ProgramItem, programsQuery } from "./program";
 import { ProgramCard } from "./ProgramCard";
 import { AppliedConditions, ProgramFilters } from "./ProgramFilters";
+import { ProgramTable } from "./ProgramTable";
+import type { DeletionOutcome } from "./use-program-deletion";
 import { useSearchText } from "./use-search-text";
 
 interface ProgramListProps {
   scope: ListScope;
   isMember: boolean;
+  /** 프로그램 관리에서만. 목록에서 바로 지우는 관리자다. */
+  adminId?: string;
+  /** 프로그램 관리로 옮겨 오며 받은 알림. 다른 화면은 제목 아래에 직접 보여 준다. */
+  initialNotice?: Notice;
 }
 
 /**
- * 검색, 조건, 결과 수, 카드, 쪽 이동 (UX 스펙 4장, 9.1). 보는 사람이 바뀌면 새로 만들어야
+ * 검색, 조건, 결과 수, 카드나 표, 쪽 이동 (2단계 UX 스펙 4장, 9.1, 4단계 4장). 보는 사람이 바뀌면 새로 만들어야
  * 이전 사람의 카드가 남지 않는다.
  */
-export function ProgramList({ scope, isMember }: ProgramListProps) {
+export function ProgramList({ scope, isMember, adminId, initialNotice }: ProgramListProps) {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const conditions = useMemo(
@@ -39,6 +49,8 @@ export function ProgramList({ scope, isMember }: ProgramListProps) {
   );
   const resultRef = useRef<HTMLParagraphElement>(null);
   const tagInputRef = useRef<HTMLInputElement>(null);
+  const tableRef = useRef<HTMLTableElement>(null);
+  const [deleting, setDeleting] = useState<ProgramItem>();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [tagProblem, setTagProblem] = useState<string>();
 
@@ -49,6 +61,14 @@ export function ProgramList({ scope, isMember }: ProgramListProps) {
   const { data, isPending, isError, isPlaceholderData } = query;
   const slow = useSlow(isPending || isPlaceholderData || (isError && query.isFetching));
 
+  const notice = useListNotice(toSearch({ ...conditions, page: 1 }), initialNotice);
+  const { leaving, markRemoved } = useLastPage(data, isPlaceholderData, (page) => {
+    void navigate(programsPath({ ...conditions, page }, scope), {
+      replace: true,
+      preventScrollReset: true,
+    });
+  });
+
   // 옮긴 주소가 화면에 반영되기 전에 또 바꿔도(검색 직후의 필터 등) 앞의 변경을 잃지 않게 한다.
   const latest = useRef(conditions);
   useEffect(() => {
@@ -57,6 +77,7 @@ export function ProgramList({ scope, isMember }: ProgramListProps) {
 
   function change(patch: Partial<Conditions>, { replace = false } = {}) {
     setTagProblem(undefined);
+    notice.clear();
     latest.current = { ...latest.current, page: 1, ...patch };
     void navigate(programsPath(latest.current, scope), {
       replace,
@@ -101,16 +122,39 @@ export function ProgramList({ scope, isMember }: ProgramListProps) {
     }
   }
 
-  const { q, type, status, visibility, category_id, tags } = conditions;
-  const hasConditions = Boolean(
+  function cancelDelete({ id }: ProgramItem) {
+    // 대화 상자가 닫혀야 뒤쪽 버튼이 초점을 받을 수 있다.
+    flushSync(() => setDeleting(undefined));
+    const button = [...(tableRef.current?.querySelectorAll("button") ?? [])].find(
+      ({ dataset }) => dataset.id === id,
+    );
+    (button ?? resultRef.current)?.focus();
+  }
+  function finishDelete({ name }: ProgramItem, outcome: DeletionOutcome) {
+    flushSync(() => {
+      setDeleting(undefined);
+      notice.show(
+        outcome === "deleted"
+          ? { message: `${name} 프로그램을 삭제했습니다.` }
+          : { message: "이미 삭제된 프로그램입니다.", tone: "info" },
+      );
+    });
+    markRemoved();
+    notice.focus();
+  }
+
+  const { q, type, status, visibility, category_id, owner_id, tags } = conditions;
+  const hasOtherConditions = Boolean(
     q || type || status || visibility || category_id || tags.length > 0,
   );
+  const hasConditions = hasOtherConditions || Boolean(owner_id);
 
   function describeResult(): string {
     if (slow) return "불러오는 중…";
-    if (!data) return "";
+    if (!data || leaving) return "";
     if (data.items.length > 0) return `프로그램 ${data.total.toLocaleString("ko-KR")}개`;
     if (data.total > 0) return "이 쪽에는 프로그램이 없습니다.";
+    if (owner_id && !hasOtherConditions) return "선택한 회원이 등록한 프로그램이 없습니다.";
     if (hasConditions) return "조건에 맞는 프로그램이 없습니다.";
     if (scope === "mine") return "아직 등록한 프로그램이 없습니다.";
     return isMember ? "아직 등록된 프로그램이 없습니다." : "공개된 프로그램이 없습니다.";
@@ -142,6 +186,7 @@ export function ProgramList({ scope, isMember }: ProgramListProps) {
         </button>
       );
     }
+    if (scope === "admin") return null;
     return (
       <Link to={isMember ? "/programs/new" : "/login"} className={buttonClass("primary")}>
         {isMember ? "프로그램 등록" : "로그인"}
@@ -167,6 +212,15 @@ export function ProgramList({ scope, isMember }: ProgramListProps) {
           autoComplete="off"
           {...search.inputProps}
         />
+        {scope === "admin" && (
+          <p className="mt-1 text-caption text-muted">
+            등록자로 찾으려면{" "}
+            <Link to="/admin/members" className="text-primary underline underline-offset-4">
+              회원 관리
+            </Link>
+            에서 '프로그램 보기'를 누르세요.
+          </p>
+        )}
       </form>
       <ProgramFilters
         scope={scope}
@@ -180,19 +234,34 @@ export function ProgramList({ scope, isMember }: ProgramListProps) {
       />
       <AppliedConditions
         conditions={conditions}
+        // 이전 조건의 결과에는 다른 회원의 이름이 있을 수 있다.
+        ownerName={isPlaceholderData ? undefined : data?.items[0]?.owner.name}
         onChange={change}
         onClear={clearAll}
         onFocusLost={focusResult}
       />
-      <p
-        ref={resultRef}
-        role="status"
-        tabIndex={-1}
-        className="min-h-6 scroll-mt-4 text-label"
-      >
-        {describeResult()}
-      </p>
-      {isPending && (
+      <div className="flex flex-col gap-2">
+        {scope === "admin" && <NoticeRegion notice={notice.notice} ref={notice.ref} />}
+        <p
+          ref={resultRef}
+          role="status"
+          tabIndex={-1}
+          className="min-h-6 scroll-mt-4 text-label"
+        >
+          {describeResult()}
+        </p>
+      </div>
+      {isPending && scope === "admin" && (
+        <div
+          aria-hidden="true"
+          className="divide-y divide-line rounded-panel border border-line bg-surface"
+        >
+          {Array.from({ length: 6 }, (_, index) => (
+            <div key={index} className="h-44 lg:h-18" />
+          ))}
+        </div>
+      )}
+      {isPending && scope !== "admin" && (
         <div aria-hidden="true" className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {Array.from({ length: 6 }, (_, index) => (
             <div key={index} className="h-60 rounded-panel border border-line bg-surface" />
@@ -209,9 +278,19 @@ export function ProgramList({ scope, isMember }: ProgramListProps) {
           }}
         />
       )}
-      {data && (
+      {data && !leaving && (
         <div aria-busy={isPlaceholderData} className="flex flex-col gap-6">
-          {data.items.length > 0 ? (
+          {data.items.length > 0 && scope === "admin" && (
+            <ProgramTable
+              ref={tableRef}
+              programs={data.items}
+              onDelete={(program) => {
+                notice.clear();
+                setDeleting(program);
+              }}
+            />
+          )}
+          {data.items.length > 0 && scope !== "admin" && (
             <ul aria-label="프로그램" className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {data.items.map((program) => (
                 <ProgramCard
@@ -224,9 +303,8 @@ export function ProgramList({ scope, isMember }: ProgramListProps) {
                 />
               ))}
             </ul>
-          ) : (
-            <div>{emptyAction(data.total)}</div>
           )}
+          {data.items.length === 0 && <div>{emptyAction(data.total)}</div>}
           {data.items.length > 0 && data.total > data.size && (
             <Pagination
               page={data.page}
@@ -236,6 +314,15 @@ export function ProgramList({ scope, isMember }: ProgramListProps) {
             />
           )}
         </div>
+      )}
+      {deleting && adminId !== undefined && (
+        <DeleteListedProgram
+          key={deleting.id}
+          adminId={adminId}
+          program={deleting}
+          onDone={(outcome) => finishDelete(deleting, outcome)}
+          onCancel={() => cancelDelete(deleting)}
+        />
       )}
     </div>
   );

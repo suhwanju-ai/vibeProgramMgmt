@@ -1,6 +1,7 @@
 """회원 목록, 승인과 정지 (API 계약 2.6, 3.9, 3.10)."""
 
 import threading
+import unicodedata
 import uuid
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor, wait
@@ -146,6 +147,77 @@ def test_invalid_query(client: TestClient, admin_id: uuid.UUID, name: str, value
     assert_error(response, 422, "VALIDATION_ERROR", {name: "입력값이 올바르지 않습니다."})
 
 
+# --- 검색 (4단계 계약 3.1) ---
+
+
+def found(client: TestClient, **params: Any) -> list[str]:
+    """한 쪽에 모두 들어올 때의 이메일. `total`도 함께 확인한다."""
+    response = client.get(USERS, params=params)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["total"] == len(body["items"])
+    return sorted(item["email"] for item in body["items"])
+
+
+@pytest.mark.parametrize(
+    ("q", "expected"),
+    [
+        ("Kim", ["a_b@example.com", "kim@example.com"]),  # 이름과 이메일
+        ("KIM@EXAMPLE", ["kim@example.com"]),
+        ("  kim@  ", ["kim@example.com"]),
+        ("박지", ["p%q@example.com"]),
+        (unicodedata.normalize("NFD", "박지민"), ["p%q@example.com"]),
+        ("_", ["a_b@example.com"]),
+        ("%", ["p%q@example.com"]),
+        ("a_b", ["a_b@example.com"]),
+        ("\\", ["axb@example.com"]),
+        ("'", []),
+        ("%%", []),
+        ("active", []),  # 이름과 이메일만 찾는다.
+        ("member", []),
+    ],
+)
+def test_search(
+    client: TestClient,
+    admin_id: uuid.UUID,
+    session_factory: SessionFactory,
+    q: str,
+    expected: list[str],
+) -> None:
+    add_user(session_factory, "kim@example.com", name="홍길동")
+    add_user(session_factory, "a_b@example.com", name="KIM Minsu")
+    add_user(session_factory, "axb@example.com", name="C\\D")
+    add_user(session_factory, "p%q@example.com", name="박지민")
+    assert found(client, q=q) == expected
+
+
+def test_search_with_status_and_pages(
+    client: TestClient, admin_id: uuid.UUID, session_factory: SessionFactory
+) -> None:
+    for i in range(3):
+        add_user(session_factory, f"kim{i}@example.com", status="pending")
+    add_user(session_factory, "kim3@example.com")
+    add_user(session_factory, "lee@example.com", status="pending")
+    pending = [f"kim{i}@example.com" for i in range(3)]
+    assert found(client, q="kim", status="pending") == pending
+    assert found(client, q="kim") == [*pending, "kim3@example.com"]
+    assert found(client, q="lee", status="active") == []
+    assert len(found(client, q="")) == len(found(client, q="   ")) == 6
+
+    pages = [
+        client.get(USERS, params={"q": "kim", "page": page, "size": 3}).json() for page in (1, 2, 3)
+    ]
+    assert [len(page["items"]) for page in pages] == [3, 1, 0]
+    assert {page["total"] for page in pages} == {4}
+
+
+def test_search_length(client: TestClient, admin_id: uuid.UUID) -> None:
+    assert found(client, q="가" * 100) == []
+    response = client.get(USERS, params={"q": "가" * 101})
+    fields = {"q": "100자까지 입력할 수 있습니다."}
+    assert_error(response, 422, "VALIDATION_ERROR", fields)
+
+
 # --- 권한 ---
 
 
@@ -156,7 +228,9 @@ def test_permission(client: TestClient, session_factory: SessionFactory) -> None
 
     def check(status: int, code: str) -> None:
         assert_error(client.get(USERS), status, code, {})
-        assert_error(client.get(USERS, params={"page": 0}), status, code, {})
+        # 있는 회원을 찾아도, 없는 회원을 찾아도, 입력이 틀려도 같은 답이다.
+        for params in ({"page": 0}, {"q": EMAIL}, {"q": "없는 회원"}, {"q": "가" * 101}):
+            assert_error(client.get(USERS, params=params), status, code, {})
         for target in targets:
             assert_error(set_status(client, target, "active"), status, code, {})
             assert_error(set_status(client, target, "wrong"), status, code, {})

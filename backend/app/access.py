@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.db import SessionDep
 from app.errors import AppError, ErrorCode
-from app.models import ImportJob, Program, ProgramFile, User, utcnow
+from app.models import ImportJob, Program, ProgramFile, User, UserStatus, utcnow
 from app.services.sessions import find_session_user, read_session_cookie
 
 IMPORT_LIFETIME = timedelta(days=30)
@@ -91,6 +91,14 @@ def visible_to(viewer: User | None) -> ColumnElement[bool]:
 def can_edit(viewer: User | None, program: Program) -> bool:
     """볼 수 있는 프로그램을 바꿀 수도 있는지. 소유자와 관리자만 바꾼다."""
     return viewer is not None and (viewer.role == "admin" or viewer.id == program.owner_id)
+
+
+def owner_suspended(viewer: User | None, owner_status: UserStatus) -> bool:
+    """소유자가 정지되었는지. 관리자에게만 알려 주고 다른 사람에게는 항상 False다 (4단계 계약 5.1).
+
+    볼 수 있는지 확인한 뒤에 소유자가 정지될 수 있으므로, 보이는 프로그램이어도 따로 막는다.
+    """
+    return viewer is not None and viewer.role == "admin" and owner_status == "suspended"
 
 
 def find_visible_program(

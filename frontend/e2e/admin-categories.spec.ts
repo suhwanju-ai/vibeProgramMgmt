@@ -77,7 +77,7 @@ test("분류를 추가하고 고치고 지우면 프로그램이 분류 없음�
       await expect(menu.getByRole("link")).toHaveCount(3);
       await menu.getByRole("button", { name: "관리" }).click();
     }
-    await expect(menu.getByRole("link")).toHaveCount(5);
+    await expect(menu.getByRole("link")).toHaveCount(7);
     await expectNoHorizontalScroll(page);
     await menu.getByRole("link", { name: "분류 관리" }).click();
     await expect(heading(page, "분류 관리")).toBeFocused();

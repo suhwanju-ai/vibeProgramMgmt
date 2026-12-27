@@ -24,6 +24,8 @@ const memberMenu = [
 
 /** 사이드바에는 그대로, 아래쪽 탭에는 `관리` 하나로 묶어 둔다(3단계 UX 스펙 2장). */
 const adminMenu = [
+  { to: "/admin/members", label: "회원 관리" },
+  { to: "/admin/programs", label: "프로그램 관리" },
   { to: "/admin/categories", label: "분류 관리" },
   { to: "/admin/integrations", label: "연동과 한도" },
 ];

@@ -12,7 +12,7 @@ import { PageHeading } from "../components/PageHeading";
 import { StatusNotice } from "../components/StatusNotice";
 import { loginPath } from "../features/auth/next-path";
 import { useRecheckMember, useSession } from "../features/auth/session";
-import { StatusBadge, VisibilityBadge } from "../features/programs/badges";
+import { StatusBadge, SuspendedOwnerBadge, VisibilityBadge } from "../features/programs/badges";
 import { DeleteProgram } from "../features/programs/DeleteProgram";
 import { ProgramAbout } from "../features/programs/ProgramAbout";
 import { ProgramDownloads } from "../features/programs/ProgramDownloads";
@@ -96,6 +96,7 @@ function ProgramDetail({ id }: { id: string }) {
       <p className="flex flex-wrap gap-2">
         <StatusBadge status={program.status} />
         {session.status === "member" && <VisibilityBadge visibility={program.visibility} />}
+        {program.owner.suspended && <SuspendedOwnerBadge />}
       </p>
       {(program.website_url !== null || member) && (
         <div className="mt-2 flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center md:gap-6">

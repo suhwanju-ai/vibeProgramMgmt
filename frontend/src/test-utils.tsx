@@ -32,7 +32,7 @@ export const program: Program = {
   summary: "사진을 날짜별로 정리하는 도구",
   status: "operating",
   visibility: "private",
-  owner: { name: "홍길동" },
+  owner: { name: "홍길동", suspended: false },
   category: null,
   tags: ["사진", "정리"],
   description: "",

@@ -27,8 +27,10 @@ from alembic.config import Config  # noqa: E402
 from app.config import Settings  # noqa: E402
 from app.db import make_engine, make_session_factory  # noqa: E402
 from app.main import FRONTEND_DIST, create_app  # noqa: E402
-from app.models import Category  # noqa: E402
+from app.models import Category, User, UserSession, UserStatus, utcnow  # noqa: E402
+from app.security import hash_token, new_token  # noqa: E402
 from app.services import github  # noqa: E402
+from app.services.sessions import SESSION_LIFETIME  # noqa: E402
 from app.services.users import create_user  # noqa: E402
 
 PORT = int(os.environ["E2E_PORT"])
@@ -62,6 +64,7 @@ class FakeGithub(BaseHTTPRequestHandler):
     bare: README, 릴리스, 설명, 언어가 없음, throttled: 호출 한도를 넘음,
     tricky: README에 모델을 속이는 지시와 스크립트가 있음.
     받은 요청은 `/__received/{저장소 이름}`으로, DB에 저장된 행은 `/__rows`로 시험에 알려 준다.
+    시험은 `POST /__members`로 회원과 세션을 만들고, `POST /__mail`로 메일 서버 설정을 켜고 끈다.
     """
 
     OWNER_TOKEN = "github_pat_e2e_owner_0123456789"
@@ -71,6 +74,17 @@ class FakeGithub(BaseHTTPRequestHandler):
     )
     received: ClassVar[list[dict[str, str | None]]] = []
     engine: ClassVar[Engine]
+    settings: ClassVar[Settings]
+
+    def do_POST(self) -> None:
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/__members":
+            self._answer(200, add_members(self.engine, body))
+        elif self.path == "/__mail":
+            self.settings.smtp_host = body["host"]
+            self._answer(200, {})
+        else:
+            self._answer(404, {"message": "Not Found"})
 
     def do_GET(self) -> None:
         if self.path == "/__rows":
@@ -143,12 +157,42 @@ def read_rows(engine: Engine) -> dict[str, list[dict[str, object]]]:
         }
 
 
-def use_fake_github(engine: Engine) -> None:
+def add_members(engine: Engine, members: list[dict[str, str]]) -> list[dict[str, str]]:
+    """회원과, 로그인한 것과 같은 세션을 만든다. 로그인과 가입은 IP마다 횟수 제한이 있다.
+
+    비밀번호로는 로그인할 수 없다. 활성 회원이 아니어도 세션을 만들지만 서버가 받아 주지 않는다.
+    """
+    created = []
+    with make_session_factory(engine).begin() as session:
+        for values in members:
+            user = User(password_hash="!", **({"role": "member", "status": "active"} | values))
+            session.add(user)
+            session.flush()
+            token = new_token()
+            session.add(
+                UserSession(
+                    user_id=user.id,
+                    token_hash=hash_token(token),
+                    expires_at=utcnow() + SESSION_LIFETIME,
+                )
+            )
+            created.append({"id": str(user.id), "token": token})
+    return created
+
+
+def use_fake_github(engine: Engine, settings: Settings) -> None:
     """운영 코드에는 GitHub 주소를 바꾸는 설정이 없으므로 여기서만 바꾼다 (3단계 계약 9.4)."""
     FakeGithub.engine = engine
+    FakeGithub.settings = settings
     server = ThreadingHTTPServer(("127.0.0.1", GITHUB_PORT), FakeGithub)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     github.API = f"http://127.0.0.1:{server.server_address[1]}"
+
+
+def long_email(start: str) -> str:
+    """저장할 수 있는 가장 긴 254자 이메일"""
+    domain = f"{'d' * 63}.{'e' * 63}.{'f' * 50}.example.com"
+    return f"{start.ljust(254 - len(domain) - 1, 'l')}@{domain}"
 
 
 def main() -> None:
@@ -180,25 +224,33 @@ def main() -> None:
             role="admin",
             status="active",
         )
-        # 가입은 IP마다 1시간에 5번뿐이라 목록 시험의 다른 회원은 여기서 만든다.
-        for email, name in (
-            ("e2e-list-other@example.com", "목록 다른 회원"),
-            ("e2e-list-suspended@example.com", "목록 정지 회원"),
-        ):
+        # 가입은 IP마다 1시간에 5번뿐이라 목록과 회원 관리 시험의 다른 회원은 여기서 만든다.
+        accounts: list[tuple[str, str, UserStatus]] = [
+            ("e2e-list-other@example.com", "목록 다른 회원", "active"),
+            ("e2e-list-suspended@example.com", "목록 정지 회원", "active"),
+        ]
+        # 회원 관리 시험은 회원의 상태를 바꾸므로 너비마다 따로 둔다. 이름이 같은 회원과 가장 긴 값도 있다.
+        for width in ("360px", "1280px"):
+            accounts += [
+                (f"e2e-manage-{width}-first@example.com", f"같은 이름 {width}", "pending"),
+                (f"e2e-manage-{width}-second@example.com", f"같은 이름 {width}", "pending"),
+                (long_email(f"e2e-manage-{width}-long"), "W" * 50, "active"),
+            ]
+        for email, name, status in accounts:
             create_user(
                 session,
                 email=email,
                 password=os.environ["E2E_PASSWORD"],
                 name=name,
                 role="member",
-                status="active",
+                status=status,
             )
     # 목록과 상세 시험이 쓴다. 이름순과 다른 sort_order를 준다.
     with make_session_factory(engine).begin() as session:
         session.add(Category(name="업무", sort_order=20))
         session.add(Category(name="유틸리티", sort_order=10))
 
-    use_fake_github(engine)
+    use_fake_github(engine, settings)
     uvicorn.Server(uvicorn.Config(create_app(settings))).run(sockets=[listener])
 
 

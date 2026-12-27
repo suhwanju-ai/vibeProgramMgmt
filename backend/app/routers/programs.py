@@ -14,6 +14,7 @@ from app.access import (
     EditableProgram,
     can_edit,
     find_visible_program,
+    owner_suspended,
 )
 from app.db import SessionDep
 from app.inputs import (
@@ -121,6 +122,7 @@ class Owner(BaseModel):
     """이름만 준다. 회원 ID와 이메일은 관리자에게도 주지 않는다 [K-14]."""
 
     name: str
+    suspended: bool  # 관리자가 아니면 항상 False
 
 
 class CategoryRef(BaseModel):
@@ -206,7 +208,9 @@ def describe_file(file: ProgramFile) -> ProgramFileItem:
 
 def describe_program(session: Session, viewer: User | None, program: Program) -> ProgramDetail:
     """권한은 확인하지 않는다. `access`에서 얻은 프로그램만 넘긴다."""
-    owner_name = session.scalars(select(User.name).where(User.id == program.owner_id)).one()
+    owner_name, owner_status = session.execute(
+        select(User.name, User.status).where(User.id == program.owner_id)
+    ).one()
     category_name = session.scalar(select(Category.name).where(Category.id == program.category_id))
     tags = session.scalars(
         select(Tag.name)
@@ -226,7 +230,7 @@ def describe_program(session: Session, viewer: User | None, program: Program) ->
         summary=program.summary,
         status=program.status,
         visibility=program.visibility,
-        owner=Owner(name=owner_name),
+        owner=Owner(name=owner_name, suspended=owner_suspended(viewer, owner_status)),
         category=describe_category(program.category_id, category_name),
         tags=list(tags),
         description=program.description,
@@ -259,7 +263,7 @@ def describe_item(viewer: User | None, item: ListedProgram) -> ProgramItem:
         summary=program.summary,
         status=program.status,
         visibility=program.visibility,
-        owner=Owner(name=item.owner_name),
+        owner=Owner(name=item.owner_name, suspended=owner_suspended(viewer, item.owner_status)),
         category=describe_category(program.category_id, item.category_name),
         tags=item.tags,
         icon_id=item.icon_id,

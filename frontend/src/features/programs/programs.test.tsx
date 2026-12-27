@@ -809,15 +809,17 @@ describe("삭제", () => {
     );
   });
 
-  it("관리자가 남의 프로그램을 지우면 전체 목록으로 간다", async () => {
-    const { router } = await openDialog({
+  it("관리자가 남의 프로그램을 지우면 등록자를 알리고 프로그램 관리로 간다", async () => {
+    const { router, dialog } = await openDialog({
       "GET /api/me": [() => Response.json({ ...member, role: "admin" })],
       [GET]: [found({ is_owner: false })],
       [DELETE]: [() => new Response(null, { status: 204 })],
     });
+    expect(dialog).toHaveAccessibleDescription(/등록자 홍길동.*등록한 회원에게 알림이 가지 않습니다\./);
     await confirm();
-    await heading("프로그램");
-    expect(router.state.location.pathname).toBe("/");
+    await heading("프로그램 관리");
+    expect(router.state.location.pathname).toBe("/admin/programs");
+    expect(router.state.historyAction).toBe("REPLACE");
     expect(screen.getByText("MyTool 프로그램을 삭제했습니다.")).toBeInTheDocument();
   });
 

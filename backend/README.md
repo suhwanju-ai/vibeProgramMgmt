@@ -30,43 +30,9 @@ uv run --env-file ../.env uvicorn app.main:create_app --factory --reload
 - 앱 포트(8000)를 외부에 열지 않는다.
 - Caddy는 기본 설정이 클라이언트가 보낸 `X-Forwarded-For`를 버린다. 앞에 다른 프록시가 없으면 `trusted_proxies`를 설정하지 않는다.
 
-### 회원 승인과 정지 (관리 화면이 생기기 전까지)
+### 회원 승인과 정지
 
-서버를 켜 둔 채 다른 터미널의 `backend/`에서 bash(Windows는 Git Bash)로 한 묶음씩 실행한다. PowerShell에서는 동작하지 않는다.
-
-```bash
-API=http://127.0.0.1:8000      # 운영: https://포털주소
-ORIGIN=http://localhost:5173   # PUBLIC_ORIGIN과 같은 값. 다르면 403
-JAR=$(mktemp)                  # 로그인 쿠키가 담기는 임시 파일
-trap 'rm -f "$JAR"' EXIT      # 터미널을 닫아도 지운다
-```
-
-관리자로 로그인한다. 비밀번호는 입력창에서 받으므로 명령 인자와 셸 기록에 남지 않는다. 내 정보가 나오면 성공이다.
-
-```bash
-{ read -rp '이메일: ' E; IFS= read -rsp '비밀번호: ' P; printf '%s\n%s' "$E" "$P"; } |
-  uv run python -X utf8 -c "import json, sys; e, p = sys.stdin.read().split('\n'); print(json.dumps({'email': e, 'password': p}))" |
-  curl -sS -c "$JAR" -H "Origin: $ORIGIN" -H 'Content-Type: application/json' --data-binary @- "$API/api/auth/login"
-```
-
-승인을 기다리는 회원을 본다. 한 쪽에 24명씩이며 다음 쪽은 `&page=2`를 붙인다. `status`를 빼면 모든 회원이 나온다.
-
-```bash
-curl -sS -b "$JAR" "$API/api/admin/users?status=pending" | uv run python -X utf8 -m json.tool --no-ensure-ascii
-```
-
-목록의 `id`를 넣어 승인한다. 정지는 `suspended`, 정지 해제는 다시 `active`다. 마지막 활성 관리자는 정지할 수 없다(409).
-
-```bash
-USER_ID=여기에-id
-curl -sS -b "$JAR" -X PATCH -H "Origin: $ORIGIN" -H 'Content-Type: application/json' -d '{"status": "active"}' "$API/api/admin/users/$USER_ID"
-```
-
-끝나면 로그아웃한다. 성공해야 쿠키 파일을 지우므로, 오류가 나오면 원인을 고쳐 같은 터미널에서 다시 실행한다. 로그아웃하지 않고 터미널을 닫으면 파일은 지워지지만 서버의 세션은 만료될 때까지(최대 30일) 남는다.
-
-```bash
-curl -fsS -b "$JAR" -X POST -H "Origin: $ORIGIN" "$API/api/auth/logout" && rm -f "$JAR"
-```
+관리자로 로그인해 회원 관리(`/admin/members`)에서 승인, 가입 거절, 정지, 정지 해제를 한다. 마지막 활성 관리자는 정지할 수 없다. 관리자가 모두 로그인할 수 없으면 서버에서 위의 `create-admin`을 다른 이메일로 실행한다.
 
 ### 암호화 키 교체
 
