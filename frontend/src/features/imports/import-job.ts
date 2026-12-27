@@ -55,10 +55,17 @@ interface StartedImport {
 export const isActive = (status: ImportStatus): status is ActiveStatus =>
   (activeStatuses as readonly string[]).includes(status);
 
+/** 더는 바뀌지 않는 상태 */
+const isFinal = (status: ImportStatus) => !isActive(status) && status !== "awaiting_consent";
+
 const POLL_MS = 2_000;
 
-export const startImport = (githubUrl: string) =>
-  api.post<StartedImport>("/api/imports", { github_url: githubUrl });
+/** `programId`가 있으면 그 프로그램을 다시 정리한다. 이때 주소는 저장된 것과 같아야 한다. */
+export const startImport = (githubUrl: string, programId: string | null) =>
+  api.post<StartedImport>("/api/imports", {
+    github_url: githubUrl,
+    ...(programId !== null && { program_id: programId }),
+  });
 
 /** 이 작업의 자료를 읽어 보내는 데 동의한다. 두 번 보내도 안전하다 (3단계 API 계약 4.4). */
 export const consentToImport = (id: string) =>
@@ -80,6 +87,8 @@ export const importQuery = (id: string) =>
         throw error;
       }
     },
+    // 끝난 작업은 바뀌지 않는다. 적용한 뒤 다시 읽으면 그사이 지워진 프로그램의 작업이 새 등록용으로 보인다.
+    staleTime: ({ state: { data } }) => (data && isFinal(data.status) ? Infinity : 0),
     retry: (_, error) => isOutcomeUnknown(error),
     retryDelay: POLL_MS,
     refetchInterval: ({ state: { data, status } }) =>

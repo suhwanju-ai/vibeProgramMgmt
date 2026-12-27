@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.access import CurrentMember, find_own_import
 from app.db import SessionDep
-from app.inputs import NotYetAllowed, RequestModel, RequiredGithubUrlText
+from app.inputs import RequestModel, RequiredGithubUrlText
 from app.models import ImportStatus
 from app.outputs import UtcTime
 from app.services.draft import Draft
@@ -18,7 +18,7 @@ router = APIRouter(prefix="/api/imports")
 
 class ImportRequest(RequestModel):
     github_url: RequiredGithubUrlText = Field(default="", validate_default=True)
-    program_id: NotYetAllowed = None  # 다시 정리는 #21에서 연다.
+    program_id: uuid.UUID | None = None  # 있으면 그 프로그램을 다시 정리한다 (G-6).
 
 
 class StartedImport(BaseModel):
@@ -48,7 +48,9 @@ def create_import(
     body: ImportRequest, member: CurrentMember, session: SessionDep, request: Request
 ) -> StartedImport:
     """작업을 저장하고 바로 답한다. GitHub를 기다리지 않는다."""
-    job, remaining = start_import(session, member_id=member.id, github_url=body.github_url)
+    job, remaining = start_import(
+        session, member_id=member.id, github_url=body.github_url, program_id=body.program_id
+    )
     request.app.state.import_worker.wake()
     return StartedImport(id=job.id, status=job.status, remaining_today=remaining)
 

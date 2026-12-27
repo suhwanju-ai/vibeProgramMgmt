@@ -460,13 +460,6 @@ def _integer(low: int, high: int, message: str | None = None) -> BeforeValidator
     return BeforeValidator(check)
 
 
-def _not_yet_allowed(value: Any) -> None:
-    if value is not None:
-        raise FieldError("허용되지 않는 항목입니다.")
-
-
-# 뒤의 이슈에서 여는 항목. `null`만 받는다 (3단계 계약 1.3).
-NotYetAllowed = Annotated[None, BeforeValidator(_not_yet_allowed)]
 RequiredGithubUrlText = Annotated[str, _not_blank("GitHub 저장소 주소를 입력해 주세요.")]
 ModelDockUrl = Annotated[
     str | None, BeforeValidator(_blank_as_null), AfterValidator(_check_modeldock_url)

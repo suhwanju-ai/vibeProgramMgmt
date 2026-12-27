@@ -753,7 +753,6 @@ def test_start_errors(portal: Portal, outside: respx.MockRouter) -> None:
         ({"github_url": " "}, empty),
         ({"github_url": None}, empty),
         ({"github_url": 1}, {"github_url": "입력값이 올바르지 않습니다."}),
-        ({"github_url": URL, "program_id": str(uuid.uuid7())}, {"program_id": not_allowed}),
         ({"github_url": URL, "status": "succeeded"}, {"status": not_allowed}),
     ):
         response = portal.member.post(IMPORTS, json=body)

@@ -8,7 +8,7 @@ import {
 import type { ImportDraft, ImportJob } from "./import-job";
 
 /** 초안이 채우는 항목. 화면에 보이는 순서다. */
-const draftKeys = [
+export const draftKeys = [
   "type",
   "name",
   "summary",
@@ -53,7 +53,7 @@ function isEmpty(values: ProgramFormValues, key: DraftKey): boolean {
 }
 
 /** 양식이 들고 있는 모양으로 바꾼다. 확인되지 않은 값은 빈 값이다. */
-function formValue(draft: ImportDraft, key: DraftKey): string | string[] {
+export function formValue(draft: ImportDraft, key: DraftKey): string | string[] {
   if (key === "features") return draft.features.join("\n");
   if (key === "tags" || key === "tech_stack") return draft[key];
   return draft[key] ?? "";

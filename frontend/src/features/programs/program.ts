@@ -183,6 +183,16 @@ export function findDuplicates(error: unknown): DuplicateProgram[] | undefined {
   return parsed.success ? parsed.data.programs : [];
 }
 
+/** 저장하거나 다시 읽으려던 프로그램이 없으면 그렇게 알린다. */
+export const describeLostProgram = (error: unknown): unknown =>
+  isNotFound(error)
+    ? new ApiError({
+        status: 404,
+        code: "NOT_FOUND",
+        message: "삭제되었거나 볼 수 없는 프로그램입니다.",
+      })
+    : error;
+
 /** 비공개 저장소의 내용이 공개되므로 확인해 달라는 답인지 (3단계 API 계약 4.5) */
 export const needsPrivateSourceConfirm = (error: unknown): boolean =>
   error instanceof ApiError && error.code === "PRIVATE_SOURCE_CONFIRM_REQUIRED";

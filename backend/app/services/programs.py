@@ -168,7 +168,7 @@ def create_program(
         if not confirm_duplicate:
             _check_duplicate(session, owner, resolved.get("github_url"), None)
         if not confirm_private_source:
-            _check_private_source(resolved["visibility"], None, from_private)
+            _check_private_source(owner, resolved["visibility"], None, from_private)
         now = utcnow()
         program = Program(owner_id=owner_id, created_at=now, updated_at=now, **resolved)
         session.add(program)
@@ -210,7 +210,7 @@ def update_program(
             _check_duplicate(session, actor, resolved.get("github_url"), program.github_url)
         if not confirm_private_source:
             visibility = resolved.get("visibility", program.visibility)
-            _check_private_source(visibility, program, from_private)
+            _check_private_source(actor, visibility, program, from_private)
 
         changed = tags is not None and _save_tags(session, program.id, tags)
         for name, value in resolved.items():
@@ -279,11 +279,19 @@ def _is_from_private(
     return job.is_private is not False  # 모르면 공개로 보지 않는다.
 
 
+SHOWN_TO_OWNER = (
+    "비공개 저장소에서 정리한 내용입니다. 저장하면 이 프로그램의 소유자도 볼 수 있습니다."
+)
+
+
 def _check_private_source(
-    visibility: Visibility, current: Program | None, from_private: bool
+    member: User, visibility: Visibility, current: Program | None, from_private: bool
 ) -> None:
     """비공개 저장소의 내용을 볼 수 있는 사람이 늘어나면 확인을 받는다 (계약 4.5)."""
     if visibility == "private":
+        # 비공개 프로그램도 소유자는 본다. 관리자만 읽을 수 있는 저장소의 내용일 수 있다.
+        if from_private and current and member.id != current.owner_id:
+            raise AppError(ErrorCode.PRIVATE_SOURCE_CONFIRM_REQUIRED, SHOWN_TO_OWNER)
         return
     is_wider = current is not None and (
         VISIBILITY_ORDER.index(visibility) > VISIBILITY_ORDER.index(current.visibility)

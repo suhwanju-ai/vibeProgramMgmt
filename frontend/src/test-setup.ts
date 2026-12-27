@@ -22,5 +22,12 @@ configure({ asyncUtilTimeout: 3_000 });
 URL.createObjectURL = () => "blob:test";
 URL.revokeObjectURL = () => {};
 
+// jsdom은 배치를 계산하지 않아 크기를 알려 주는 기능도 없다.
+globalThis.ResizeObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+
 // jsdom에는 요소로 스크롤하는 기능도 없다.
 Element.prototype.scrollIntoView = () => {};

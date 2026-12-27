@@ -7,15 +7,19 @@ interface DuplicateAlertProps {
   programs: DuplicateProgram[];
   /** 등록이 아니라 수정인지 */
   editing: boolean;
+  confirmLabel?: string;
+  fixLabel?: string;
   onConfirm: () => void;
   onFix: () => void;
-  ref: Ref<HTMLDivElement>;
+  ref?: Ref<HTMLDivElement>;
 }
 
 /** 같은 GitHub 주소 안내 (UX 스펙 7.2). 나타나면 초점을 받는다. */
 export function DuplicateAlert({
   programs,
   editing,
+  confirmLabel = editing ? "그래도 저장" : "그래도 등록",
+  fixLabel = "주소 고치기",
   onConfirm,
   onFix,
   ref: outerRef,
@@ -61,10 +65,10 @@ export function DuplicateAlert({
       </p>
       <div className="flex flex-col gap-3 md:flex-row">
         <button type="button" className={buttonClass("secondary")} onClick={onConfirm}>
-          {editing ? "그래도 저장" : "그래도 등록"}
+          {confirmLabel}
         </button>
         <button type="button" className={buttonClass("secondary")} onClick={onFix}>
-          주소 고치기
+          {fixLabel}
         </button>
       </div>
     </div>
