@@ -16,7 +16,14 @@ const statusTexts: Record<ActiveStatus, string> = {
   summarizing: "정리하는 중",
 };
 const CONSENT_MESSAGE =
-  "비공개 저장소는 아직 자동 정리할 수 없습니다. 직접 입력해 등록해 주세요.";
+  "동의가 필요합니다. 비공개 저장소의 내용을 보내기 전에 확인해 주세요.";
+const CONSENTING_MESSAGE = "동의를 보내는 중…";
+const sentMaterials = [
+  "README",
+  "폴더 구조",
+  "의존성 파일 (package.json 등 3개까지)",
+  "저장소 설명",
+];
 const FILLED_MESSAGE = "초안을 채웠습니다. 내용을 확인한 뒤 등록해 주세요.";
 const CANCELLED_MESSAGE =
   "자동 정리가 취소되었습니다. 새로 시작한 정리가 있으면 그쪽을 확인해 주세요.";
@@ -37,6 +44,7 @@ function announce(view: ImportView): string {
       return "";
     case "notice":
     case "limit":
+    case "consentRejected":
       return view.message;
     case "starting":
     case "working":
@@ -46,7 +54,8 @@ function announce(view: ImportView): string {
     case "other":
       return otherText(view);
     case "consent":
-      return CONSENT_MESSAGE;
+      if (view.sending) return CONSENTING_MESSAGE;
+      return view.error ? describeError(view.error).message : CONSENT_MESSAGE;
     case "filled":
       return view.job.status === "partial" ? (view.job.message ?? "") : FILLED_MESSAGE;
     case "failed":
@@ -132,7 +141,52 @@ function PartialNotes({ job, report }: { job: ImportJob; report: FillReport }) {
   );
 }
 
-function StartError({ error }: { error: unknown }) {
+function Consent({
+  view,
+  importer: { agree, decline },
+}: {
+  view: Extract<ImportView, { kind: "consent" }>;
+  importer: ProgramImport;
+}) {
+  const { job, sending, error } = view;
+  const buttonState = "aria-disabled:cursor-default aria-disabled:opacity-70";
+  return (
+    <Notice tone="warning">
+      <h3 className="text-heading">비공개 저장소입니다. 내용을 보내도 될까요?</h3>
+      <p>{job.github_url}</p>
+      <p>동의하면 아래 자료를 읽어 관리자가 설정한 ModelDock 서버로 보냅니다.</p>
+      <ul className="flex list-disc flex-col gap-1 pl-5">
+        {sentMaterials.map((material) => (
+          <li key={material}>{material}</li>
+        ))}
+      </ul>
+      <p>포털은 저장소 원문을 저장하지 않고, 정리한 초안만 보관합니다.</p>
+      <p>동의하기 전에는 이 저장소의 내용을 더 읽거나 보내지 않습니다.</p>
+      <p>이 동의는 이번 정리에만 적용됩니다.</p>
+      {error !== null && !sending && <ErrorNotice error={error} />}
+      <div className="flex flex-col gap-3 md:flex-row">
+        <button
+          type="button"
+          aria-disabled={sending}
+          className={`${buttonClass("primary")} ${buttonState}`}
+          onClick={agree}
+        >
+          {sending ? CONSENTING_MESSAGE : "동의하고 정리하기"}
+        </button>
+        <button
+          type="button"
+          aria-disabled={sending}
+          className={`${buttonClass("secondary")} ${buttonState}`}
+          onClick={decline}
+        >
+          동의하지 않고 직접 입력
+        </button>
+      </div>
+    </Notice>
+  );
+}
+
+function ErrorNotice({ error, children }: { error: unknown; children?: ReactNode }) {
   const { message, requestId } = describeError(error);
   const retryTime = describeRetryTime(error, new Date());
   return (
@@ -141,9 +195,7 @@ function StartError({ error }: { error: unknown }) {
         {message}
         {retryTime && ` ${retryTime}`}
       </p>
-      {isOutcomeUnknown(error) && (
-        <p>다시 눌러 주세요. 이미 시작되었으면 이어서 보여 드립니다.</p>
-      )}
+      {children}
       {requestId && (
         <p className="text-caption">
           오류 번호 <span className="font-mono select-all">{requestId}</span>
@@ -186,7 +238,13 @@ function Outcome({ importer }: { importer: ProgramImport }) {
         </Notice>
       );
     case "startError":
-      return <StartError error={view.error} />;
+      return (
+        <ErrorNotice error={view.error}>
+          {isOutcomeUnknown(view.error) && (
+            <p>다시 눌러 주세요. 이미 시작되었으면 이어서 보여 드립니다.</p>
+          )}
+        </ErrorNotice>
+      );
     case "other":
       return (
         <Notice tone={view.finished ? "info" : "warning"}>
@@ -228,9 +286,12 @@ function Outcome({ importer }: { importer: ProgramImport }) {
         </Notice>
       );
     case "consent":
+      return <Consent view={view} importer={importer} />;
+    case "consentRejected":
       return (
         <Notice tone="warning">
-          <p>{CONSENT_MESSAGE}</p>
+          <p>{view.message}</p>
+          {retryButton}
         </Notice>
       );
     case "filled": {
@@ -270,8 +331,9 @@ function StartRow({ importer }: { importer: ProgramImport }) {
   if (unavailable) {
     return <p>지금은 자동 정리를 사용할 수 없습니다. 직접 입력해 등록해 주세요.</p>;
   }
-  // 진행 중인 정리는 이미 횟수를 썼고, 거절된 뒤에는 서버의 문구가 같은 말을 한다.
-  const isUsedUp = quota?.remaining === 0 && !locked && view.kind !== "limit";
+  // 진행 중이거나 동의를 기다리는 정리는 이미 횟수를 썼고, 거절된 뒤에는 서버의 문구가 같은 말을 한다.
+  const isUsedUp =
+    quota?.remaining === 0 && !locked && !["limit", "consent"].includes(view.kind);
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-col gap-2 md:flex-row md:items-center md:gap-3">

@@ -20,7 +20,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.access import IMPORT_LIFETIME, lock_member
+from app.access import IMPORT_LIFETIME, find_own_import, lock_member
 from app.db import DUPLICATE_ENTRY, run_transaction
 from app.errors import AppError, ErrorCode
 from app.models import ImportJob, ImportStatus, User, utcnow
@@ -141,6 +141,27 @@ def start_import(
             raise
         session.rollback()
         raise _in_progress(_active_job_id(session, member_id, ACTIVE)) from None
+
+
+def consent_import(
+    session: Session, *, member_id: uuid.UUID, import_id: uuid.UUID
+) -> tuple[ImportJob, int | None]:
+    """'동의 필요'에서 멈춘 작업을 처음부터 다시 읽게 한다. 횟수는 다시 세지 않는다 (계약 4.4).
+
+    회원 행을 잠가 정지, 새 작업 시작, 두 번 누른 동의를 차례로 처리한다.
+    """
+
+    def consent(session: Session) -> tuple[ImportJob, int | None]:
+        member = lock_member(session, member_id)
+        job = find_own_import(session, member, import_id, for_update=True)
+        now = utcnow()
+        if job.status == "awaiting_consent":
+            job.status, job.consented_at = "queued", now
+        elif not job.consented_at or job.status == "cancelled":
+            raise AppError(ErrorCode.IMPORT_NOT_AWAITING_CONSENT)
+        return job, read_import_quota(session, member, now).remaining_today
+
+    return run_transaction(session, consent)
 
 
 def _active_job_id(

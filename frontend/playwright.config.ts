@@ -11,6 +11,8 @@ process.env.E2E_PASSWORD ??= randomUUID();
 process.env.E2E_ADMIN_EMAIL ??= "e2e-admin@example.com";
 process.env.E2E_ORIGIN = baseURL;
 process.env.E2E_PORT = String(port);
+// 가짜 GitHub. 받은 요청을 시험이 여기서 읽는다.
+process.env.E2E_GITHUB_PORT = String(port + 10_000);
 
 // 포트가 다른 실행끼리 결과와 로그인 정보를 지우지 않게 나눈다. 데이터베이스는 server.py가 나눈다.
 const outputDir = `test-results/${port}`;

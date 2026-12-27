@@ -38,6 +38,15 @@ class ErrorCode(Enum):
         409,
         "이미 진행 중인 자동 정리가 있습니다. 끝난 뒤 다시 시도해 주세요.",
     )
+    IMPORT_NOT_AWAITING_CONSENT = (
+        409,
+        "이 작업은 이미 끝났거나 취소되었습니다. 자동 정리를 다시 시작해 주세요.",
+    )
+    PRIVATE_SOURCE_CONFIRM_REQUIRED = (
+        409,
+        "비공개 저장소의 내용으로 만든 프로그램입니다. "
+        "공개하면 저장소 주소와 정리한 내용을 다른 사람도 볼 수 있습니다.",
+    )
     FILE_COUNT_EXCEEDED = 409, "파일을 더 올릴 수 없습니다."
     LAST_ADMIN = 409, "마지막 관리자는 정지할 수 없습니다."
     MAIL_CONFIGURED = 409, "메일 서버가 있어 재설정 링크를 직접 만들 수 없습니다."

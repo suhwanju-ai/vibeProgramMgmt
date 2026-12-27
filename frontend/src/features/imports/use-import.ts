@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { UseFormReturn } from "react-hook-form";
 import { useSearchParams } from "react-router";
 
-import { ApiError, describeError, isOutcomeUnknown } from "../../api/errors";
+import { ApiError, describeError, isNotFound, isOutcomeUnknown } from "../../api/errors";
 import { isFieldError, showFieldErrors } from "../../api/field-errors";
 import {
   assertSameMember,
@@ -15,18 +15,28 @@ import {
 import {
   clean,
   type FieldKey,
+  fieldsOf,
   GITHUB_URL_MESSAGE,
   parseGithubUrl,
   type ProgramFormValues,
 } from "../programs/program-form";
-import { type AutoValues, dropEdited, type FillReport, planFill } from "./fill";
+import {
+  type AutoValues,
+  dropEdited,
+  type FillReport,
+  nextSourceJob,
+  planFill,
+  type SourceJob,
+} from "./fill";
 import {
   type ActiveStatus,
+  consentToImport,
   fetchImport,
   findImportInProgress,
   type ImportJob,
   importQuery,
   isActive,
+  isConsentRejected,
   isDailyLimit,
   startImport,
 } from "./import-job";
@@ -34,6 +44,9 @@ import {
 const NOT_FOUND = "자동 정리 결과를 찾을 수 없습니다. 다시 정리해 주세요.";
 const STOPPED =
   "결과를 양식에 채우지 않습니다. 앞선 정리가 끝난 뒤에 다시 시작할 수 있습니다.";
+const DECLINED = "자료를 보내지 않았습니다. 직접 입력해 등록해 주세요.";
+/** 등록할 때 꼭 있어야 하는 항목. 화면에 보이는 순서다. */
+const requiredFields = ["type", "name", "summary", "status", "website_url"] as const;
 const SLOW_MS = 60_000;
 
 /** 로그인이 끝났을 때 양식과 함께 남겨 두는 내용. 같은 작업을 두 번 채우지 않는다. */
@@ -42,6 +55,7 @@ export interface ImportedDraft {
   result: { jobId: string; report: FillReport } | undefined;
   /** GitHub 주소를 이미 맞춘 작업. 그 뒤에 사용자가 비운 주소를 다시 채우지 않는다. */
   addressJobId: string | undefined;
+  sourceJob: SourceJob | undefined;
 }
 
 export type ImportView =
@@ -55,7 +69,10 @@ export type ImportView =
   | { kind: "other"; githubUrl: string; finished: boolean }
   /** 새로 연 화면에서 이어 볼 때는 답을 받기 전까지 `status`가 없다. */
   | { kind: "working"; status: ActiveStatus | undefined; slow: boolean; disconnected: boolean }
-  | { kind: "consent" }
+  /** `error`는 동의를 보내지 못한 까닭이다. 다시 누를 수 있다. */
+  | { kind: "consent"; job: ImportJob; sending: boolean; error: unknown }
+  /** 그사이 취소되었거나 끝나 동의할 수 없다. */
+  | { kind: "consentRejected"; message: string }
   | { kind: "filled"; job: ImportJob; report: FillReport }
   | { kind: "failed"; job: ImportJob };
 
@@ -121,6 +138,8 @@ export function useImport({
   const [auto, setAuto] = useState<AutoValues>(restored?.auto ?? {});
   /** `auto`의 지금 값. 양식이 바뀔 때마다 비교하므로 다시 그리기를 기다리지 않는다. */
   const latestAuto = useRef(auto);
+  /** 값을 넣는 순간부터 맞아야 하므로 다시 그리기를 기다리지 않는다. */
+  const sourceJob = useRef(restored?.sourceJob);
   const filledJobId = useRef(restored?.result?.jobId);
   const addressJobId = useRef(restored?.addressJobId);
   /** 다시 그리기 전에 연달아 눌러도 한 번만 보낸다. */
@@ -159,6 +178,35 @@ export function useImport({
     },
   });
 
+  const consent = useMutation({
+    mutationFn: async (id: string) => {
+      await assertSameMember(queryClient, memberId);
+      const { queryKey } = importQuery(id);
+      /** 지금 상태대로 보여 준다. 다시 읽지 못하면 보던 화면을 남긴다. */
+      const reload = async () => {
+        try {
+          queryClient.setQueryData(queryKey, await fetchImport(id));
+        } catch (reason) {
+          if (isUnauthenticated(reason)) throw reason;
+          // 없는 작업인지는 조회가 로그인한 사람을 확인한 뒤에 판단한다.
+          if (isNotFound(reason)) void queryClient.invalidateQueries({ queryKey });
+        }
+      };
+      try {
+        const { status } = await consentToImport(id);
+        if (isActive(status)) {
+          queryClient.setQueryData(queryKey, (current) => current && { ...current, status });
+        } else {
+          await reload();
+        }
+      } catch (error) {
+        // 응답만 잃고 동의는 됐을 수 있다.
+        if (isOutcomeUnknown(error) || isNotFound(error)) await reload();
+        throw error;
+      }
+    },
+  });
+
   /** 작업 ID를 바꾸고 주소에도 남긴다. 기록을 늘리거나 스크롤을 옮기지 않는다. */
   function follow(id: string | undefined) {
     setJobId(id);
@@ -178,7 +226,7 @@ export function useImport({
     jobId !== undefined &&
     (!job || isActive(job.status) || (isFinished && result?.jobId !== job.id));
   /** 주소 입력란을 막고 새로 시작하지 않는 동안 */
-  const locked = mutation.isPending || isWorking;
+  const locked = mutation.isPending || consent.isPending || isWorking;
 
   function start() {
     if (paused || locked || unavailable || starting.current) return;
@@ -211,11 +259,36 @@ export function useImport({
     form.setFocus("github_url");
   }
 
+  function agree() {
+    if (paused || locked || starting.current || job?.status !== "awaiting_consent") return;
+    // 앞에서 시작하지 못한 오류가 진행 상태를 가리지 않게 한다.
+    mutation.reset();
+    starting.current = true;
+    consent.mutate(job.id, {
+      onSettled: () => {
+        starting.current = false;
+      },
+    });
+  }
+
+  function decline() {
+    if (paused || locked || starting.current) return;
+    follow(undefined);
+    mutation.reset();
+    setNotice(DECLINED);
+    const values = getValues();
+    const visible = fieldsOf(values.type);
+    const empty = requiredFields.find((key) => visible.includes(key) && !clean(values[key]));
+    if (empty) form.setFocus(empty);
+    else headingRef.current?.focus();
+  }
+
   function fill(finished: ImportJob, draft: NonNullable<ImportJob["draft"]>) {
     filledJobId.current = finished.id;
     const plan = planFill(getValues(), draft, latestAuto.current, focusedField());
     // 하나씩 넣는 동안 아직 넣지 않은 항목을 사용자가 고친 것으로 보지 않게 한다.
     latestAuto.current = {};
+    sourceJob.current = nextSourceJob(sourceJob.current, finished);
     const keys = Object.keys(plan.changes) as (keyof typeof plan.changes)[];
     for (const key of keys) setValue(key, plan.changes[key]!);
     setValue("github_url", finished.github_url);
@@ -267,6 +340,15 @@ export function useImport({
     return () => clearTimeout(timer);
   }, [isWorking, jobId]);
 
+  /** 영역에 보여 줄 시작 오류. 입력란에 보여 준 것과 이미 맞지 않는 것은 뺀다. */
+  function findStartError(): unknown {
+    const { error } = mutation;
+    if (error instanceof MemberChangedError || isFieldError(error, ["github_url"])) return null;
+    // 0시가 지났거나 한도가 바뀌었으면 앞의 안내는 맞지 않는다.
+    if (isDailyLimit(error) && quota && (quota.remaining > 0 || unavailable)) return null;
+    return error;
+  }
+
   function findView(): ImportView {
     if (mutation.isPending) return { kind: "starting" };
     if (blocking) {
@@ -275,17 +357,21 @@ export function useImport({
       const { github_url, status } = other.data ?? blocking.job;
       return { kind: "other", githubUrl: github_url, finished: !isActive(status) };
     }
-    if (isDailyLimit(mutation.error)) {
-      // 0시가 지났거나 한도가 바뀌었으면 앞의 안내는 맞지 않는다.
-      if (!quota || (quota.remaining === 0 && !unavailable)) {
-        return { kind: "limit", message: describeError(mutation.error).message };
-      }
-    } else if (
-      mutation.error &&
-      !(mutation.error instanceof MemberChangedError) &&
-      !isFieldError(mutation.error, ["github_url"])
-    ) {
-      return { kind: "startError", error: mutation.error };
+    const startError = findStartError();
+    const rejection = jobId && consent.variables === jobId ? consent.error : null;
+    const isRejected = isConsentRejected(rejection);
+    if (job?.status === "awaiting_consent" && !isRejected) {
+      // 새로 시작하지 못했어도 이 작업에는 아직 동의할 수 있다. 횟수를 다 썼으면 이 길만 남는다.
+      const error = rejection instanceof MemberChangedError ? null : (rejection ?? startError);
+      return { kind: "consent", job, sending: consent.isPending, error };
+    }
+    if (startError) {
+      return isDailyLimit(startError)
+        ? { kind: "limit", message: describeError(startError).message }
+        : { kind: "startError", error: startError };
+    }
+    if (job?.status === "awaiting_consent") {
+      return { kind: "consentRejected", message: describeError(rejection).message };
     }
     if (notice) return { kind: "notice", message: notice };
     if (!jobId) return { kind: "idle" };
@@ -299,7 +385,6 @@ export function useImport({
         disconnected: query.failureCount >= 3,
       };
     }
-    if (job!.status === "awaiting_consent") return { kind: "consent" };
     if (isFinished) return { kind: "filled", job: job!, report: result!.report };
     return { kind: "failed", job: job! };
   }
@@ -332,6 +417,8 @@ export function useImport({
     locked,
     start,
     stopWaiting,
+    agree,
+    decline,
     headingRef,
     panelProps: {
       ref: panelRef,
@@ -343,6 +430,8 @@ export function useImport({
       },
     },
     isAutoFilled: (key: FieldKey) => key in auto,
+    /** 저장할 때 함께 보낼 작업. 초안을 채운 적이 없으면 없다. */
+    readSourceJob: () => sourceJob.current,
     /** 이어 보는 작업의 주소를 사용자가 비웠는지. 양식이 비어 있어도 남겨야 다시 채우지 않는다. */
     isAddressCleared: () =>
       jobId !== undefined && addressJobId.current === jobId && !clean(getValues("github_url")),
@@ -351,6 +440,7 @@ export function useImport({
       auto: latestAuto.current,
       result,
       addressJobId: addressJobId.current,
+      sourceJob: sourceJob.current,
     }),
   };
 }

@@ -12,6 +12,7 @@ import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import ClassVar
 
 import uvicorn
 from cryptography.fernet import Fernet
@@ -30,6 +31,7 @@ from app.services import github  # noqa: E402
 from app.services.users import create_user  # noqa: E402
 
 PORT = int(os.environ["E2E_PORT"])
+GITHUB_PORT = int(os.environ["E2E_GITHUB_PORT"])
 # 시작할 때 지우는 이름이다. 운영과 개발의 portal, 백엔드 시험의 portal_test_*와 겹치지 않는다.
 DB_NAME = f"portal_e2e_{PORT}"
 
@@ -51,18 +53,36 @@ def make_settings(db_name: str, data_dir: Path) -> Settings:
 
 
 class FakeGithub(BaseHTTPRequestHandler):
-    """실제 GitHub 대신 답한다. 저장소 이름에 든 말로 경우를 고른다: missing, private."""
+    """실제 GitHub 대신 답한다. 저장소 이름에 든 말로 경우를 고른다.
+
+    missing: 없음, private: 비공개, restricted: 비공개이고 `OWNER_TOKEN`으로만 보임,
+    turning: 기본 정보를 두 번째로 읽을 때부터 비공개(정리하는 도중에 바뀐 것).
+    받은 요청은 `/__received/{저장소 이름}`으로 시험에 알려 준다.
+    """
+
+    OWNER_TOKEN = "github_pat_e2e_owner_0123456789"
+    received: ClassVar[list[dict[str, str | None]]] = []
 
     def do_GET(self) -> None:
+        if self.path.startswith("/__received/"):
+            wanted = self.path.removeprefix("/__received/")
+            self._answer(200, [entry for entry in self.received if entry["repo"] == wanted])
+            return
         _, _, owner, name, *rest = self.path.partition("?")[0].split("/")
-        if "missing" in name:
+        token = self.headers.get("Authorization")
+        self.received.append({"repo": name, "path": "/".join(rest), "authorization": token})
+        reads = sum(entry["repo"] == name and not entry["path"] for entry in self.received)
+        hidden = "restricted" in name and token != f"Bearer {self.OWNER_TOKEN}"
+        if "missing" in name or hidden:
             self._answer(404, {"message": "Not Found"})
         elif not rest:
             self._answer(
                 200,
                 {
                     "full_name": f"{owner}/{name}",
-                    "private": "private" in name,
+                    "private": "private" in name
+                    or "restricted" in name
+                    or ("turning" in name and reads > 1),
                     "description": "Photo organizer",
                     "homepage": "https://example.com",
                     "topics": ["photo"],
@@ -93,7 +113,7 @@ class FakeGithub(BaseHTTPRequestHandler):
 
 def use_fake_github() -> None:
     """운영 코드에는 GitHub 주소를 바꾸는 설정이 없으므로 여기서만 바꾼다 (3단계 계약 9.4)."""
-    server = ThreadingHTTPServer(("127.0.0.1", 0), FakeGithub)
+    server = ThreadingHTTPServer(("127.0.0.1", GITHUB_PORT), FakeGithub)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     github.API = f"http://127.0.0.1:{server.server_address[1]}"
 

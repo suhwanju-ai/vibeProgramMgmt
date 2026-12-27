@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { type ProgramFormValues, toFormValues } from "../programs/program-form";
-import { dropEdited, planFill } from "./fill";
+import { dropEdited, nextSourceJob, planFill } from "./fill";
 import { describeRetryAt, type ImportDraft } from "./import-job";
 
 const draft: ImportDraft = {
@@ -112,6 +112,27 @@ describe("planFill", () => {
     const { changes, auto } = planFill(values(), draft, {}, undefined);
     expect(dropEdited(auto, values({ ...changes, status: "operating" }))).toBe(auto);
     expect(dropEdited(auto, values({ ...changes, tags: [] }))).not.toHaveProperty("tags");
+  });
+});
+
+describe("nextSourceJob", () => {
+  const secret = { id: "private-1", is_private: true };
+  const open = { id: "public-1", is_private: false };
+
+  it("공개 작업뿐이면 마지막으로 채운 작업이다", () => {
+    const first = nextSourceJob(undefined, open);
+    expect(first).toEqual({ id: "public-1", isPrivate: false });
+    expect(nextSourceJob(first, { ...open, id: "public-2" }).id).toBe("public-2");
+  });
+
+  it("비공개 작업이 채운 뒤에는 공개 작업으로 바뀌지 않는다", () => {
+    const first = nextSourceJob(nextSourceJob(undefined, open), secret);
+    expect(first).toEqual({ id: "private-1", isPrivate: true });
+    expect(nextSourceJob(nextSourceJob(first, open), open)).toEqual(first);
+  });
+
+  it("비공개인지 모르면 비공개로 본다", () => {
+    expect(nextSourceJob(undefined, { id: "a", is_private: null }).isPrivate).toBe(true);
   });
 });
 

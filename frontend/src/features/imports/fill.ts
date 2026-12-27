@@ -5,7 +5,7 @@ import {
   fieldsOf,
   type ProgramFormValues,
 } from "../programs/program-form";
-import type { ImportDraft } from "./import-job";
+import type { ImportDraft, ImportJob } from "./import-job";
 
 /** 초안이 채우는 항목. 화면에 보이는 순서다. */
 const draftKeys = [
@@ -114,6 +114,25 @@ export function dropEdited(auto: AutoValues, values: ProgramFormValues): AutoVal
   const untouched = keys.filter((key) => snapshot(values, key) === auto[key]);
   if (untouched.length === keys.length) return auto;
   return Object.fromEntries(untouched.map((key) => [key, auto[key]]));
+}
+
+/** 저장할 때 `import_job_id`로 보낼 작업 */
+export interface SourceJob {
+  id: string;
+  isPrivate: boolean;
+}
+
+/**
+ * 초안을 채운 뒤에 보낼 작업. 비공개 저장소의 작업이 한 번 채운 양식은 끝까지 비공개 작업을 보낸다.
+ * 사용자가 글을 다른 항목으로 옮길 수 있어, 비공개 내용이 남았는지 항목의 값으로는 알 수 없다 (UX 스펙 4.5).
+ */
+export function nextSourceJob(
+  current: SourceJob | undefined,
+  { id, is_private }: Pick<ImportJob, "id" | "is_private">,
+): SourceJob {
+  // 공개라고 확인된 저장소가 아니면 비공개로 본다.
+  const isPrivate = is_private !== false;
+  return current?.isPrivate && !isPrivate ? current : { id, isPrivate };
 }
 
 export const listLabels = (keys: FieldKey[]) => keys.map((key) => fieldLabels[key]).join(", ");

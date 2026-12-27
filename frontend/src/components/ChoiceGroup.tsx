@@ -12,6 +12,8 @@ interface GroupProps {
   radio?: boolean;
   /** 자동 정리가 채운 뒤 고치지 않은 값이면 이름 옆에 `자동 작성`을 붙인다. */
   autoFilled?: boolean;
+  /** 묶음에 관해 미리 알릴 것. 설명으로도 읽힌다. */
+  note?: string;
   children: ReactNode;
 }
 
@@ -23,20 +25,23 @@ export function FieldGroup({
   required,
   radio,
   autoFilled,
+  note,
   children,
 }: GroupProps) {
   const id = useId();
   const badgeId = `${id}-badge`;
   const helpId = `${id}-help`;
   const errorId = `${id}-error`;
+  const noteId = `${id}-note`;
   return (
     <fieldset
       role={radio ? "radiogroup" : undefined}
       aria-required={(radio && required) || undefined}
       aria-invalid={(radio && error !== undefined) || undefined}
       aria-describedby={
-        [autoFilled && badgeId, help && helpId, error && errorId].filter(Boolean).join(" ") ||
-        undefined
+        [autoFilled && badgeId, help && helpId, note && noteId, error && errorId]
+          .filter(Boolean)
+          .join(" ") || undefined
       }
       data-invalid={error ? "" : undefined}
       className="min-w-0"
@@ -65,6 +70,11 @@ export function FieldGroup({
       {help && (
         <p id={helpId} className="mt-2 text-caption text-muted">
           {help}
+        </p>
+      )}
+      {note && (
+        <p id={noteId} className="mt-2 text-caption text-warning">
+          {note}
         </p>
       )}
     </fieldset>

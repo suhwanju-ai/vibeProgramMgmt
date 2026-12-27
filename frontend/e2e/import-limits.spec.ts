@@ -20,7 +20,7 @@ const panel = (page: Page) => page.getByRole("region", { name: "GitHub로 초안
 const live = (page: Page) => panel(page).getByRole("status");
 const repo = (name: string) => `https://github.com/example/${name}-${Date.now()}`;
 
-const PRIVATE = "비공개 저장소는 아직 자동 정리할 수 없습니다. 직접 입력해 등록해 주세요.";
+const PRIVATE = "동의가 필요합니다. 비공개 저장소의 내용을 보내기 전에 확인해 주세요.";
 const NO_SERVER = "GitHub 기본 정보만 채웠습니다.";
 const USED_UP =
   "오늘 남은 자동 정리 횟수가 0회입니다. 내일 다시 하거나 직접 입력해 등록해 주세요.";
