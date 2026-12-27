@@ -1,10 +1,11 @@
-"""자동 정리 작업과 작업자 (이슈 #18, TRD 7.1과 7.5와 8.3, 3단계 계약 4장과 5장)."""
+"""자동 정리 작업과 작업자, 하루 횟수 (이슈 #18, #19, TRD 7.1과 7.5와 8.3, 3단계 계약 4장과 5장)."""
 
 import threading
 import time
 import uuid
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime, timedelta
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta, timezone
 from functools import partial
 from typing import Any, get_args
 
@@ -14,14 +15,15 @@ import respx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import OperationalError
 
 from app.config import Settings
 from app.db import run_transaction
 from app.logs import configure_logging
 from app.main import create_app
-from app.models import ImportJob, ImportStatus, Program, Setting, utcnow
+from app.models import ImportJob, ImportStatus, Program, Setting, User, utcnow
+from app.routers import me as me_router
 from app.security import SecretBox
 from app.services import github, importer
 from app.services import settings as setting_keys
@@ -35,7 +37,7 @@ from tests.test_draft import ANSWER, BASE, KEY, mock, reply, sent
 from tests.test_files import send_together
 from tests.test_github import API, REPO, URL, mock_all
 from tests.test_github import BASE as REPO_API
-from tests.test_login import SessionFactory, add_user, set_values
+from tests.test_login import ME, SessionFactory, add_user, log_in, set_values
 from tests.test_program_access import PROGRAMS, client_for
 
 IMPORTS = "/api/imports"
@@ -158,7 +160,7 @@ def test_public_repository(portal: Portal, outside: respx.MockRouter) -> None:
     response = portal.member.post(IMPORTS, json={"github_url": f" {URL}.git/tree/main?x=1 "})
     assert response.status_code == 202
     job_id = response.json()["id"]
-    assert response.json() == {"id": job_id, "status": "queued", "remaining_today": None}
+    assert response.json() == {"id": job_id, "status": "queued", "remaining_today": 19}
     assert not outside.calls  # GitHub를 기다리지 않는다.
 
     waiting = portal.read(job_id)
@@ -349,17 +351,92 @@ def test_unreadable_token_makes_no_request(portal: Portal, outside: respx.MockRo
     assert not outside.calls
 
 
-def test_modeldock_failure_is_partial(portal: Portal, outside: respx.MockRouter) -> None:
-    mock_repo(outside)
-    mock(outside, httpx.ReadTimeout("x"))
-    done = portal.finish()
-    assert (done["status"], done["error_code"]) == ("partial", "MODELDOCK_TIMEOUT")
-    assert done["message"] == MESSAGES["MODELDOCK_TIMEOUT"]
-    assert (done["draft"]["summary"], done["draft"]["type"]) == ("Photo organizer", None)
+MODEL_FAILURES: list[tuple[str, list[httpx.Response | Exception]]] = [
+    ("MODELDOCK_AUTH", [httpx.Response(401)]),
+    ("MODELDOCK_AUTH", [httpx.Response(403)]),
+    ("MODELDOCK_NOT_FOUND", [httpx.Response(404)]),
+    ("MODELDOCK_REJECTED", [httpx.Response(400)]),
+    ("MODELDOCK_REJECTED", [httpx.Response(429)]),
+    ("MODELDOCK_UNAVAILABLE", [httpx.Response(500)]),
+    ("MODELDOCK_UNAVAILABLE", [httpx.Response(302, headers={"location": "https://x.example"})]),
+    ("MODELDOCK_UNAVAILABLE", [httpx.ConnectError("x")]),
+    ("MODELDOCK_UNAVAILABLE", [httpx.ConnectTimeout("x")]),
+    ("MODELDOCK_TIMEOUT", [httpx.ReadTimeout("x")]),
+    ("MODELDOCK_BAD_OUTPUT", [httpx.Response(200, text="JSON이 아님")] * 2),
+    ("MODELDOCK_BAD_OUTPUT", [reply("틀린 답")] * 2),
+    ("MODELDOCK_BAD_OUTPUT", [reply(ANSWER, finish_reason="length")] * 2),
+    # 첫 답은 형식이 틀리고, 다시 요청하니 서버가 멈춘 경우
+    ("MODELDOCK_UNAVAILABLE", [reply("틀린 답"), httpx.ConnectError("x")]),
+]
 
-    set_values(portal.factory, Setting, setting_value="")
-    done = portal.finish()
-    assert (done["status"], done["error_code"]) == ("partial", "MODELDOCK_NOT_CONFIGURED")
+
+def assert_registers_by_hand(portal: Portal, done: dict[str, Any], code: str) -> None:
+    """`partial`이고, 비어 있는 항목만 입력하면 그 초안으로 등록된다 (G-9)."""
+    assert (done["status"], done["error_code"]) == ("partial", code)
+    assert done["message"] == MESSAGES[code]  # type: ignore[index]
+    assert done["finished_at"]
+    draft = done["draft"]
+    assert draft == {
+        "name": "mytool",
+        "type": None,
+        "summary": "Photo organizer",
+        "description": None,
+        "features": [],
+        "tech_stack": draft["tech_stack"],
+        "install_guide": None,
+        "tags": draft["tags"],
+        "version": "1.2.0",
+        "website_url": "https://mytool.example.com",
+    }
+    assert "Python" in draft["tech_stack"]
+    assert portal.count(Program) == 0
+    by_hand = {"type": "local", "description": "", "install_guide": "", "status": "developing"}
+    saved = portal.member.post(PROGRAMS, json=draft | by_hand | {"github_url": URL})
+    assert saved.status_code == 201, saved.text
+    assert (saved.json()["name"], saved.json()["version"]) == ("mytool", "1.2.0")
+    portal.start()  # 바로 다시 시도할 수도 있다.
+
+
+@pytest.mark.parametrize(("code", "replies"), MODEL_FAILURES)
+def test_every_modeldock_failure_can_be_registered_by_hand(
+    portal: Portal,
+    outside: respx.MockRouter,
+    code: str,
+    replies: list[httpx.Response | Exception],
+) -> None:
+    mock_repo(outside)
+    model = mock(outside, *replies)
+    assert_registers_by_hand(portal, portal.finish(), code)
+    assert model.call_count == len(replies)
+
+
+@pytest.mark.parametrize("missing", [setting_keys.BASE_URL, setting_keys.MODEL, None])
+def test_not_configured_can_be_registered_by_hand(
+    portal: Portal, outside: respx.MockRouter, missing: str | None
+) -> None:
+    """주소나 모델이 없거나, 설정을 한 번도 저장하지 않았다."""
+    with portal.factory.begin() as session:
+        if missing:
+            session.get_one(Setting, missing).setting_value = ""
+        else:
+            session.execute(delete(Setting))
+    mock_repo(outside)
+    model = mock(outside)
+    assert_registers_by_hand(portal, portal.finish(), "MODELDOCK_NOT_CONFIGURED")
+    assert not model.called
+
+
+def test_unreadable_key_can_be_registered_by_hand(
+    portal: Portal, outside: respx.MockRouter
+) -> None:
+    other_box = SecretBox(make_settings().encryption_keys)
+    with portal.factory.begin() as session:
+        row = session.get_one(Setting, setting_keys.API_KEY)
+        row.setting_value = other_box.encrypt(SecretStr(KEY))
+    mock_repo(outside)
+    model = mock(outside)
+    assert_registers_by_hand(portal, portal.finish(), "MODELDOCK_AUTH")
+    assert not model.called
 
 
 def test_every_error_code_has_a_message() -> None:
@@ -749,6 +826,209 @@ def test_parallel_suspension_and_start(portal: Portal) -> None:
             f"/api/admin/users/{portal.member_id}", json={"status": "active"}
         )
         assert response.status_code == 200
+
+
+# --- 하루 횟수 (#19, 계약 2.2) ---
+
+KST = timezone(timedelta(hours=9))
+USED_UP = "오늘 남은 자동 정리 횟수가 0회입니다. 내일 다시 하거나 직접 입력해 등록해 주세요."
+
+
+def set_limit(portal: Portal, limit: int) -> None:
+    limits = {"import_daily_limit": limit, "storage_user_quota_bytes": 2 * 1024**3}
+    response = portal.admin.put("/api/admin/integrations", json={"limits": limits})
+    assert response.status_code == 200
+
+
+def quota(client: TestClient) -> tuple[int | None, int | None]:
+    body = client.get(ME).json()["imports"]
+    assert body.keys() == {"remaining_today", "daily_limit"}
+    return body["remaining_today"], body["daily_limit"]
+
+
+def request_start(client: TestClient) -> httpx.Response:
+    response: Any = client.post(IMPORTS, json={"github_url": URL})
+    return response  # type: ignore[no-any-return]
+
+
+def assert_used_up(response: Any) -> int:
+    """429를 확인하고 `Retry-After`를 준다."""
+    assert assert_error(response, 429, "IMPORT_DAILY_LIMIT", {}) == USED_UP
+    return int(response.headers["retry-after"])
+
+
+class Clock:
+    """앱이 보는 현재 시각. 한국 시간으로 정한다."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.now = utcnow()
+        for module in (importer, me_router):
+            monkeypatch.setattr(module, "utcnow", lambda: self.now)
+
+    def set(self, day: int, hour: int, minute: int, second: int, ms: int = 0) -> None:
+        at = datetime(2026, 12, day, hour, minute, second, ms * 1000, KST)
+        self.now = at.astimezone(UTC)
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
+    return Clock(monkeypatch)
+
+
+def test_default_limit_is_20(portal: Portal) -> None:
+    assert quota(portal.member) == (20, 20)
+    for _ in range(19):
+        portal.add_job("succeeded")
+    response = request_start(portal.member)
+    assert (response.status_code, response.json()["remaining_today"]) == (202, 0)
+    assert quota(portal.member) == (0, 20)
+
+    # 진행 중인 작업이 있으면 횟수보다 먼저 알린다.
+    assert request_start(portal.member).status_code == 409
+    set_values(portal.factory, ImportJob, status="failed")
+    assert 0 < assert_used_up(request_start(portal.member)) <= 86_400
+    assert portal.count(ImportJob) == 20
+    assert log_in(portal.member).json()["imports"] == {"remaining_today": 0, "daily_limit": 20}
+
+    # 직접 등록은 계속할 수 있다.
+    values = {"name": "도구", "type": "local", "summary": "-", "status": "developing"}
+    assert portal.member.post(PROGRAMS, json=values).status_code == 201
+
+
+def test_every_created_job_counts_but_rejected_requests_do_not(portal: Portal) -> None:
+    set_limit(portal, 5)
+    ended: tuple[ImportStatus, ...] = ("succeeded", "partial", "failed", "cancelled")
+    for status in ended:
+        portal.add_job(status)
+    portal.add_job("succeeded", requested_by=portal.add_member())
+    assert quota(portal.member) == (1, 5)
+    for body, status_code in (({}, 422), ({"github_url": "https://gitlab.com/a/b"}, 400)):
+        assert portal.member.post(IMPORTS, json=body).status_code == status_code
+    assert quota(portal.member) == (1, 5)
+    portal.start()
+    assert request_start(portal.member).status_code == 409
+    assert quota(portal.member) == (0, 5)
+
+
+def test_changed_limit_applies_to_the_next_request(portal: Portal) -> None:
+    for _ in range(3):
+        portal.add_job("failed")
+    set_limit(portal, 3)
+    assert_used_up(request_start(portal.member))
+    set_limit(portal, 1)  # 이미 쓴 횟수보다 줄여도 음수가 되지 않는다.
+    assert quota(portal.member) == (0, 1)
+    set_limit(portal, 5)
+    assert request_start(portal.member).json()["remaining_today"] == 1
+    set_limit(portal, 0)
+    set_values(portal.factory, ImportJob, status="failed")
+    assert quota(portal.member) == (0, 0)
+    assert_used_up(request_start(portal.member))
+
+
+def test_rejected_start_keeps_the_job_waiting_for_consent(portal: Portal) -> None:
+    job_id = portal.add_job("awaiting_consent", is_private=True)
+    set_limit(portal, 1)
+    assert_used_up(request_start(portal.member))
+    assert portal.status(job_id) == ("awaiting_consent", None)
+
+
+def test_admin_has_no_daily_limit(portal: Portal) -> None:
+    set_limit(portal, 0)
+    for _ in range(25):
+        portal.add_job("succeeded", requested_by=portal.admin_id)
+    assert quota(portal.admin) == (None, None)
+    response = request_start(portal.admin)
+    assert (response.status_code, response.json()["remaining_today"]) == (202, None)
+    assert request_start(portal.admin).status_code == 409
+
+
+def test_day_changes_at_midnight_in_korea(portal: Portal, clock: Clock) -> None:
+    set_limit(portal, 2)
+    clock.set(26, 23, 59, 59, 999)
+    portal.add_job("failed", created_at=clock.now)  # 전날의 마지막 순간
+    clock.set(27, 0, 0, 0)
+    assert quota(portal.member) == (2, 2)
+    assert request_start(portal.member).json()["remaining_today"] == 1
+    set_values(portal.factory, ImportJob, status="failed")
+    clock.set(27, 9, 0, 0)  # UTC의 날짜가 바뀌어도 그대로다.
+    assert quota(portal.member) == (1, 2)
+    assert request_start(portal.member).json()["remaining_today"] == 0
+    set_values(portal.factory, ImportJob, status="failed")
+
+    for (hour, minute, second, ms), wait in (
+        ((9, 0, 0, 0), 15 * 3600),
+        ((23, 59, 59, 0), 1),
+        ((23, 59, 59, 999), 1),
+    ):
+        clock.set(27, hour, minute, second, ms)
+        assert quota(portal.member) == (0, 2)
+        assert assert_used_up(request_start(portal.member)) == wait
+    clock.set(28, 0, 0, 0)
+    assert quota(portal.member) == (2, 2)
+    job_id = portal.start()
+    assert portal.job(job_id).created_at == clock.now
+
+
+def test_retry_after_is_a_whole_day_at_midnight(portal: Portal, clock: Clock) -> None:
+    set_limit(portal, 0)
+    clock.set(27, 0, 0, 0)
+    assert assert_used_up(request_start(portal.member)) == 86_400
+
+
+def test_parallel_starts_never_exceed_the_limit(portal: Portal) -> None:
+    """작업이 바로 끝나 '동시에 하나'에 걸리지 않아도, 8곳에서 계속 시작하면 한도까지만 만든다."""
+    set_limit(portal, 10)
+    clients = [client_for(portal.app, portal.factory, portal.member_id) for _ in range(8)]
+
+    def start_until_used_up(client: TestClient) -> list[int]:
+        remaining: list[int] = []
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            response = request_start(client)
+            if response.status_code == 429:
+                return remaining
+            if response.status_code == 409:
+                continue
+            assert response.status_code == 202
+            remaining.append(response.json()["remaining_today"])
+            with portal.factory.begin() as session:
+                job = session.get_one(ImportJob, uuid.UUID(response.json()["id"]))
+                job.status = "failed"
+        raise AssertionError("한도에 닿지 않았다")
+
+    results = send_together([partial(start_until_used_up, client) for client in clients])
+    assert sorted(sum(results, [])) == list(range(10))
+    assert portal.count(ImportJob) == 10
+
+
+def test_count_is_read_after_the_member_is_locked(portal: Portal) -> None:
+    """먼저 온 요청이 마지막 한 번을 쓰는 동안 기다린 요청은 거절된다."""
+    set_limit(portal, 1)
+    with ThreadPoolExecutor(1) as pool:
+        with portal.factory.begin() as session:
+            session.get_one(User, portal.member_id, with_for_update=True)
+            waiting = pool.submit(request_start, portal.member)
+            time.sleep(0.5)
+            assert not waiting.done()
+            session.add(ImportJob(requested_by=portal.member_id, github_url=URL, status="failed"))
+        assert_used_up(waiting.result(30))
+    assert portal.count(ImportJob) == 1
+
+
+def test_midnight_passes_while_waiting_for_the_lock(portal: Portal, clock: Clock) -> None:
+    set_limit(portal, 1)
+    clock.set(26, 23, 59, 59)
+    portal.add_job("failed", created_at=clock.now)
+    with ThreadPoolExecutor(1) as pool:
+        with portal.factory.begin() as session:
+            session.get_one(User, portal.member_id, with_for_update=True)
+            waiting = pool.submit(request_start, portal.member)
+            time.sleep(0.5)
+            assert not waiting.done()
+            clock.set(27, 0, 0, 0)
+        response = waiting.result(30)
+    assert (response.status_code, response.json()["remaining_today"]) == (202, 0)
+    assert portal.job(response.json()["id"]).created_at == clock.now
 
 
 # --- 상태 확인과 정리 ---

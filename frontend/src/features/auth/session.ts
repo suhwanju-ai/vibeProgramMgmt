@@ -25,6 +25,11 @@ export interface Storage {
   max_installer_bytes: number;
 }
 
+/** 오늘 남은 자동 정리 횟수. 관리자는 제한이 없어 둘 다 `null`이다 (3단계 API 계약 4.6). */
+export type ImportQuota =
+  | { remaining_today: number; daily_limit: number }
+  | { remaining_today: null; daily_limit: null };
+
 /** `GET /api/me` (API 계약 3.5) */
 export interface Me {
   id: string;
@@ -34,6 +39,7 @@ export interface Me {
   created_at: string;
   github_token: GithubToken;
   storage: Storage;
+  imports: ImportQuota;
 }
 
 export const roleNames = { member: "회원", admin: "관리자" };
@@ -183,6 +189,25 @@ export async function updateGithubToken(
   queryClient.setQueryData(meQuery.queryKey, (me) =>
     me?.id === memberId ? { ...me, github_token: token } : me,
   );
+}
+
+/**
+ * 자동 정리를 시작한 결과로 남은 횟수를 고친다. 그사이 다른 사람으로 바뀌었으면 버린다.
+ * 결과에는 한도가 없으므로, 관리자가 한도를 바꿨어도 두 값이 맞도록 회원 정보를 다시 부른다.
+ */
+export async function updateRemainingImports(
+  queryClient: QueryClient,
+  memberId: string,
+  remaining: number,
+) {
+  // 시작하기 전에 보낸 조회가 나중에 끝나 옛 횟수로 되돌리지 않게 한다.
+  await queryClient.cancelQueries({ queryKey: meQuery.queryKey });
+  queryClient.setQueryData(meQuery.queryKey, (me) =>
+    me?.id === memberId && me.imports.daily_limit !== null
+      ? { ...me, imports: { ...me.imports, remaining_today: remaining } }
+      : me,
+  );
+  recheckMember(queryClient);
 }
 
 /*

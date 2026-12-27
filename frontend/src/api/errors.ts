@@ -83,6 +83,7 @@ const CODES_WITHOUT_REQUEST_ID = new Set([
   "FILE_TYPE_NOT_ALLOWED",
   "QUOTA_EXCEEDED",
   "IMPORT_IN_PROGRESS",
+  "IMPORT_DAILY_LIMIT",
 ]);
 
 /** UX 스펙 3.5의 공통 문구. API 오류가 아니면 기술적인 내용을 숨긴다. */

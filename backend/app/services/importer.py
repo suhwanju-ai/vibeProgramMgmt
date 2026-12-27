@@ -5,34 +5,37 @@
 """
 
 import logging
+import math
 import threading
 import time
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from functools import partial
 from typing import Any, Literal
 
 from pydantic import SecretStr
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.access import IMPORT_LIFETIME, lock_member
 from app.db import DUPLICATE_ENTRY, run_transaction
 from app.errors import AppError, ErrorCode
-from app.models import ImportJob, ImportStatus, utcnow
+from app.models import ImportJob, ImportStatus, User, utcnow
 from app.security import SecretBox, SecretUnreadableError
 from app.services.draft import DraftErrorCode, make_draft
 from app.services.github import GithubCode, GithubError, Repository, read_contents, read_repository
 from app.services.github_tokens import load_requester_token
 from app.services.programs import normalize_github_url
-from app.services.settings import read_settings
+from app.services.settings import import_daily_limit, read_settings
 
 type OrphanCode = Literal["INTERRUPTED", "INTERNAL_ERROR"]
 type ImportErrorCode = GithubCode | DraftErrorCode | OrphanCode
 
+# 서머 타임이 없으므로 고정 시차로 계산한다. 시간대 데이터가 없는 서버에서도 같다.
+KOREA = timezone(timedelta(hours=9))
 POLL_SECONDS = 5  # 깨우는 신호를 놓쳤거나 오류가 났을 때 다시 확인하는 간격
 SHUTDOWN_WAIT_SECONDS = 5
 WORKING: tuple[ImportStatus, ...] = ("fetching", "summarizing")
@@ -72,21 +75,64 @@ MESSAGES: dict[ImportErrorCode, str] = {
 logger = logging.getLogger(__name__)
 
 
+# --- 하루 횟수 (G-12, 계약 2.2) ---
+
+
+@dataclass(frozen=True)
+class ImportQuota:
+    """관리자는 제한이 없어 둘 다 None이다."""
+
+    remaining_today: int | None = None
+    daily_limit: int | None = None
+
+
+def read_import_quota(session: Session, user: User, now: datetime) -> ImportQuota:
+    """`now`가 속한 한국 시간 하루의 남은 횟수. 끝난 상태와 관계없이 만든 작업을 모두 센다."""
+    if user.role == "admin":
+        return ImportQuota()
+    used = session.scalar(
+        select(func.count())
+        .select_from(ImportJob)
+        .where(ImportJob.requested_by == user.id, ImportJob.created_at >= _day_start(now))
+    )
+    limit = import_daily_limit(session)
+    return ImportQuota(remaining_today=max(limit - (used or 0), 0), daily_limit=limit)
+
+
+def _day_start(now: datetime) -> datetime:
+    return now.astimezone(KOREA).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def _daily_limit_error(now: datetime) -> AppError:
+    wait = _day_start(now) + timedelta(days=1) - now
+    headers = {"Retry-After": str(math.ceil(wait.total_seconds()))}
+    return AppError(ErrorCode.IMPORT_DAILY_LIMIT, headers=headers)
+
+
 # --- API와 정지가 쓰는 것. 회원 행을 먼저 잠그고 작업을 바꾼다 (계약 9.2) ---
 
 
-def start_import(session: Session, *, member_id: uuid.UUID, github_url: str) -> ImportJob:
-    """`queued` 작업을 만든다. '동의 필요'에서 멈춘 이전 작업은 취소한다."""
+def start_import(
+    session: Session, *, member_id: uuid.UUID, github_url: str
+) -> tuple[ImportJob, int | None]:
+    """`queued` 작업을 만들고, 그 뒤에 오늘 남은 횟수를 함께 준다.
+
+    '동의 필요'에서 멈춘 이전 작업은 취소한다.
+    """
     url = normalize_github_url(github_url)
 
-    def create(session: Session) -> ImportJob:
-        lock_member(session, member_id)
+    def create(session: Session) -> tuple[ImportJob, int | None]:
+        member = lock_member(session, member_id)
         if current := _active_job_id(session, member_id, ("queued", *WORKING)):
             raise _in_progress(current)
+        now = utcnow()  # 잠금을 기다리는 사이에 날이 바뀔 수 있다. 센 날과 만든 날이 같아야 한다.
+        remaining = read_import_quota(session, member, now).remaining_today
+        if remaining == 0:
+            raise _daily_limit_error(now)
         cancel_imports(session, member_id, ("awaiting_consent",))
-        job = ImportJob(requested_by=member_id, github_url=url, status="queued")
+        job = ImportJob(requested_by=member_id, github_url=url, status="queued", created_at=now)
         session.add(job)
-        return job
+        return job, None if remaining is None else remaining - 1
 
     try:
         return run_transaction(session, create)

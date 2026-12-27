@@ -22,6 +22,7 @@ export const member: Me = {
     max_image_bytes: 10 * 1024 ** 2,
     max_installer_bytes: 500 * 1024 ** 2,
   },
+  imports: { remaining_today: 19, daily_limit: 20 },
 };
 
 export const program: Program = {

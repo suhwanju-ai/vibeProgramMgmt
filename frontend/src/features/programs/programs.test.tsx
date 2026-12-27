@@ -593,7 +593,7 @@ describe("로그인이 끝났을 때", () => {
 
   it("같은 회원이 돌아오면 입력을 되살린다", async () => {
     const { router, calls } = await openNew({
-      "GET /api/me": [signedIn, signedOut],
+      "GET /api/me": [signedIn, signedIn, signedOut, signedIn],
       "POST /api/auth/login": [signedIn],
     });
     await fillRequired("로컬 프로그램");
@@ -617,9 +617,10 @@ describe("로그인이 끝났을 때", () => {
   });
 
   it("다른 회원에게는 보여 주지 않는다", async () => {
+    const other = () => Response.json({ ...member, id: "other" });
     await openNew({
-      "GET /api/me": [signedIn, signedOut],
-      "POST /api/auth/login": [() => Response.json({ ...member, id: "other" })],
+      "GET /api/me": [signedIn, signedIn, signedOut, other],
+      "POST /api/auth/login": [other],
     });
     await fillRequired("로컬 프로그램");
     await userEvent.click(button("프로그램 등록"));

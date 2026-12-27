@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 
 import { describeError, describeRetryTime, isOutcomeUnknown } from "../../api/errors";
 import { buttonClass, textLinkClass } from "../../components/button-class";
@@ -36,6 +36,7 @@ function announce(view: ImportView): string {
     case "idle":
       return "";
     case "notice":
+    case "limit":
       return view.message;
     case "starting":
     case "working":
@@ -153,12 +154,20 @@ function StartError({ error }: { error: unknown }) {
 }
 
 function Outcome({ importer }: { importer: ProgramImport }) {
-  const { view, start, stopWaiting } = importer;
-  const retryButton = (
-    <div>
-      <button type="button" className={buttonClass("secondary")} onClick={start}>
+  const { view, quota, unavailable, start, stopWaiting } = importer;
+  const costId = useId();
+  const showsCost = quota !== undefined && quota.remaining > 0;
+  const retryButton = !unavailable && (
+    <div className="flex flex-col gap-2 md:flex-row md:items-center md:gap-3">
+      <button
+        type="button"
+        aria-describedby={showsCost ? costId : undefined}
+        className={buttonClass("secondary")}
+        onClick={start}
+      >
         다시 시도
       </button>
+      {showsCost && <p id={costId}>오늘 횟수를 1회 더 씁니다.</p>}
     </div>
   );
   switch (view.kind) {
@@ -167,6 +176,12 @@ function Outcome({ importer }: { importer: ProgramImport }) {
     case "notice":
       return (
         <Notice tone="info">
+          <p>{view.message}</p>
+        </Notice>
+      );
+    case "limit":
+      return (
+        <Notice tone="warning">
           <p>{view.message}</p>
         </Notice>
       );
@@ -248,6 +263,38 @@ function Outcome({ importer }: { importer: ProgramImport }) {
   }
 }
 
+/** 시작 버튼과 남은 횟수 (UX 스펙 4.2). 0회여도 0시가 지났을 수 있어 버튼을 막지 않는다. */
+function StartRow({ importer }: { importer: ProgramImport }) {
+  const { view, quota, unavailable, locked, start } = importer;
+  const quotaId = useId();
+  if (unavailable) {
+    return <p>지금은 자동 정리를 사용할 수 없습니다. 직접 입력해 등록해 주세요.</p>;
+  }
+  // 진행 중인 정리는 이미 횟수를 썼고, 거절된 뒤에는 서버의 문구가 같은 말을 한다.
+  const isUsedUp = quota?.remaining === 0 && !locked && view.kind !== "limit";
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-2 md:flex-row md:items-center md:gap-3">
+        <button
+          type="button"
+          aria-disabled={locked}
+          aria-describedby={quota && quotaId}
+          className={`${buttonClass("secondary")} aria-disabled:cursor-default aria-disabled:opacity-70`}
+          onClick={start}
+        >
+          {locked ? "자동 정리 중…" : "자동 정리"}
+        </button>
+        {quota && (
+          <p id={quotaId}>
+            오늘 {quota.limit}회 중 {quota.remaining}회 남음
+          </p>
+        )}
+      </div>
+      {isUsedUp && <p>오늘 남은 횟수가 없습니다. 직접 입력해 등록할 수 있습니다.</p>}
+    </div>
+  );
+}
+
 interface ImportPanelProps {
   importer: ProgramImport;
   /** GitHub 주소 입력란 */
@@ -256,7 +303,7 @@ interface ImportPanelProps {
 
 /** 등록 화면 맨 위의 자동 정리 영역 (UX 스펙 4장) */
 export function ImportPanel({ importer, children }: ImportPanelProps) {
-  const { view, locked, start, headingRef, panelProps } = importer;
+  const { view, headingRef, panelProps } = importer;
   return (
     <div {...panelProps}>
       <Panel title="GitHub로 초안 만들기" headingRef={headingRef}>
@@ -264,16 +311,7 @@ export function ImportPanel({ importer, children }: ImportPanelProps) {
           저장소를 읽어 빈 항목을 채웁니다. 등록하기 전에는 저장되지 않습니다.
         </p>
         {children}
-        <div>
-          <button
-            type="button"
-            aria-disabled={locked}
-            className={`${buttonClass("secondary")} aria-disabled:cursor-default aria-disabled:opacity-70`}
-            onClick={start}
-          >
-            {locked ? "자동 정리 중…" : "자동 정리"}
-          </button>
-        </div>
+        <StartRow importer={importer} />
         {/* 보이는 글과 따로 두어 단계가 바뀔 때만 한 번 읽히게 한다. */}
         <p role="status" className="sr-only">
           {announce(view)}

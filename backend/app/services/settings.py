@@ -102,10 +102,17 @@ def read_settings(session: Session) -> tuple[ModelDockSettings, Limits]:
 
 def quota_bytes(session: Session) -> int:
     """회원별 파일 용량 한도"""
-    value = session.scalar(
-        select(Setting.setting_value).where(Setting.setting_key == USER_QUOTA_BYTES)
-    )
-    return int(value or DEFAULTS[USER_QUOTA_BYTES])
+    return _read_number(session, USER_QUOTA_BYTES)
+
+
+def import_daily_limit(session: Session) -> int:
+    """회원 한 명이 한국 시간 하루에 만들 수 있는 자동 정리 작업 수"""
+    return _read_number(session, IMPORT_DAILY_LIMIT)
+
+
+def _read_number(session: Session, key: str) -> int:
+    value = session.scalar(select(Setting.setting_value).where(Setting.setting_key == key))
+    return int(value or DEFAULTS[key])
 
 
 def save_settings(

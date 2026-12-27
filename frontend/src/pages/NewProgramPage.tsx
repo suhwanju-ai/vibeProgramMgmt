@@ -4,7 +4,7 @@ import { useLocation, useNavigate } from "react-router";
 
 import { LoadingScreen } from "../components/LoadingScreen";
 import { dropFormDraft, getFormDraft } from "../features/auth/form-draft";
-import { type Me, useSession } from "../features/auth/session";
+import { type Me, useRecheckMember, useSession } from "../features/auth/session";
 import { type CreatedDraft, ProgramForm } from "../features/programs/ProgramForm";
 import { setPageNotice } from "../page-notice";
 
@@ -36,6 +36,8 @@ function NewProgram({ me }: { me: Me }) {
 }
 
 export function NewProgramPage() {
+  // 남은 자동 정리 횟수는 한국 시간 0시에 늘어난다.
+  useRecheckMember();
   const session = useSession();
   // RequireMember 아래에서만 연다.
   if (session.status !== "member") return null;

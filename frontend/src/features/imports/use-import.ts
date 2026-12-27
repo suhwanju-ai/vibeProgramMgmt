@@ -3,9 +3,15 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { UseFormReturn } from "react-hook-form";
 import { useSearchParams } from "react-router";
 
-import { ApiError } from "../../api/errors";
+import { ApiError, describeError, isOutcomeUnknown } from "../../api/errors";
 import { isFieldError, showFieldErrors } from "../../api/field-errors";
-import { assertSameMember, MemberChangedError } from "../auth/session";
+import {
+  assertSameMember,
+  MemberChangedError,
+  recheckMember,
+  updateRemainingImports,
+  useSession,
+} from "../auth/session";
 import {
   clean,
   type FieldKey,
@@ -21,6 +27,7 @@ import {
   type ImportJob,
   importQuery,
   isActive,
+  isDailyLimit,
   startImport,
 } from "./import-job";
 
@@ -42,6 +49,8 @@ export type ImportView =
   | { kind: "notice"; message: string }
   | { kind: "starting" }
   | { kind: "startError"; error: unknown }
+  /** 하루 횟수를 다 써서 작업을 만들지 않았다. */
+  | { kind: "limit"; message: string }
   /** 다른 저장소의 정리가 진행 중이라 시작하지 못했다. */
   | { kind: "other"; githubUrl: string; finished: boolean }
   /** 새로 연 화면에서 이어 볼 때는 답을 받기 전까지 `status`가 없다. */
@@ -93,6 +102,15 @@ export function useImport({
 }: ImportOptions) {
   const { getValues, setValue, setError, clearErrors, subscribe } = form;
   const queryClient = useQueryClient();
+  const session = useSession();
+  const imports = session.status === "member" ? session.me.imports : undefined;
+  /** 하루 횟수가 있는 회원에게만 있다. 관리자는 제한이 없다. */
+  const quota =
+    imports && imports.daily_limit !== null
+      ? { limit: imports.daily_limit, remaining: imports.remaining_today }
+      : undefined;
+  /** 관리자가 한도를 0으로 두어 회원은 쓸 수 없다. */
+  const unavailable = quota?.limit === 0;
   const [searchParams, setSearchParams] = useSearchParams();
   const [jobId, setJobId] = useState(
     () => (enabled && searchParams.get("import")) || undefined,
@@ -119,9 +137,16 @@ export function useImport({
     mutationFn: async (url: string): Promise<{ id: string; blocking?: Blocking }> => {
       await assertSameMember(queryClient, memberId);
       try {
-        return { id: (await startImport(url)).id };
+        const { id, remaining_today } = await startImport(url);
+        if (remaining_today !== null) {
+          await updateRemainingImports(queryClient, memberId, remaining_today);
+        }
+        return { id };
       } catch (error) {
+        if (isDailyLimit(error)) await updateRemainingImports(queryClient, memberId, 0);
         const id = findImportInProgress(error);
+        // 응답을 잃은 요청이나 다른 탭에서 시작한 작업도 횟수에 든다.
+        if (id || isOutcomeUnknown(error)) recheckMember(queryClient);
         if (!id) throw error;
         let running: ImportJob;
         try {
@@ -156,7 +181,7 @@ export function useImport({
   const locked = mutation.isPending || isWorking;
 
   function start() {
-    if (paused || locked || starting.current) return;
+    if (paused || locked || unavailable || starting.current) return;
     const url = clean(getValues("github_url"));
     if (!parseGithubUrl(url)) {
       const message = url ? GITHUB_URL_MESSAGE : "GitHub 저장소 주소를 입력해 주세요.";
@@ -250,7 +275,12 @@ export function useImport({
       const { github_url, status } = other.data ?? blocking.job;
       return { kind: "other", githubUrl: github_url, finished: !isActive(status) };
     }
-    if (
+    if (isDailyLimit(mutation.error)) {
+      // 0시가 지났거나 한도가 바뀌었으면 앞의 안내는 맞지 않는다.
+      if (!quota || (quota.remaining === 0 && !unavailable)) {
+        return { kind: "limit", message: describeError(mutation.error).message };
+      }
+    } else if (
       mutation.error &&
       !(mutation.error instanceof MemberChangedError) &&
       !isFieldError(mutation.error, ["github_url"])
@@ -279,22 +309,26 @@ export function useImport({
   const headingRef = useRef<HTMLHeadingElement>(null);
   /** 누른 버튼이 사라져 초점을 잃은 것과 사용자가 다른 곳을 누른 것을 나눈다. */
   const hadFocus = useRef(false);
-  const lastKind = useRef(view.kind);
+  const last = useRef({ kind: view.kind, unavailable });
   useLayoutEffect(() => {
-    if (lastKind.current === view.kind) return;
-    lastKind.current = view.kind;
+    const isNewKind = last.current.kind !== view.kind;
+    // 한도가 0이 되면 상태는 그대로여도 시작 버튼이 사라진다.
+    if (!isNewKind && last.current.unavailable === unavailable) return;
+    last.current = { kind: view.kind, unavailable };
     const active = document.activeElement;
-    const isResult = ["consent", "filled", "failed"].includes(view.kind);
+    const isResult = isNewKind && ["consent", "filled", "failed"].includes(view.kind);
     if (
       (isResult && panelRef.current?.contains(active)) ||
       (hadFocus.current && active === document.body)
     ) {
       headingRef.current?.focus();
     }
-  }, [view.kind]);
+  }, [view.kind, unavailable]);
 
   return {
     view,
+    quota,
+    unavailable,
     locked,
     start,
     stopWaiting,

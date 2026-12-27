@@ -38,7 +38,10 @@ async function expectNoHorizontalScroll(page: Page) {
   expect(overflow).toBeLessThanOrEqual(0);
 }
 
-async function setModelDock(baseUrl: string | null) {
+/** 시험을 거듭해도 하루 횟수를 다 쓰지 않는 한도 */
+const ENOUGH = 1000;
+
+async function setModelDock(baseUrl: string | null, dailyLimit = ENOUGH) {
   const response = await admin.put("/api/admin/integrations", {
     data: {
       modeldock: {
@@ -47,6 +50,7 @@ async function setModelDock(baseUrl: string | null) {
         timeout_seconds: 120,
         max_input_chars: 24_000,
       },
+      limits: { import_daily_limit: dailyLimit, storage_user_quota_bytes: 2 * 1024 ** 3 },
     },
   });
   expect(response.ok()).toBe(true);
@@ -78,7 +82,7 @@ test.beforeEach(async ({ playwright, baseURL }) => {
 
 test.afterEach(async () => {
   release();
-  await setModelDock(null);
+  await setModelDock(null, 20);
   await admin.dispose();
   await new Promise((resolve) => fake.close(resolve));
 });
@@ -214,4 +218,102 @@ test("기다리지 않기로 한 결과는 채우지 않고, 다른 저장소는
   await expect(page.getByLabel("한 줄 소개")).toHaveValue("Photo organizer");
   await expect(button(page, "다시 시도")).toBeVisible();
   await expectNoHorizontalScroll(page);
+});
+
+/** 이슈 #19 완료 조건 */
+test("하루 횟수를 다 쓰면 작업을 만들지 않고, 채운 초안으로 직접 등록할 수 있다", async ({
+  page,
+}) => {
+  test.slow();
+  const me = (await (await page.request.get("/api/me")).json()) as {
+    imports: { remaining_today: number; daily_limit: number };
+  };
+  const limit = me.imports.daily_limit - me.imports.remaining_today + 1;
+  await setModelDock(null, limit);
+
+  await page.goto("/programs/new");
+  await expect(panel(page).getByText(`오늘 ${limit}회 중 1회 남음`)).toBeVisible();
+  await github(page).fill(repo("limit"));
+  await button(page, "자동 정리").click();
+  await expect(live(page)).toHaveText(
+    "자동 정리 서버가 아직 설정되지 않아 GitHub 기본 정보만 채웠습니다. 나머지는 직접 입력해 주세요.",
+  );
+  await expect(panel(page).getByText(`오늘 ${limit}회 중 0회 남음`)).toBeVisible();
+  await expect(
+    panel(page).getByText("오늘 남은 횟수가 없습니다. 직접 입력해 등록할 수 있습니다."),
+  ).toBeVisible();
+  await expect(page.getByText("오늘 횟수를 1회 더 씁니다.")).toHaveCount(0);
+  await expectNoHorizontalScroll(page);
+
+  const refused = page.waitForResponse(
+    (response) => response.url().endsWith("/api/imports") && response.status() === 429,
+  );
+  const filled = page.url();
+  await button(page, "다시 시도").click();
+  await refused;
+  await expect(live(page)).toHaveText(
+    "오늘 남은 자동 정리 횟수가 0회입니다. 내일 다시 하거나 직접 입력해 등록해 주세요.",
+  );
+  await expect(button(page, "다시 시도")).toHaveCount(0);
+  await expect(page).toHaveURL(filled);
+  await expectNoHorizontalScroll(page);
+
+  await expect(page.getByLabel("한 줄 소개")).toHaveValue("Photo organizer");
+  const name = `한도 시험 ${Date.now()}`;
+  await page.getByLabel("이름").fill(name);
+  await page.getByRole("radio", { name: "로컬 프로그램" }).check();
+  await page.getByLabel("상태").selectOption({ label: "운영 중" });
+  await button(page, "프로그램 등록").click();
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+});
+
+test("한도가 0이면 회원에게 버튼이 없고, 관리자는 횟수 없이 쓸 수 있다", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  await setModelDock(null, 0);
+  await page.goto("/programs/new");
+  await expect(
+    panel(page).getByText("지금은 자동 정리를 사용할 수 없습니다. 직접 입력해 등록해 주세요."),
+  ).toBeVisible();
+  await expect(button(page, "자동 정리")).toHaveCount(0);
+
+  const context = await browser.newContext({ baseURL, storageState: await admin.storageState() });
+  const adminPage = await context.newPage();
+  await adminPage.goto("/programs/new");
+  await github(adminPage).fill(repo("admin"));
+  await expect(panel(adminPage).getByText(/회 남음/)).toHaveCount(0);
+  await button(adminPage, "자동 정리").click();
+  await expect(live(adminPage)).toContainText("GitHub 기본 정보만 채웠습니다.");
+  await expect(button(adminPage, "다시 시도")).toBeVisible();
+  await expect(panel(adminPage).getByText(/회 남음|1회 더 씁니다/)).toHaveCount(0);
+  await expect(
+    adminPage.getByRole("link", { name: "연동과 한도 설정 열기(새 탭)" }),
+  ).toBeVisible();
+  await context.close();
+});
+
+test("화면을 연 뒤 한도가 바뀌어도 두 숫자가 맞고, 0이 되면 초점을 제목으로 옮긴다", async ({
+  page,
+}) => {
+  await page.goto("/programs/new");
+  await expect(panel(page).getByText(/^오늘 1000회 중/)).toBeVisible();
+  await setModelDock(null, 500);
+  await github(page).fill(repo("changed"));
+  await button(page, "자동 정리").click();
+  await expect(live(page)).toContainText("GitHub 기본 정보만 채웠습니다.");
+  const me = (await (await page.request.get("/api/me")).json()) as {
+    imports: { remaining_today: number };
+  };
+  await expect(
+    panel(page).getByText(`오늘 500회 중 ${me.imports.remaining_today}회 남음`),
+  ).toBeVisible();
+
+  await button(page, "자동 정리").focus();
+  await setModelDock(null, 0);
+  // 다른 창에서 돌아온 것과 같다.
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await expect(button(page, "자동 정리")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "GitHub로 초안 만들기" })).toBeFocused();
 });
