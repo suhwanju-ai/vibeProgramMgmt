@@ -42,6 +42,7 @@ import { FilePicker } from "./FilePicker";
 import { ItemsField } from "./ItemsField";
 import {
   createProgram,
+  describeLostProgram,
   fetchProgram,
   type FileKind,
   findDuplicates,
@@ -557,7 +558,7 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
       label="GitHub 주소"
       help={
         base
-          ? "예: https://github.com/소유자/저장소"
+          ? "예: https://github.com/소유자/저장소. 다시 정리하려면 저장한 뒤 프로그램 상세에서 '다시 정리'를 눌러 주세요."
           : "예: https://github.com/소유자/저장소. 자동 정리를 하지 않고 주소만 등록할 수도 있습니다."
       }
       error={errors.github_url?.message}
@@ -694,13 +695,7 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
             error={
               error instanceof ConflictError
                 ? error.cause
-                : base && isNotFound(error)
-                  ? new ApiError({
-                      status: 404,
-                      code: "NOT_FOUND",
-                      message: "삭제되었거나 볼 수 없는 프로그램입니다.",
-                    })
-                  : describeLostImport(error)
+                : describeLostImport(base ? describeLostProgram(error) : error)
             }
           >
             {error instanceof ConflictError && (

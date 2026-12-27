@@ -20,7 +20,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.access import IMPORT_LIFETIME, find_own_import, lock_member
+from app.access import IMPORT_LIFETIME, find_editable_program, find_own_import, lock_member
 from app.db import DUPLICATE_ENTRY, run_transaction
 from app.errors import AppError, ErrorCode
 from app.models import ImportJob, ImportStatus, User, utcnow
@@ -72,6 +72,8 @@ MESSAGES: dict[ImportErrorCode, str] = {
     ),
 }
 
+OTHER_URL = "저장된 GitHub 주소와 다릅니다. 프로그램을 먼저 저장해 주세요."
+
 logger = logging.getLogger(__name__)
 
 
@@ -113,16 +115,25 @@ def _daily_limit_error(now: datetime) -> AppError:
 
 
 def start_import(
-    session: Session, *, member_id: uuid.UUID, github_url: str
+    session: Session, *, member_id: uuid.UUID, github_url: str, program_id: uuid.UUID | None
 ) -> tuple[ImportJob, int | None]:
     """`queued` 작업을 만들고, 그 뒤에 오늘 남은 횟수를 함께 준다.
 
-    '동의 필요'에서 멈춘 이전 작업은 취소한다.
+    '동의 필요'에서 멈춘 이전 작업은 취소한다. `program_id`가 있으면 다시 정리이고, 그 프로그램에
+    저장된 주소만 받는다. 볼 수 없는 프로그램인지를 주소의 오류보다 먼저 답한다 (계약 4.2).
     """
-    url = normalize_github_url(github_url)
 
     def create(session: Session) -> tuple[ImportJob, int | None]:
         member = lock_member(session, member_id)
+        # 작업을 저장할 때까지 프로그램이 지워지거나 주소가 바뀌지 않게 잠근다.
+        program = (
+            find_editable_program(session, member, program_id, for_update=True)
+            if program_id
+            else None
+        )
+        url = normalize_github_url(github_url)
+        if program and url.lower() != (program.github_url or "").lower():
+            raise AppError(ErrorCode.VALIDATION_ERROR, fields={"github_url": OTHER_URL})
         if current := _active_job_id(session, member_id, ("queued", *WORKING)):
             raise _in_progress(current)
         now = utcnow()  # 잠금을 기다리는 사이에 날이 바뀔 수 있다. 센 날과 만든 날이 같아야 한다.
@@ -130,7 +141,13 @@ def start_import(
         if remaining == 0:
             raise _daily_limit_error(now)
         cancel_imports(session, member_id, ("awaiting_consent",))
-        job = ImportJob(requested_by=member_id, github_url=url, status="queued", created_at=now)
+        job = ImportJob(
+            program_id=program_id,
+            requested_by=member_id,
+            github_url=url,
+            status="queued",
+            created_at=now,
+        )
         session.add(job)
         return job, None if remaining is None else remaining - 1
 

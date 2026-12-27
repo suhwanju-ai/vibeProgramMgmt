@@ -71,6 +71,12 @@ export const routes: RouteObject[] = [
                 }),
               },
               {
+                path: "programs/:id/reimport",
+                lazy: async () => ({
+                  Component: (await import("./pages/ReimportPage")).ReimportPage,
+                }),
+              },
+              {
                 Component: RequireAdmin,
                 children: [
                   {

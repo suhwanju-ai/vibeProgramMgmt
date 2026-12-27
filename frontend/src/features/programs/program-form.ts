@@ -309,6 +309,10 @@ function changedKeys(from: CleanValues, to: CleanValues): FieldKey[] {
   return allFields.filter((key) => comparable(key, from) !== comparable(key, to));
 }
 
+/** 저장하면 서로 달라지는 항목. 태그는 순서와 대소문자를 보지 않는다. */
+export const differentKeys = (from: ProgramFormValues, to: ProgramFormValues): FieldKey[] =>
+  changedKeys(cleanValues(from), cleanValues(to));
+
 /**
  * 내가 고친 항목. `unsettled`는 저장을 보냈지만 결과를 모르는 항목이다. 서버의 값이 이미
  * 바뀌었을 수 있으므로 기준값으로 되돌렸어도 고친 것으로 본다.
@@ -428,10 +432,13 @@ export function findDroppedFields(base: Program | undefined, values: ProgramForm
   };
 }
 
-/** 예: `지원 OS, 설치와 실행 방법이` */
-export function fieldListWithParticle(keys: FieldKey[]): string {
+/** 예: `지원 OS, 설치와 실행 방법이`. 조사는 받침이 있을 때와 없을 때의 순서로 준다. */
+export function fieldListWithParticle(
+  keys: FieldKey[],
+  [afterConsonant, afterVowel]: readonly [string, string] = ["이", "가"],
+): string {
   const text = keys.map((key) => fieldLabels[key]).join(", ");
   const last = text.charCodeAt(text.length - 1) - 0xac00;
-  return text + (last >= 0 && last <= 11171 && last % 28 > 0 ? "이" : "가");
+  return text + (last >= 0 && last <= 11171 && last % 28 > 0 ? afterConsonant : afterVowel);
 }
 

@@ -14,7 +14,7 @@ npm run test:e2e
 
 - 직접 준비할 계정이나 `.env`는 없다. `server.py`가 개발용 MariaDB에 `portal_e2e_<포트>` 데이터베이스를 **지우고 새로** 만들고, `member.setup.ts`가 회원을 가입시켜 승인한다. 비밀번호와 암호화 키는 실행할 때마다 새로 만든다.
 - 시험이 끝나도 데이터베이스는 남고 같은 포트의 다음 실행이 지운다. 서버의 `DATA_DIR`은 임시 폴더다.
-- 실제 GitHub와 ModelDock을 부르지 않는다. GitHub는 `server.py`의 가짜 서버가 저장소 이름에 든 말(`missing`, `private`, `restricted`, `turning`)에 따라 답하고 받은 요청을 알려 주며(포트는 `E2E_PORT`+10000), ModelDock은 시험이 띄운 가짜 서버를 설정에 넣는다.
+- 실제 GitHub와 ModelDock을 부르지 않는다. GitHub는 `server.py`의 가짜 서버가 저장소 이름에 든 말(`missing`, `private`, `restricted`, `turning`, `bare`, `throttled`, `tricky`, 끝의 `-old`)에 따라 답하고, 받은 요청과 DB에 저장된 행을 알려 주며(포트는 `E2E_PORT`+10000), ModelDock은 시험이 띄운 가짜 서버를 설정에 넣는다.
 - 하나만 실행: `npx playwright test --project=360px` (빌드는 따로 한다)
 - 동시에 두 번 실행: 한 번만 빌드하고 `E2E_PORT`를 다르게 해 `npx playwright test`를 실행한다. 데이터베이스와 `test-results/<포트>`가 나뉜다. `npm run test:e2e`는 함께 쓰는 `dist/`를 다시 만들므로 동시에 쓰지 않는다.
 - 설정: `E2E_PORT`(기본 8099), `E2E_CHANNEL=chrome`(Chromium 대신 설치된 Chrome), `TEST_DB_HOST`, `TEST_DB_PORT`, `TEST_DB_ROOT_PASSWORD`(백엔드 시험과 같음)

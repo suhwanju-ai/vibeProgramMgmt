@@ -491,7 +491,13 @@ def test_patch_takes_only_imports_of_that_program(portal: Portal) -> None:
         assert_invalid(response, import_job_id=NO_IMPORT)
     assert portal.member.get(f"{PROGRAMS}/{program['id']}").json() == program
     # 관리자는 본인이 다시 정리한 작업만 쓴다.
-    response = patch(portal.admin, program, summary="고침", import_job_id=jobs[-2])
+    response = patch(
+        portal.admin,
+        program,
+        summary="고침",
+        import_job_id=jobs[-2],
+        confirm_private_source=True,
+    )
     assert response.status_code == 200
 
 

@@ -794,6 +794,15 @@ describe("이어 보기", () => {
     expect(router.state.location.search).toBe("");
   });
 
+  it("다시 정리가 진행 중이면 같은 저장소여도 채우지 않고 그 정리로 가는 링크를 둔다", async () => {
+    await open({ [POST]: [inProgress], [GET]: [done({ program_id: program.id })] });
+    await start();
+    const link = await screen.findByRole("link", { name: "그 정리 보기(새 탭)" });
+    expect(link).toHaveAttribute("href", `/programs/${program.id}/reimport?job=${ID}`);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(field("이름 필수")).toHaveValue("");
+  });
+
   it("진행 중인 작업을 읽지 못하면 서버의 문구만 보여 준다", async () => {
     await open({ [POST]: [inProgress], [GET]: [() => errorResponse(404, "NOT_FOUND")] });
     await start();
