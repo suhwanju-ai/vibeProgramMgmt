@@ -91,6 +91,9 @@ export function findImportInProgress(error: unknown): string | undefined {
   return progressDetails.safeParse(error.details).data?.import_id;
 }
 
+export const isDailyLimit = (error: unknown): boolean =>
+  error instanceof ApiError && error.code === "IMPORT_DAILY_LIMIT";
+
 const MINUTE_MS = 60_000;
 const seoulParts = new Intl.DateTimeFormat("ko-KR", {
   timeZone: "Asia/Seoul",

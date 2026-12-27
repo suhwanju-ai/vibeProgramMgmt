@@ -24,7 +24,7 @@ class ImportRequest(RequestModel):
 class StartedImport(BaseModel):
     id: uuid.UUID
     status: ImportStatus
-    remaining_today: int | None  # 횟수 제한(#19)이 생기기 전에는 모두 null이다.
+    remaining_today: int | None  # 관리자는 제한이 없어 null이다.
 
 
 class ImportDetail(BaseModel):
@@ -48,9 +48,9 @@ def create_import(
     body: ImportRequest, member: CurrentMember, session: SessionDep, request: Request
 ) -> StartedImport:
     """작업을 저장하고 바로 답한다. GitHub를 기다리지 않는다."""
-    job = start_import(session, member_id=member.id, github_url=body.github_url)
+    job, remaining = start_import(session, member_id=member.id, github_url=body.github_url)
     request.app.state.import_worker.wake()
-    return StartedImport(id=job.id, status=job.status, remaining_today=None)
+    return StartedImport(id=job.id, status=job.status, remaining_today=remaining)
 
 
 @router.get("/{import_id}")

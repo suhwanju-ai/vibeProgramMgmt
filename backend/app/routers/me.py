@@ -1,9 +1,9 @@
-"""내 정보, GitHub 토큰, 내 프로그램 (1단계 API 계약 3.5, 3.11, 3.12, 2단계 4.7, 6장)."""
+"""내 정보, GitHub 토큰, 내 프로그램 (1단계 API 계약 3.5, 3.11, 3.12, 2단계 4.7, 6장, 3단계 4.6)."""
 
 import uuid
 
 from fastapi import APIRouter, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -19,12 +19,13 @@ from app.inputs import (
     SearchText,
     TagFilter,
 )
-from app.models import GithubToken, ProgramStatus, ProgramType, Role, User, Visibility
+from app.models import GithubToken, ProgramStatus, ProgramType, Role, User, Visibility, utcnow
 from app.outputs import Page, UtcTime
 from app.routers.programs import ProgramItem, describe_item
 from app.security import SecretBoxDep
 from app.services.files import used_bytes
 from app.services.github_tokens import delete_token, save_token
+from app.services.importer import read_import_quota
 from app.services.programs import ProgramSort, list_programs
 from app.services.settings import quota_bytes
 
@@ -50,6 +51,15 @@ class Storage(BaseModel):
     max_installer_bytes: int
 
 
+class Imports(BaseModel):
+    """오늘(한국 시간) 남은 자동 정리 횟수. 관리자는 둘 다 null이다 (3단계 계약 4.6)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    remaining_today: int | None
+    daily_limit: int | None
+
+
 class Me(BaseModel):
     id: uuid.UUID
     email: str
@@ -58,6 +68,7 @@ class Me(BaseModel):
     created_at: UtcTime
     github_token: GithubTokenInfo
     storage: Storage
+    imports: Imports
 
 
 def describe_me(session: Session, user: User, settings: Settings) -> Me:
@@ -82,6 +93,7 @@ def describe_me(session: Session, user: User, settings: Settings) -> Me:
             max_image_bytes=settings.max_image_bytes,
             max_installer_bytes=settings.max_installer_bytes,
         ),
+        imports=Imports.model_validate(read_import_quota(session, user, utcnow())),
     )
 
 

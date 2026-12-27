@@ -453,7 +453,13 @@ describe("이어 보기", () => {
   it("로그인이 끝났다가 돌아오면 표시까지 되살리고 다시 채우지 않는다", async () => {
     const signedIn = () => Response.json(member);
     await open({
-      "GET /api/me": [signedIn, signedIn, () => errorResponse(401, "UNAUTHENTICATED")],
+      "GET /api/me": [
+        signedIn,
+        signedIn,
+        signedIn,
+        () => errorResponse(401, "UNAUTHENTICATED"),
+        signedIn,
+      ],
       "POST /api/auth/login": [signedIn],
       [GET]: [done()],
     });
@@ -572,7 +578,13 @@ describe("정리가 끝난 뒤 지운 GitHub 주소", () => {
   it.each(endings)("%s: 로그인하고 돌아와도 되살리지 않는다", async (_, response) => {
     const signedIn = () => Response.json(member);
     const { counts } = await open({
-      "GET /api/me": [signedIn, signedIn, () => errorResponse(401, "UNAUTHENTICATED")],
+      "GET /api/me": [
+        signedIn,
+        signedIn,
+        signedIn,
+        () => errorResponse(401, "UNAUTHENTICATED"),
+        signedIn,
+      ],
       "POST /api/auth/login": [signedIn],
       [GET]: [response],
     });
@@ -626,4 +638,242 @@ it("수정 화면에는 자동 정리가 없고 주소가 제자리에 있다", 
   expect(screen.queryByRole("button", { name: "자동 정리" })).not.toBeInTheDocument();
   const details = within(screen.getByRole("region", { name: "분류와 추가 정보" }));
   expect(details.getByRole("textbox", { name: "GitHub 주소" })).toBeInTheDocument();
+});
+
+describe("하루 횟수", () => {
+  const LEFT = /^오늘 \d+회 중/;
+  const USED_UP = "오늘 남은 횟수가 없습니다. 직접 입력해 등록할 수 있습니다.";
+  const COST = "오늘 횟수를 1회 더 씁니다.";
+  const LIMIT = "오늘 남은 자동 정리 횟수가 0회입니다. 내일 다시 하거나 직접 입력해 등록해 주세요.";
+  const me =
+    (remaining_today: number, daily_limit = 20) =>
+    () =>
+      Response.json({ ...member, imports: { remaining_today, daily_limit } });
+  const startedWith =
+    (remaining_today: number | null, id = ID) =>
+    () =>
+      Response.json({ id, status: "queued", remaining_today }, { status: 202 });
+  const limited = () =>
+    Response.json(
+      { error: { code: "IMPORT_DAILY_LIMIT", message: LIMIT, fields: {}, request_id: "req-1" } },
+      { status: 429, headers: { "Retry-After": "3600" } },
+    );
+  const failed = answer({ status: "failed", error_code: "INTERRUPTED", message: "실패 문구" });
+  const comeBack = () =>
+    act(() => {
+      window.dispatchEvent(new Event("visibilitychange"));
+    });
+
+  it("화면을 열 때와 창으로 돌아올 때 다시 읽고, 시작한 답으로 고친다", async () => {
+    let answerMe = me(18);
+    const { counts } = await open({
+      "GET /api/me": [me(19), () => answerMe()],
+      [POST]: [
+        () => {
+          answerMe = me(17);
+          return startedWith(17)();
+        },
+      ],
+      [GET]: [answer(), failed],
+    });
+    expect(await screen.findByText("오늘 20회 중 18회 남음")).toBeInTheDocument();
+    expect(counts["GET /api/me"]).toBe(2);
+    expect(button("자동 정리")).toHaveAccessibleDescription("오늘 20회 중 18회 남음");
+
+    await start();
+    expect(await screen.findByText("오늘 20회 중 17회 남음")).toBeInTheDocument();
+    await wait(2_000);
+    expect(button("다시 시도")).toHaveAccessibleDescription(COST);
+
+    answerMe = me(20);
+    comeBack();
+    expect(await screen.findByText("오늘 20회 중 20회 남음")).toBeInTheDocument();
+  });
+
+  it("남은 횟수가 없으면 미리 알리되 버튼을 막지 않는다", async () => {
+    const { calls } = await open({ "GET /api/me": [me(0)], [POST]: [limited] });
+    expect(screen.getByText("오늘 20회 중 0회 남음")).toBeInTheDocument();
+    expect(screen.getByText(USED_UP)).toBeInTheDocument();
+    await user.type(field("GitHub 주소"), URL_A);
+    expect(button("자동 정리")).toHaveAttribute("aria-disabled", "false");
+    await user.click(button("자동 정리"));
+    await waitFor(() => expect(live()).toHaveTextContent(LIMIT));
+    expect(posts(calls)).toHaveLength(1);
+    // 서버의 문구와 같은 말을 두 번 하지 않는다.
+    expect(screen.queryByText(USED_UP)).not.toBeInTheDocument();
+  });
+
+  it("마지막 한 번을 쓰는 동안에는 남은 횟수가 없다는 안내를 하지 않는다", async () => {
+    await open({
+      "GET /api/me": [me(1), me(1), me(1), me(0)],
+      [POST]: [startedWith(0)],
+      [GET]: [answer(), failed],
+    });
+    await start();
+    expect(await screen.findByText("오늘 20회 중 0회 남음")).toBeInTheDocument();
+    expect(screen.queryByText(USED_UP)).not.toBeInTheDocument();
+    await wait(2_000);
+    expect(screen.getByText(USED_UP)).toBeInTheDocument();
+    expect(button("다시 시도")).toBeInTheDocument();
+    expect(screen.queryByText(COST)).not.toBeInTheDocument();
+  });
+
+  it("다 쓰면 0회로 바꾸고, 채운 초안을 남긴 채 직접 등록할 수 있다", async () => {
+    let answerMe = me(1);
+    const { calls, router } = await open({
+      "GET /api/me": [() => answerMe()],
+      [POST]: [
+        startedWith(1),
+        () => {
+          answerMe = me(0);
+          return limited();
+        },
+      ],
+      [GET]: [done()],
+      "POST /api/programs": [() => Response.json(program, { status: 201 })],
+      [`GET /api/programs/${program.id}`]: [() => Response.json(program)],
+    });
+    await start();
+    await screen.findByText(/^채운 항목/);
+    await user.click(button("자동 정리"));
+
+    await waitFor(() => expect(live()).toHaveTextContent(LIMIT));
+    const notice = panel().getByText(LIMIT, { selector: ":not([role=status])" });
+    expect(notice.parentElement).toHaveClass("border-warning");
+    expect(screen.getByText("오늘 20회 중 0회 남음")).toBeInTheDocument();
+    expect(button("자동 정리")).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "다시 시도" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/저장소 읽기/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/이후 다시|^오류 번호/)).not.toBeInTheDocument();
+    expect(router.state.location.search).toBe(`?import=${ID}`);
+    expect(field("GitHub 주소")).not.toHaveAttribute("readonly");
+    expect(field("이름 필수")).toHaveValue("mytool");
+    expect(field("이름 필수")).toHaveAccessibleDescription("자동 작성");
+
+    // 다음 날 돌아오면 앞의 안내를 남기지 않는다.
+    answerMe = me(20);
+    comeBack();
+    expect(await screen.findByText("오늘 20회 중 20회 남음")).toBeInTheDocument();
+    expect(panel().queryByText(LIMIT)).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByRole("combobox", { name: "상태 필수" }), "운영 중");
+    await user.click(button("프로그램 등록"));
+    await screen.findByRole("heading", { level: 1, name: program.name });
+    expect(posts(calls, "/api/programs")).toHaveLength(1);
+  });
+
+  it("한도가 0이면 버튼 없이 알리고 Enter로도 시작하지 않는다", async () => {
+    const { calls } = await open({ "GET /api/me": [me(0, 0)] });
+    expect(
+      screen.getByText("지금은 자동 정리를 사용할 수 없습니다. 직접 입력해 등록해 주세요."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "자동 정리" })).not.toBeInTheDocument();
+    expect(screen.queryByText(LEFT)).not.toBeInTheDocument();
+    await start();
+    expect(calls.filter(([, init]) => init?.method === "POST")).toEqual([]);
+  });
+
+  it.each([
+    ["올리면", 50, 47],
+    ["줄이면", 5, 2],
+  ])("화면을 연 뒤 관리자가 한도를 %s 시작한 뒤 두 숫자가 맞는다", async (_, limit, remaining) => {
+    let answerMe = me(18);
+    await open({
+      "GET /api/me": [() => answerMe()],
+      [POST]: [
+        () => {
+          answerMe = me(remaining, limit);
+          return startedWith(remaining)();
+        },
+      ],
+      [GET]: [answer()],
+    });
+    await start();
+    expect(
+      await screen.findByText(`오늘 ${limit}회 중 ${remaining}회 남음`),
+    ).toBeInTheDocument();
+  });
+
+  it.each(["자동 정리", "다시 시도"])(
+    "한도가 0이 되어 '%s' 버튼이 사라지면 초점을 제목으로 옮긴다",
+    async (name) => {
+      let answerMe = me(18);
+      await open({ "GET /api/me": [() => answerMe()], [GET]: [failed] });
+      await start();
+      await screen.findByRole("button", { name: "다시 시도" });
+      const target = button(name);
+      act(() => target.focus());
+
+      answerMe = me(0, 0);
+      comeBack();
+      await screen.findByText(/^지금은 자동 정리를 사용할 수 없습니다\./);
+      expect(target).not.toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "GitHub로 초안 만들기" })).toHaveFocus();
+    },
+  );
+
+  it("한도가 0이 되어도 주소를 입력하던 초점은 옮기지 않는다", async () => {
+    let answerMe = me(18);
+    await open({ "GET /api/me": [() => answerMe()], [GET]: [failed] });
+    await start();
+    await screen.findByRole("button", { name: "다시 시도" });
+    await user.click(field("GitHub 주소"));
+
+    answerMe = me(0, 0);
+    comeBack();
+    await screen.findByText(/^지금은 자동 정리를 사용할 수 없습니다\./);
+    expect(field("GitHub 주소")).toHaveFocus();
+  });
+
+  it("관리자에게는 횟수를 보여 주지 않는다", async () => {
+    const admin = {
+      ...member,
+      role: "admin",
+      imports: { remaining_today: null, daily_limit: null },
+    };
+    await open({
+      "GET /api/me": [() => Response.json(admin)],
+      [POST]: [startedWith(null)],
+      [GET]: [failed],
+    });
+    expect(screen.queryByText(LEFT)).not.toBeInTheDocument();
+    expect(button("자동 정리")).toHaveAccessibleDescription("");
+    await start();
+    expect(await screen.findByRole("button", { name: "다시 시도" })).toHaveAccessibleDescription("");
+    expect(screen.queryByText(LEFT)).not.toBeInTheDocument();
+    expect(screen.queryByText(COST)).not.toBeInTheDocument();
+    expect(screen.queryByText(USED_UP)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["응답을 잃으면", offline],
+    ["진행 중인 작업이 있으면", inProgress],
+  ])("%s 남은 횟수를 다시 읽는다", async (_, response) => {
+    await open({
+      "GET /api/me": [me(19), me(19), me(19), me(18)],
+      [POST]: [response],
+      [GET]: [answer()],
+    });
+    await start();
+    expect(await screen.findByText("오늘 20회 중 18회 남음")).toBeInTheDocument();
+  });
+});
+
+it("호출 한도에 걸리면 다시 할 수 있는 시각을 알리고, 토큰이 있으면 등록하라고 하지 않는다", async () => {
+  vi.setSystemTime("2026-12-27T05:00:00Z");
+  const github_token = { registered: true, last4: "abcd", updated_at: "2026-12-26T00:00:00Z" };
+  await open({
+    "GET /api/me": [() => Response.json({ ...member, github_token })],
+    [GET]: [
+      answer({
+        status: "failed",
+        error_code: "GITHUB_RATE_LIMITED",
+        message: "실패 문구",
+        retry_at: "2026-12-27T06:20:00Z",
+      }),
+    ],
+  });
+  await start();
+  expect(await screen.findByText("오후 3시 20분부터 다시 할 수 있습니다.")).toBeInTheDocument();
+  expect(screen.queryByText("토큰 등록하기(새 탭)")).not.toBeInTheDocument();
 });

@@ -597,7 +597,7 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
 
   return (
     <div className="flex max-w-settings flex-col gap-6">
-      <KeepFocusInPlace revision={JSON.stringify(importer.view)} />
+      <KeepFocusInPlace revision={JSON.stringify([importer.view, importer.quota])} />
       <div className="flex flex-col gap-2">
         <PageHeading ref={headingRef} screenName={title}>
           {title}

@@ -98,6 +98,7 @@ def test_login_returns_me_and_sets_cookie(
             "max_image_bytes": 10485760,
             "max_installer_bytes": 524288000,
         },
+        "imports": {"remaining_today": 20, "daily_limit": 20},
     }
     [header] = response.headers.get_list("set-cookie")
     value, *attributes = header.split("; ")

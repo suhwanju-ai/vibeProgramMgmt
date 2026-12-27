@@ -45,6 +45,10 @@ class ErrorCode(Enum):
     QUOTA_EXCEEDED = 413, "저장 공간이 부족합니다. 쓰지 않는 파일을 지운 뒤 다시 올려 주세요."
     FILE_TYPE_NOT_ALLOWED = 415, "올릴 수 없는 파일 형식입니다."
     VALIDATION_ERROR = 422, "입력한 내용을 확인해 주세요."
+    IMPORT_DAILY_LIMIT = (
+        429,
+        "오늘 남은 자동 정리 횟수가 0회입니다. 내일 다시 하거나 직접 입력해 등록해 주세요.",
+    )
     RATE_LIMITED = 429, "요청이 많습니다. 잠시 뒤 다시 시도해 주세요."
     INTERNAL_ERROR = 500, "서버에서 문제가 생겼습니다. 잠시 뒤 다시 시도해 주세요."
     SERVICE_UNAVAILABLE = 503, "서비스를 잠시 사용할 수 없습니다. 잠시 뒤 다시 시도해 주세요."
