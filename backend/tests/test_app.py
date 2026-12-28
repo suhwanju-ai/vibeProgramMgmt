@@ -272,6 +272,12 @@ def test_only_listed_extras_are_logged(capsys: pytest.CaptureFixture[str]) -> No
 
 # --- 화면 제공 ---
 
+# TRD 11장의 값. 코드의 상수를 가져다 비교하면 함께 약해져도 통과한다.
+TRD_CSP = (
+    "default-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; "
+    "form-action 'self'; frame-ancestors 'none'"
+)
+
 
 @pytest.fixture
 def spa_client(settings: Settings, tmp_path: Path) -> Iterator[TestClient]:
@@ -293,7 +299,7 @@ def test_unknown_paths_get_index(spa_client: TestClient, path: str) -> None:
     assert response.status_code == 200
     assert response.text == "<p>portal</p>"
     assert response.headers["content-type"].startswith("text/html")
-    assert response.headers["content-security-policy"].startswith("default-src 'self';")
+    assert response.headers["content-security-policy"] == TRD_CSP
     assert response.headers["cache-control"] == "no-cache"
     assert spa_client.head(path).status_code == 200
 
