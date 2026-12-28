@@ -51,3 +51,14 @@ def test_always_one_worker_on_loopback(tmp_path: Path) -> None:
         run_main(str(path), "--port", "8000")
     assert run.call_args.kwargs["workers"] == 1
     assert run.call_args.kwargs["host"] == "127.0.0.1"
+
+
+@pytest.mark.parametrize("mode", [["--check"], ["--port", "8000"]])
+def test_unfinished_restore_never_starts(tmp_path: Path, mode: list[str]) -> None:
+    path = tmp_path / "portal.env"
+    path.touch()
+    (tmp_path / "restore-unfinished").touch()
+    with patch("app.serve.command.upgrade") as upgrade, pytest.raises(SystemExit) as error:
+        run_main(str(path), *mode)
+    assert "restore.ps1" in str(error.value.code)
+    upgrade.assert_not_called()

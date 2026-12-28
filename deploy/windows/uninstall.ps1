@@ -18,6 +18,11 @@ if ($DeleteData -and -not $Force) {
     if ((Read-Host "계속하려면 $root 를 입력하세요") -ne $root) { throw '취소했습니다. 아무것도 지우지 않았습니다.' }
 }
 
+# 앱이 없는 동안 예약 백업(README.md의 5번)이 돌지 않게 한다.
+if (Get-ScheduledTask PortalBackup -ErrorAction SilentlyContinue) {
+    Disable-ScheduledTask PortalBackup | Out-Null
+    Write-Host '예약 작업 PortalBackup을 껐습니다. 다시 설치한 뒤 켜려면: Enable-ScheduledTask PortalBackup'
+}
 foreach ($name in 'PortalCaddy', 'PortalApp', 'PortalDB') {
     if (Get-Service $name -ErrorAction SilentlyContinue) {
         Stop-Service $name

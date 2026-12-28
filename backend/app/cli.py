@@ -1,4 +1,7 @@
-"""관리 명령. 실행: `python -m app.cli create-admin`"""
+"""관리 명령. 실행: `python -m app.cli [--env-file <설정 파일>] create-admin`
+
+`backup-files`와 `verify-files`는 작업 스케줄러에서도 실행되므로 입력을 받지 않는다.
+"""
 
 import argparse
 import getpass
@@ -6,6 +9,7 @@ import sys
 import unicodedata
 import warnings
 from collections.abc import Callable, Sequence
+from pathlib import Path
 
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
@@ -14,9 +18,14 @@ from app.config import Settings
 from app.db import make_engine, make_session_factory
 from app.errors import field_message
 from app.inputs import Email, NewPassword, UserName
+from app.serve import load_env
+from app.services.backup import BackupError, FileReport, backup_files, verify_files
+from app.services.storage import files_dir
 from app.services.users import create_user
 
 NO_TERMINAL = "오류: 비밀번호를 숨길 수 없습니다. 터미널에서 직접 실행해 주세요."
+# 명령은 끝까지 했지만 파일이 없거나 다르다. 다른 오류(1)와 구분해 backup.ps1이 백업을 남긴다.
+FILE_PROBLEMS = 3
 
 
 def _ask(read: Callable[[str], str], prompt: str, rule: TypeAdapter[str]) -> str:
@@ -50,23 +59,46 @@ def create_admin(session: Session) -> int:
     return 0
 
 
+def report_files(report: FileReport) -> int:
+    print(f"DB에 있는 파일 {report.checked}개를 확인했습니다. 문제: {len(report.problems)}개")
+    if report.unrecorded:
+        print(f"DB에 없는 파일 {report.unrecorded}개가 있습니다. 올리는 중이거나 지운 파일입니다.")
+    for problem in report.problems:
+        print(f"오류: {problem}", file=sys.stderr)
+    return FILE_PROBLEMS if report.problems else 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
+    parser.add_argument("--env-file", type=Path, help="환경 변수로 쓸 설정 파일(portal.env)")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("create-admin", help="관리자 계정을 만든다")
-    parser.parse_args(argv)
+    backup = commands.add_parser("backup-files", help="올린 파일을 새 폴더에 복사한다")
+    backup.add_argument("target", type=Path, help="아직 없는 폴더")
+    commands.add_parser("verify-files", help="올린 파일이 DB의 기록과 맞는지 확인한다")
+    args = parser.parse_args(argv)
 
     # Windows의 getpass는 입력을 파이프로 넣어도 콘솔을 기다리며 멈추므로 먼저 확인한다.
-    if sys.stdin is None or not sys.stdin.isatty():
+    if args.command == "create-admin" and (sys.stdin is None or not sys.stdin.isatty()):
         print(NO_TERMINAL, file=sys.stderr)
         return 1
 
-    engine = make_engine(Settings())
+    if args.env_file:
+        load_env(args.env_file)
+    settings = Settings()
+    engine = make_engine(settings)
     try:
         with warnings.catch_warnings(), make_session_factory(engine)() as session:
+            directory = files_dir(settings.data_dir)
+            if args.command == "backup-files":
+                return report_files(backup_files(session, directory, args.target))
+            if args.command == "verify-files":
+                return report_files(verify_files(session, directory))
             # 입력을 숨길 수 없는 환경에서는 비밀번호를 화면에 보이는 대신 멈춘다.
             warnings.simplefilter("error", getpass.GetPassWarning)
             return create_admin(session)
+    except BackupError as exc:
+        print(f"오류: {exc}", file=sys.stderr)
     except getpass.GetPassWarning:
         print(NO_TERMINAL, file=sys.stderr)
     except EOFError, KeyboardInterrupt:

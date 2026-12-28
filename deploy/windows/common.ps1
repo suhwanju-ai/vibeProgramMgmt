@@ -13,6 +13,14 @@ function Write-Text {
     [IO.File]::WriteAllText($Path, $Text, (New-Object Text.UTF8Encoding $false))
 }
 
+function Start-WithInput([Diagnostics.ProcessStartInfo]$Start) {
+    # UTF-8 콘솔(chcp 65001)에서는 Start가 표준 입력에 BOM을 먼저 써서 첫 문장이 틀리게 된다.
+    $encoding = [Console]::InputEncoding
+    [Console]::InputEncoding = [Text.Encoding]::ASCII
+    try { [Diagnostics.Process]::Start($Start) }
+    finally { [Console]::InputEncoding = $encoding }
+}
+
 function New-MariaDbInstance {
     # 새 데이터 폴더와 my.ini를 만들고 계정을 정한다. 비밀번호는 표준 입력으로만 넘기며, 서버가 접속을
     # 받지 않는 bootstrap 방식이라 빈 비밀번호의 root에 접속할 수 있는 순간이 없다.
@@ -60,11 +68,7 @@ GRANT ALL PRIVILEGES ON portal.* TO 'portal'@'localhost';
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
     $start.RedirectStandardInput = $true
-    # UTF-8 콘솔(chcp 65001)에서는 Start가 표준 입력에 BOM을 먼저 써서 첫 문장이 틀리게 된다.
-    $encoding = [Console]::InputEncoding
-    [Console]::InputEncoding = [Text.Encoding]::ASCII
-    try { $process = [Diagnostics.Process]::Start($start) }
-    finally { [Console]::InputEncoding = $encoding }
+    $process = Start-WithInput $start
     # bootstrap은 한 줄에 문장 하나를 읽는다.
     $process.StandardInput.Write(($sql -replace "`r", '') + "`n")
     $process.StandardInput.Close()
@@ -77,6 +81,7 @@ GRANT ALL PRIVILEGES ON portal.* TO 'portal'@'localhost';
 $Services = 'PortalDB', 'PortalApp', 'PortalCaddy'
 $TrustedSids = 'S-1-5-32-544', 'S-1-5-18'  # 관리자, SYSTEM. 첫 번째가 설치 폴더의 주인이다.
 $Marker = '.portal'  # install.ps1이 만든 폴더라는 표시
+$RestoreMarker = 'config\restore-unfinished'  # 있으면 복원하다 멈춘 것이라 DB와 파일이 온전하지 않다. app/serve.py도 보고 시작하지 않는다.
 
 function Assert-Administrator {
     $identity = New-Object Security.Principal.WindowsPrincipal ([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -136,12 +141,16 @@ function Assert-NoForeignAccess([string]$Path, [int]$Forbidden, [string[]]$Trust
 function Assert-LockedFolder([string]$Root) {
     # 이 폴더의 프로그램을 관리자 권한으로 실행하므로, 다른 사용자가 만들었거나 고칠 수 있는 폴더는 쓰지 않는다.
     # 권한만 고쳐 쓰면 이미 넣어 둔 파일이 남으므로 고치지 않고 멈춘다.
-    if ([IO.File]::GetAttributes($Root) -band [IO.FileAttributes]::ReparsePoint) { throw "링크인 폴더는 쓰지 않습니다: $Root" }
     $drive = [IO.Path]::GetPathRoot($Root)
     if ((New-Object IO.DriveInfo $drive).DriveFormat -notin 'NTFS', 'ReFS') { throw "폴더 권한이 없는 드라이브입니다: $drive" }
     # 드라이브에서는 이 폴더를 지우거나 이름을 바꿀 수 있는 권한(하위 항목 삭제, 권한 변경, 소유권, 전체)만 막는다.
     $trustedInstaller = 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'
     Assert-NoForeignAccess $drive 0x100C0040 ($TrustedSids + $trustedInstaller) -ThisFolderOnly
+    # 그 사이의 폴더(백업 폴더에만 있다)는 자신을 지우거나 이름을 바꿀 수 있는 권한도 막는다.
+    for ($folder = $Root; $folder -ne $drive; $folder = [IO.Path]::GetDirectoryName($folder)) {
+        if ([IO.File]::GetAttributes($folder) -band [IO.FileAttributes]::ReparsePoint) { throw "링크인 폴더는 쓰지 않습니다: $folder" }
+        if ($folder -ne $Root) { Assert-NoForeignAccess $folder 0x100D0040 ($TrustedSids + $trustedInstaller) -ThisFolderOnly }
+    }
     # 읽기와 실행(0x1200A9) 말고는 모두 막는다.
     Assert-NoForeignAccess $Root (-bnot 0x1200A9) $TrustedSids
 }
@@ -207,6 +216,17 @@ function Install-Tool([string]$Root, [string]$Name) {
     $target
 }
 
+function Get-SourceVersion([string]$Source) {
+    # 백업에 남길 앱 버전. git으로 받은 저장소면 커밋도 적는다.
+    $version = (Select-String -LiteralPath "$Source\backend\pyproject.toml" -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+    if (Get-Command git.exe -ErrorAction SilentlyContinue) {
+        $ErrorActionPreference = 'Continue'  # git 저장소가 아니라는 오류 출력은 예외가 아니다.
+        $commit = & git.exe -C $Source rev-parse HEAD 2>$null
+        if ($LASTEXITCODE -eq 0) { $version += " ($commit)" }
+    }
+    $version
+}
+
 function New-AppFolder([string]$Root, [string]$Source) {
     # $Root\app.new에 화면을 빌드하고 백엔드와 의존성을 설치한다. 실행 중인 앱은 건드리지 않는다.
     $uv = "$(Install-Tool $Root uv)\uv.exe"
@@ -232,6 +252,10 @@ function New-AppFolder([string]$Root, [string]$Source) {
         foreach ($item in 'pyproject.toml', 'uv.lock', '.python-version', 'alembic.ini', 'app', 'migrations') {
             Copy-Item "$Source\backend\$item" "$new\backend" -Recurse
         }
+        # backup.ps1과 restore.ps1을 관리자만 고칠 수 있는 곳에서, 설치된 앱과 같은 버전으로 실행하게 한다.
+        New-Item -ItemType Directory "$new\deploy" | Out-Null
+        Copy-Item "$Source\deploy\windows" "$new\deploy" -Recurse
+        Write-Text "$new\version.txt" (Get-SourceVersion $Source)
         Get-ChildItem "$new\backend" -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force
         # Python을 관리자 프로필이 아니라 서비스 계정이 읽을 수 있는 곳에 설치한다.
         $env:UV_PYTHON_INSTALL_DIR = "$Root\tools\python"
@@ -360,4 +384,99 @@ function Set-Firewall([string]$Root, [hashtable]$Config) {
     Remove-NetFirewallRule -Name PortalCaddy -ErrorAction SilentlyContinue
     New-NetFirewallRule -Name PortalCaddy -DisplayName '프로그램 관리 포털 (Caddy)' -Direction Inbound -Action Allow `
         -Protocol TCP -LocalPort (@(80, ([uri]$Config.Origin).Port) | Select-Object -Unique) -Program "$(Install-Tool $Root caddy)\caddy.exe" | Out-Null
+}
+
+# --- 백업과 복원 ---
+
+$StoredName = '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'  # 올린 파일을 저장하는 이름
+
+function Invoke-Database([string]$Root, [string]$Program, [string[]]$Arguments, [string]$InputFile) {
+    # 앱의 DB 계정으로 mariadb나 mariadb-dump를 실행한다. 이 계정은 포털의 DB만 바꿀 수 있다.
+    # 비밀번호는 다른 프로세스에 보이는 명령 인자 대신 환경 변수로 넘긴다.
+    $envFile = "$Root\config\portal.env"
+    $base = [regex]::Match([IO.File]::ReadAllText("$Root\config\my.ini"), '(?m)^basedir=(.+?)\s*$').Groups[1].Value
+    $exe = "$base/bin/$Program.exe".Replace('/', '\')
+    # 이 서버 안의 연결이라 인증서를 확인하지 않는다. 그러지 않으면 비밀번호가 없다는 틀린 경고가 나온다.
+    $all = @('--no-defaults', '--protocol=tcp', '--skip-ssl-verify-server-cert', "--host=$(Get-EnvValue $envFile 'DB_HOST')", "--port=$(Get-EnvValue $envFile 'DB_PORT')",
+        "--user=$(Get-EnvValue $envFile 'DB_USER')", '--default-character-set=utf8mb4') + $Arguments
+    $env:MYSQL_PWD = Get-EnvValue $envFile 'DB_PASSWORD'
+    try {
+        if ($InputFile) {
+            # PowerShell의 파이프는 글자를 바꾸므로 파일의 바이트를 그대로 넘긴다.
+            # binary-mode: 파일에 섞인 mariadb 명령(\! 등)을 실행하지 않는다. local-infile: 이 서버의 다른 파일을 읽지 않는다.
+            $start = New-Object Diagnostics.ProcessStartInfo $exe, (($all + '--binary-mode', '--local-infile=0') -join ' ')
+            $start.UseShellExecute = $false
+            $start.RedirectStandardInput = $start.RedirectStandardOutput = $start.RedirectStandardError = $true
+            $process = Start-WithInput $start
+            $output = $process.StandardOutput.ReadToEndAsync(), $process.StandardError.ReadToEndAsync()
+            $file = [IO.File]::OpenRead($InputFile)
+            $copyError = $null
+            try { $file.CopyTo($process.StandardInput.BaseStream) }
+            catch [IO.IOException] { $copyError = $_ }  # mariadb가 먼저 끝났거나 파일을 읽지 못했다.
+            finally { $file.Dispose() }
+            try { $process.StandardInput.Close() } catch [IO.IOException] { }
+            $process.WaitForExit()
+            $code = $process.ExitCode
+            # 다 넘기지 못했는데 0이면 앞부분만 들어간 것이다.
+            if ($code -eq 0 -and $copyError) { throw "DB 파일을 끝까지 넘기지 못했습니다: $copyError" }
+            # 실패한 문장과 오류에는 이메일이나 비밀번호 해시가 있을 수 있어 오류 번호와 줄만 보여 준다.
+            if ($code -ne 0) { Write-Host ([regex]::Match(($output.Result -join "`n"), '(?m)^ERROR[^:\r\n]{0,60}').Value) }
+        }
+        else {
+            & $exe @all
+            $code = $LASTEXITCODE
+        }
+    }
+    finally { Remove-Item Env:MYSQL_PWD }
+    if ($code -ne 0) { throw "DB 명령이 실패했습니다(종료 코드 $code): $Program" }
+}
+
+function Invoke-AppCli([string]$Root, [string[]]$Arguments) {
+    # 설치된 앱의 관리 명령을 실행하고 종료 코드를 돌려준다. 3은 없거나 내용이 다른 파일이 있다는 뜻이다.
+    Push-Location "$Root\app\backend"
+    $env:PYTHONIOENCODING = "cp$([Console]::OutputEncoding.CodePage):replace"
+    try { & "$Root\app\backend\.venv\Scripts\python.exe" -m app.cli --env-file "$Root\config\portal.env" @Arguments | Out-Host }
+    finally {
+        Remove-Item Env:PYTHONIOENCODING
+        Pop-Location
+    }
+    $LASTEXITCODE
+}
+
+function Test-DumpComplete([string]$Path) {
+    # mariadb-dump는 끝까지 쓴 파일의 마지막 줄에만 이 말을 적는다.
+    $stream = [IO.File]::OpenRead($Path)
+    try {
+        $buffer = New-Object byte[] ([Math]::Min(200, $stream.Length))
+        [void]$stream.Seek(-$buffer.Length, 'End')
+        [void]$stream.Read($buffer, 0, $buffer.Length)
+    }
+    finally { $stream.Dispose() }
+    [Text.Encoding]::ASCII.GetString($buffer) -match '-- Dump completed'
+}
+
+function Assert-BackupContent([string]$Backup, $Info, [switch]$IgnoreFileErrors) {
+    # 백업한 뒤로 내용이 바뀌지 않았는지 본다. 데이터를 지우기 전에 부른다. 저장 장치의 고장이나 덜 끝난 복사를 찾는다.
+    # 일부러 고친 사람은 backup.json도 고칠 수 있으므로 변조는 찾지 못한다.
+    if ((Get-FileHash -LiteralPath "$Backup\db.sql" -Algorithm SHA256).Hash -ne $Info.db_sha256) { throw "db.sql이 백업한 뒤에 바뀌었습니다. 다른 백업을 쓰세요: $Backup" }
+
+    # backup.ps1은 이름이 UUID인 일반 파일만 만든다. 링크를 따라가 다른 파일을 복사하지 않는다.
+    $files = Get-Item -LiteralPath "$Backup\files" -Force
+    if (-not $files.PSIsContainer -or $files.LinkType) { throw "files가 폴더가 아니거나 링크입니다: $Backup" }
+    $found = @{}
+    foreach ($item in Get-ChildItem -LiteralPath $files.FullName -Force) {
+        if ($item.PSIsContainer -or $item.LinkType -eq 'SymbolicLink' -or $item.Name -cnotmatch $StoredName) { throw "백업에 없어야 할 항목입니다: $($item.FullName)" }
+        $found[$item.Name] = $true
+    }
+    $problems = @()
+    if ((Get-FileHash -LiteralPath "$Backup\files.sha256" -Algorithm SHA256).Hash -ne $Info.files_sha256) { $problems += 'files.sha256: 파일 목록이 바뀌었습니다.' }
+    foreach ($line in [IO.File]::ReadAllLines("$Backup\files.sha256")) {
+        $hash, $name = $line -split '  ', 2
+        if (-not $name -or -not $found.ContainsKey($name)) { $problems += "${name}: 파일이 없습니다."; continue }
+        $found.Remove($name)
+        if ((Get-FileHash -LiteralPath "$Backup\files\$name" -Algorithm SHA256).Hash -ne $hash) { $problems += "${name}: 내용이 바뀌었습니다." }
+    }
+    foreach ($name in $found.Keys) { $problems += "${name}: 목록에 없는 파일입니다." }
+    $problems | ForEach-Object { Write-Host "오류: $_" }
+    if ($problems -and -not $IgnoreFileErrors) { throw "백업한 뒤에 파일이 바뀌었습니다. 다른 백업을 쓰거나, 위 파일 없이 복원하려면 -IgnoreFileErrors를 붙이세요: $Backup" }
 }

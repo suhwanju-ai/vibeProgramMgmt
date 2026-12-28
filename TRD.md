@@ -737,10 +737,11 @@ Docker를 쓰지 않고 Windows 서버 한 대에 직접 설치합니다. `deplo
 
 ### 12.3 백업과 복원
 
-- `deploy/windows/backup.ps1 <경로>`: `mariadb-dump --single-transaction`으로 DB를 먼저 내려받고, `app.cli backup-files`로 `files/` 전체를 복사합니다. 삭제한 파일도 24시간 남아 있으므로, 파일 복사가 24시간 안에 끝나면 덤프에 있는 파일이 빠지지 않습니다. 서비스를 멈추지 않아도 됩니다.
-- `deploy/windows/restore.ps1 <경로>`: 앱을 멈추고 빈 데이터베이스와 빈 파일 폴더에 복원합니다. 비어 있지 않으면 중단합니다. 끝나면 `app.cli verify-files`가 DB의 모든 파일이 있는지와 SHA-256이 맞는지 확인합니다.
+- `deploy/windows/backup.ps1 <경로>`: `<경로>\portal-날짜-시각` 폴더에 `mariadb-dump --single-transaction`으로 DB를 먼저 내려받고, `app.cli backup-files`로 `files/` 전체를 복사합니다. 삭제한 파일도 24시간 남아 있으므로, 파일 복사가 24시간 안에 끝나면 덤프에 있는 파일이 빠지지 않습니다. 서비스를 멈추지 않아도 됩니다. 앱과 Alembic의 버전을 `backup.json`에 남기고, `db.sql`과 파일 목록의 SHA-256도 함께 적습니다. 백업 폴더와 그 상위 폴더는 관리자와 SYSTEM만 고칠 수 있어야 하며, 다른 계정이 고칠 수 있거나 링크면 멈춥니다. 끝까지 만들기 전에는 이름이 `.partial`로 끝납니다. 서버에 이미 없거나 깨진 파일이 있으면 나머지를 백업한 뒤 오류로 끝납니다.
+- `deploy/windows/restore.ps1 <경로>`: 앱을 멈추고 빈 데이터베이스와 빈 파일 폴더에 복원합니다. 회원이나 올린 파일이 있거나, 백업이 설치된 앱보다 새 버전이거나, 백업한 뒤에 바뀐 `db.sql`이나 파일이 있으면 아무것도 바꾸지 않고 중단합니다. 세션과 재설정 링크를 비우고 끝나지 않은 자동 정리를 `INTERRUPTED`로 끝냅니다. 앱을 켜기 전에 `app.cli verify-files`가 DB의 모든 파일이 있는지와 SHA-256이 맞는지 확인합니다. SHA-256은 저장 장치의 고장과 덜 끝난 복사를 찾기 위한 것이고, 일부러 고친 백업은 막지 못합니다. 중간에 실패하면 `config\restore-unfinished`가 남고, 이 표시가 있는 동안 앱은 시작하지 않으며 `install.ps1`, `update.ps1`, `backup.ps1`도 멈춥니다. 같은 명령을 다시 실행하면 처음부터 다시 복원합니다.
+- 두 스크립트는 `install.ps1`과 `update.ps1`이 `C:\Portal\app\deploy`에 복사한 것을 씁니다. 관리자만 고칠 수 있어 SYSTEM의 예약 작업으로 실행해도 안전합니다. 앱의 DB 계정을 쓰므로 포털의 DB만 바꿀 수 있습니다.
 - DB 비밀번호는 명령 인자로 넘기지 않습니다. 다른 프로세스 목록에 보일 수 있기 때문입니다.
-- `ENCRYPTION_KEYS`는 백업에 넣지 않습니다. 따로 안전하게 보관해야 합니다.
+- `ENCRYPTION_KEYS`와 Caddy의 루트 인증서(`caddy\pki`)는 백업에 넣지 않습니다. 백업과 다른 곳에 따로 안전하게 보관해야 합니다. 루트 인증서의 개인 키가 유출되면 그 인증서를 설치한 모든 기기를 속일 수 있기 때문입니다.
 
 ### 12.4 로그와 상태
 

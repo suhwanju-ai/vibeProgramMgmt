@@ -9,6 +9,7 @@ Assert-Administrator
 
 $root = $InstallDir
 Assert-PortalFolder $root
+if (Test-Path "$root\$RestoreMarker") { throw '복원하다 멈춘 포털은 업데이트하지 않습니다. README.md의 7번을 보고 복원을 먼저 끝내세요.' }
 Get-Service $Services | Out-Null  # 하나라도 없으면 여기서 멈춘다.
 $appPort = [int][IO.File]::ReadAllText("$root\config\app-port.txt")
 
@@ -26,6 +27,7 @@ Write-ServiceConfig $root $appPort $config
 Set-PortalAcl $root
 Set-Firewall $root $config
 Start-Service PortalDB
+Set-Service PortalApp -StartupType Automatic  # 복원이 끝난 직후에 멈췄으면 꺼져 있다.
 Start-Service PortalApp
 Wait-App $root $appPort
 Start-Service PortalCaddy

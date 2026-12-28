@@ -3,8 +3,7 @@
 # 인터넷이 필요하다. MariaDB, 앱, Caddy가 서비스 PortalDB, PortalApp, PortalCaddy로 실행된다.
 # 서버에 이미 있는 MariaDB는 쓰지 않고 건드리지 않는다.
 # uninstall.ps1로 지운 뒤 남은 데이터가 있으면 그 설정과 데이터를 이어서 쓴다. 실패하면 할 일을 마지막에 알려 준다.
-# 첫 관리자 만들기(끝난 뒤 한 번):
-#   C:\Portal\tools\uv-0.14.0\uv.exe run --no-sync --env-file C:/Portal/config/portal.env --directory C:/Portal/app/backend python -m app.cli create-admin
+# 첫 관리자 만들기, 루트 인증서, 백업은 README.md를 본다.
 param(
     # 브라우저 주소. 경로와 끝의 /는 쓰지 않는다. 443이 아니면 포트를 붙인다.
     [Parameter(Mandatory)][ValidatePattern('^https://[a-z0-9.-]+(:\d+)?$')][string]$PublicOrigin,
@@ -36,6 +35,9 @@ if (-not (Test-Path "$root\$Marker")) {
     Write-Text "$root\$Marker" 'install.ps1'
 }
 
+if (Test-Path "$root\$RestoreMarker") {
+    throw "복원하다 멈춘 데이터가 남아 있어 설치하지 않습니다. $root 폴더의 이름을 바꿔 두고 새로 설치한 뒤 restore.ps1로 복원하세요(README.md의 7번). 암호화 키는 $envFile 에 있습니다."
+}
 $reuse = Test-Path $envFile
 if ($reuse) {
     # 데이터를 만든 버전과 다르면 mariadb-upgrade가 필요하므로 자동으로 이어서 쓰지 않는다.
@@ -113,6 +115,10 @@ Start-Service PortalCaddy
 Wait-Https $root $config
 Write-Host "설치했습니다: $($config.Origin)"
 Write-Host "$envFile 의 ENCRYPTION_KEYS를 백업과 다른 안전한 곳에 따로 보관하세요."
+$task = Get-ScheduledTask PortalBackup -ErrorAction SilentlyContinue
+if ($task -and $task.State -eq 'Disabled') {
+    Write-Warning '예약 작업 PortalBackup이 꺼져 있습니다. 백업을 다시 하려면: Enable-ScheduledTask PortalBackup'
+}
 if ($config.Tls -eq 'internal') {
     Write-Host "접속할 기기에 설치할 루트 인증서: $root\caddy\pki\authorities\local\root.crt"
 }
