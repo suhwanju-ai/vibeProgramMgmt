@@ -19,6 +19,8 @@ from app.config import Settings
 
 # 설정 파일보다 우선한다. 앱은 Caddy와 같은 컴퓨터에서만 접속을 받고 그 X-Forwarded-For만 믿는다.
 FIXED = {"COOKIE_SECURE": "true", "FORWARDED_ALLOW_IPS": "127.0.0.1"}
+# restore.ps1이 끝나지 않았다는 표시. 설정 파일과 같은 폴더에 있다.
+RESTORE_MARKER = "restore-unfinished"
 # 진행 중인 요청을 기다리는 시간. 이어지는 정리 15초까지 합쳐
 # 서비스의 종료 대기 30초(PortalApp.xml)보다 짧아야 한다.
 GRACEFUL_SHUTDOWN_SECONDS = 10
@@ -47,6 +49,9 @@ def main() -> None:
     mode.add_argument("--check", action="store_true")
     args = parser.parse_args()
 
+    # 서비스 계정은 이 파일을 열 수 없고 폴더의 목록만 볼 수 있다.
+    if RESTORE_MARKER in os.listdir(args.env_file.resolve().parent):
+        raise SystemExit("복원이 끝나지 않아 시작하지 않습니다. restore.ps1을 먼저 끝내세요.")
     load_env(args.env_file)
     if args.check:
         check()
