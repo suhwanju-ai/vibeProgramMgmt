@@ -73,3 +73,9 @@ uv run ruff format --check
 uv run mypy
 uv run pytest
 ```
+
+목록과 검색의 속도는 따로 잰다. 임시 데이터베이스에 프로그램 500개를 넣고 운영과 같은 방식으로 띄운 서버에 요청하며, 어느 조합이든 p95가 1초를 넘으면 실패(종료 코드 1)로 끝난다. 다른 시험과 함께 돌리지 않는다.
+
+```bash
+uv run python -m tests.measure_list
+```

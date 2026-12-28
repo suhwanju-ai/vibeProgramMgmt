@@ -349,3 +349,10 @@ def test_nightly_command_deletes_old_backups_only_after_success(tmp_path: Path) 
 def set_created(directory: Path, when: datetime) -> None:
     command = f"Get-ChildItem '{directory}' | % {{ $_.CreationTime = '{when:%Y-%m-%d}' }}"
     assert powershell("-Command", command)[0] == 0
+
+
+def test_caddy_sends_hsts() -> None:
+    caddyfile = (SCRIPTS / "Caddyfile").read_text(encoding="utf-8")
+    assert re.search(
+        r'^\s*header Strict-Transport-Security "max-age=\{\$HSTS_MAX_AGE\}"\s*$', caddyfile, re.M
+    )

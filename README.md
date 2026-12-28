@@ -240,6 +240,13 @@ powershell -ExecutionPolicy Bypass -File deploy\windows\uninstall.ps1
 - `https://portal.example.com/api/health`가 200이면 앱, DB, 파일 폴더가 정상이다. 서비스는 `Get-Service Portal*`로 본다.
 - 로그는 `C:\Portal\logs`의 `app`, `caddy`, `db`에 있다.
 
+### 디스크 공간과 동시 올리기
+
+포털은 **사내에서만** 접속하게 둔다. 한 회원이 동시에 올리는 파일 수에는 제한이 없고, 올리는 중인 파일은 용량 한도(기본 2GB)에 들어가지 않은 채 디스크에 쌓인다. 큰 파일 수십 개를 한꺼번에 보내면 디스크가 차서 DB까지 멈출 수 있다. 저장된 파일은 한도를 넘지 않는다.
+
+- 드라이브의 남은 공간을 수시로 확인한다.
+- 외부에 공개하기 전에는 회원당 동시 올리기와 올리는 시간을 제한하는 개발이 필요하다.
+
 ### 암호화 키 교체
 
 `ENCRYPTION_KEYS`는 회원의 GitHub 토큰과 ModelDock 키를 암호화한다. 저장된 값을 새 키로 다시 암호화하는 명령은 없다.
