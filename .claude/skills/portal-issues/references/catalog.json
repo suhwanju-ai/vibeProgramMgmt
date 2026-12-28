@@ -112,14 +112,19 @@
     {"key": "F22", "stage": 4, "title": "회원·프로그램 관리 화면", "labels": ["backend", "frontend"], "reqs": ["M-1", "M-2"], "trd": "8.2, 10장", "deps": ["F05", "F08"], "done": [
       "/admin/members에서 회원을 조회, 승인, 정지한다",
       "/admin/programs에서 모든 프로그램을 조회, 수정, 삭제한다"]},
-    {"key": "F23", "stage": 4, "title": "Docker Compose와 HTTPS 배포", "labels": ["deploy"], "reqs": [], "trd": "11, 12.1, 12.2, 12.4", "deps": ["F01"], "done": [
-      "Compose로 db, app, caddy가 뜨고 시작할 때 alembic upgrade head를 실행한다",
-      "컨테이너는 일반 사용자로 실행하고 MariaDB 포트를 열지 않는다",
-      "CSP, HSTS를 적용하고 /docs와 /openapi.json을 끈다",
-      "필수 환경 변수가 없으면 시작하지 않고 .env.example만 커밋한다"]},
+    {"key": "F23", "stage": 4, "title": "Windows 서버 설치와 HTTPS 배포", "labels": ["deploy"], "reqs": [], "trd": "11, 12.1, 12.2, 12.4", "deps": ["F01"], "done": [
+      "앱은 시작할 때 alembic upgrade head를 실행한다",
+      "MariaDB와 앱은 127.0.0.1에서만 듣는다",
+      "CSP, HSTS를 적용하고 /docs와 /openapi.json의 API 문서를 끈다",
+      "필수 환경 변수가 없으면 시작하지 않고 .env.example만 커밋한다",
+      "속인 X-Forwarded-For로 요청 횟수 제한을 우회할 수 없다",
+      "시험용 Windows에서 관리자 권한으로 install.ps1을 한 번 실행하면 서비스 3개가 시작한다",
+      "서비스는 권한이 낮은 전용 계정으로 실행하고 portal.env는 관리자와 앱 계정만 읽는다",
+      "방화벽은 80, 443만 열고 다른 기기는 실제 IP로 세어진다",
+      "서비스가 죽거나 서버를 다시 켜면 다시 시작하고, 중지할 때 처리 중인 요청을 끝낸다"]},
     {"key": "F24", "stage": 4, "title": "백업, 복원, 설치 안내", "labels": ["deploy"], "reqs": [], "trd": "12.3", "deps": ["F23", "F10"], "done": [
-      "backup.sh가 서비스를 멈추지 않고 DB와 파일을 백업한다",
-      "restore.sh가 빈 환경에 복원하고 verify-files가 통과한다",
+      "backup.ps1가 서비스를 멈추지 않고 DB와 파일을 백업한다",
+      "restore.ps1가 빈 환경에 복원하고 verify-files가 통과한다",
       "새 서버에서 README만 보고 설치할 수 있다"]},
     {"key": "F25", "stage": 4, "title": "보안, 성능, 전체 흐름 시험", "labels": ["backend", "frontend"], "reqs": [], "trd": "11, 13장", "deps": ["F21", "F22", "F24"], "done": [
       "PRD 12장의 자동 정리 시나리오가 모두 통과한다",

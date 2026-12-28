@@ -34,7 +34,7 @@ def clean_deleted_files(session: Session, data_dir: Path) -> bool:
     session.rollback()  # 파일을 지우는 동안 DB 연결을 잡고 있지 않는다.
     directory = files_dir(data_dir)
     if names and not directory.is_dir():
-        # 볼륨이 연결되지 않았으면 모든 파일이 없어 보인다. 기록을 지우면 파일이 영영 남는다.
+        # 디스크가 연결되지 않았으면 모든 파일이 없어 보인다. 기록을 지우면 파일이 영영 남는다.
         logger.error("file cleanup skipped: files directory is missing")
         return False
     removed = [name for name in names if _unlink(directory / name)]

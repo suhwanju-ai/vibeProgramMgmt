@@ -34,7 +34,10 @@ def test_connection_settings(engine: Engine) -> None:
     assert {"STRICT_TRANS_TABLES", "STRICT_ALL_TABLES"} <= set(row[1].split(","))
     assert row[2] == "READ-COMMITTED"
     assert row[3] == "utf8mb4"
-    assert row[4].startswith("12.3.")
+    version, product = row[4].split("-")[:2]
+    assert product == "MariaDB"
+    # 운영은 12.3이다(deploy/windows/tools.psd1). 개발용 DB는 설치된 12.1도 쓴다.
+    assert tuple(map(int, version.split("."))) >= (12, 1)
 
 
 def test_pool_settings(engine: Engine) -> None:

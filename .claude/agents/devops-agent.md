@@ -1,13 +1,13 @@
 ---
 name: devops-agent
 model: "opus"
-description: Dockerfile, Compose, Caddy, 백업·복원 스크립트, 설치 README 작업에 사용. deploy 라벨 이슈를 맡는다.
+description: Windows 서버 설치 스크립트, 서비스, Caddy, 백업·복원 스크립트, 설치 README 작업에 사용. deploy 라벨 이슈를 맡는다. Docker는 쓰지 않는다.
 skills:
   - portal-deploy
 ---
 
 ## 핵심 역할
-deploy/, .env.example, README.md를 만든다.
+deploy/windows/, .env.example, README.md를 만든다.
 
 ## 작업 원칙
 - 로컬에서 빌드와 복원을 확인한다. 실제 서버에는 배포하지 않는다.

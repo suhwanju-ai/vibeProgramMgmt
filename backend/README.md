@@ -1,15 +1,17 @@
 # 백엔드
 
-[uv](https://docs.astral.sh/uv/)와 Docker가 필요하다. 명령은 `backend/`에서 실행한다.
+[uv](https://docs.astral.sh/uv/)와 Windows용 MariaDB 프로그램이 필요하다. 명령은 `backend/`에서 실행한다.
 
 ## 준비
 
 ```bash
 uv sync
-docker compose -f ../deploy/compose.dev.yaml up -d --wait
+powershell -ExecutionPolicy Bypass -File ../deploy/dev-db.ps1 start
 cp ../.env.example ../.env   # 안의 설명대로 개발용 값을 채운다
 mkdir ../data                # DATA_DIR
 ```
+
+`dev-db.ps1`은 설치된 MariaDB의 프로그램 파일만 빌려 `127.0.0.1:3399`에 개발용 서버를 따로 띄운다. 관리자 권한이 필요 없고, 이미 돌고 있는 MariaDB 서비스와 그 데이터는 건드리지 않는다. 데이터는 저장소의 `.dev-db/`에 있다. `stop`은 멈추고 `delete`는 데이터까지 지운다. 컴퓨터를 다시 켜면 `start`를 다시 실행한다. 프로그램 폴더가 `C:\Program Files\MariaDB 12.1`이 아니면 `-MariaDbDir`로 준다.
 
 ## 실행
 
@@ -25,9 +27,9 @@ uv run --env-file ../.env uvicorn app.main:create_app --factory --reload
 
 횟수 제한은 클라이언트 IP로 센다. Uvicorn은 `FORWARDED_ALLOW_IPS`에 있는 주소에서 온 요청의 `X-Forwarded-For`만 믿는다. 운영에서는 다음을 지킨다.
 
-- `FORWARDED_ALLOW_IPS`에 Caddy 컨테이너의 고정 IP만 쓴다. 고정 IP는 Docker 네트워크의 `ip_range` 밖에서 고른다. 컨테이너 이름, `*`, `0.0.0.0/0`을 쓰면 서버가 시작되지 않는다.
+- `python -m app.serve`가 `FORWARDED_ALLOW_IPS`를 `127.0.0.1`로 고정한다. Caddy가 같은 서버에 있기 때문이다. 이름, `*`, `0.0.0.0/0`을 쓰면 서버가 시작되지 않는다.
 - 이 값은 환경 변수로만 준다. `--forwarded-allow-ips` 옵션은 검사를 거치지 않고, `--no-proxy-headers`는 이 기능을 끈다.
-- 앱 포트(8000)를 외부에 열지 않는다.
+- 앱은 `127.0.0.1`에서만 듣는다. 앱 포트(8000)를 외부에 열지 않는다.
 - Caddy는 기본 설정이 클라이언트가 보낸 `X-Forwarded-For`를 버린다. 앞에 다른 프록시가 없으면 `trusted_proxies`를 설정하지 않는다.
 
 ### 회원 승인과 정지
@@ -50,7 +52,7 @@ SELECT COUNT(*) FROM github_tokens WHERE updated_at < '1에서 다시 시작한 
 
 ### 올린 파일
 
-- `DATA_DIR`의 `files/`에 저장된 파일, `tmp/`에 올리는 중인 파일이 있다. 두 폴더는 처음 올릴 때 생기며 같은 볼륨에 있어야 한다.
+- `DATA_DIR`의 `files/`에 저장된 파일, `tmp/`에 올리는 중인 파일이 있다. 두 폴더는 처음 올릴 때 생기며 같은 디스크에 있어야 한다.
 - 지운 파일은 기록만 바로 없어지고, 24시간이 지난 뒤 서버가 시작할 때나 하루에 한 번 하는 정리에서 디스크에서 지워진다.
 - 로그의 `file cleanup failed`와 `file cleanup skipped`는 지우지 못했다는 뜻이다. 1시간 뒤에 다시 한다. `unrecorded file left`는 DB 오류로 기록 여부를 확인하지 못해 남긴 파일이다. `program_files`와 `deleted_files`에 그 이름이 없으면 직접 지운다.
 
