@@ -144,7 +144,7 @@ def test_mailed_link_works(
     assert "evil" not in smtp.raw[0].decode() + body
     [url] = [line for line in body.splitlines() if "://" in line]
     prefix, token = url.split("#token=")
-    assert prefix == "http://testserver/reset-password"
+    assert prefix == "http://localhost/reset-password"
     assert len(token) == 43
 
     [stored] = all_tokens(session_factory)
@@ -575,7 +575,7 @@ def test_admin_link(client: TestClient, session_factory: SessionFactory) -> None
         assert response.json().keys() == {"url", "expires_at"}
         links.append(response.json())
     prefix, token = links[1]["url"].split("#token=")
-    assert prefix == "http://testserver/reset-password"
+    assert prefix == "http://localhost/reset-password"
     [stored] = all_tokens(session_factory)
     assert datetime.fromisoformat(links[1]["expires_at"]) == stored.expires_at
     assert links[1]["expires_at"].endswith("Z")

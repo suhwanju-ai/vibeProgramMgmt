@@ -11,7 +11,7 @@ description: 프로그램 관리 포털 개발 전체를 지휘한다. "1단계 
 ## 시작 전 확인
 1. `git status`가 깨끗한지, 현재 브랜치가 무엇인지 확인한다.
 2. `gh issue list`로 대상 이슈와 선행 이슈 상태를 읽는다 (선택 규칙: `portal-issues`).
-3. MariaDB 시험에는 Docker 실행이 필요하다. 꺼져 있으면 사용자에게 알린다.
+3. MariaDB 시험에는 3399의 개발용 인스턴스가 필요하다(`backend/README.md`의 시작 명령). Docker는 쓰지 않는다.
 4. Node는 26 LTS, Python은 3.14(`uv`)를 쓴다. 다르면 시작 전에 알린다.
 
 ## 단계 시작 (마일스톤마다 한 번)

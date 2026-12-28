@@ -30,7 +30,7 @@ IMPLICIT_TLS_PORT = 465
 SMTP_TIMEOUT_SECONDS = 10
 # 메일 한 통에 쓰는 전체 시간
 SMTP_DEADLINE_SECONDS = 60
-# 종료할 때 보내던 메일을 기다리는 시간. Docker는 10초 뒤에 강제로 끝낸다.
+# 종료할 때 보내던 메일을 기다리는 시간. 서비스의 종료 대기 30초 안에 끝나야 한다 (TRD 12.1).
 SHUTDOWN_WAIT_SECONDS = 5
 MAX_PENDING_JOBS = 100
 
@@ -56,7 +56,7 @@ def send_mail(settings: Settings, *, to: str, subject: str, body: str) -> None:
     message.set_content(body, cte="base64")
 
     context = ssl.create_default_context()
-    # 정하지 않으면 smtplib가 컨테이너 이름을 쓰는데, 거절하는 메일 서버가 있다.
+    # 정하지 않으면 smtplib가 컴퓨터 이름을 쓰는데, 거절하는 메일 서버가 있다.
     hello = urlsplit(settings.public_origin).hostname
     implicit_tls = settings.smtp_port == IMPLICIT_TLS_PORT
     client: smtplib.SMTP

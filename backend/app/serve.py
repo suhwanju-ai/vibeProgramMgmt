@@ -1,0 +1,66 @@
+"""운영 서버의 시작 (TRD 12.1). 실행: `python -m app.serve <설정 파일> --port 8000`
+`--port` 대신 `--check`를 주면 설정만 검사하고 끝낸다.
+
+설정 파일을 읽어 마이그레이션을 끝까지 적용한 뒤 Uvicorn을 이 프로세스에서 실행한다. 한 프로세스라야
+서비스가 보낸 종료 신호(Ctrl+C)를 Uvicorn이 직접 받아 진행 중인 일을 정리한다.
+"""
+
+import argparse
+import os
+from pathlib import Path
+
+import uvicorn
+from alembic import command
+from alembic.config import Config
+from dotenv import dotenv_values
+from pydantic import ValidationError
+
+from app.config import Settings
+
+# 설정 파일보다 우선한다. 앱은 Caddy와 같은 컴퓨터에서만 접속을 받고 그 X-Forwarded-For만 믿는다.
+FIXED = {"COOKIE_SECURE": "true", "FORWARDED_ALLOW_IPS": "127.0.0.1"}
+# 진행 중인 요청을 기다리는 시간. 이어지는 정리 15초까지 합쳐
+# 서비스의 종료 대기 30초(PortalApp.xml)보다 짧아야 한다.
+GRACEFUL_SHUTDOWN_SECONDS = 10
+
+
+def load_env(path: Path) -> None:
+    with path.open(encoding="utf-8-sig") as file:  # 메모장이 붙이는 BOM을 허용한다.
+        values = dotenv_values(stream=file, interpolate=False)
+    os.environ.update({name: value or "" for name, value in values.items()} | FIXED)
+
+
+def check() -> None:
+    try:
+        Settings()
+    except ValidationError as exc:
+        # 비밀 값이 나오지 않게 이름과 이유만 보여 준다.
+        lines = [f"{'.'.join(map(str, e['loc'])).upper()}: {e['msg']}" for e in exc.errors()]
+        raise SystemExit("\n".join(lines)) from None
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="python -m app.serve")
+    parser.add_argument("env_file", type=Path)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--port", type=int)
+    mode.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+
+    load_env(args.env_file)
+    if args.check:
+        check()
+        return
+    command.upgrade(Config(Path(__file__).resolve().parents[1] / "alembic.ini"), "head")
+    uvicorn.run(
+        "app.main:create_app",
+        factory=True,
+        host="127.0.0.1",
+        port=args.port,
+        workers=1,  # 반드시 1개다 (TRD 3장). 없으면 WEB_CONCURRENCY를 따른다.
+        timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
+    )
+
+
+if __name__ == "__main__":
+    main()

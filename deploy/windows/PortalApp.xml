@@ -1,0 +1,19 @@
+<!-- WinSW 설정. {{이름}}은 install.ps1과 update.ps1이 채운다. 계정, 권한, 재시작은 common.ps1의 Register-PortalService가 정한다. -->
+<service>
+  <id>PortalApp</id>
+  <name>PortalApp</name>
+  <description>프로그램 관리 포털 앱</description>
+  <executable>{{ROOT}}\app\backend\.venv\Scripts\python.exe</executable>
+  <arguments>-m app.serve "{{ROOT}}\config\portal.env" --port {{APP_PORT}}</arguments>
+  <workingdirectory>{{ROOT}}\app\backend</workingdirectory>
+  <env name="PYTHONUTF8" value="1"/>
+  <env name="PYTHONUNBUFFERED" value="1"/>
+  <env name="PYTHONDONTWRITEBYTECODE" value="1"/>
+  <!-- Ctrl+C를 보내고 이만큼 기다린 뒤 강제로 끝낸다. 앱은 요청 10초, 자동 정리·파일 정리·메일을 차례로 5초씩 기다린다. -->
+  <stoptimeout>30 sec</stoptimeout>
+  <logpath>{{ROOT}}\logs\app</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>5</keepFiles>
+  </log>
+</service>

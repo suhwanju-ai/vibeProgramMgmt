@@ -1,7 +1,7 @@
 """환경 변수 (TRD 12.2). 필수 값이 없거나 형식이 틀리면 서버가 시작되지 않는다."""
 
 import re
-from ipaddress import ip_network
+from ipaddress import ip_address, ip_network
 from pathlib import Path
 from typing import Annotated, Self
 from urllib.parse import urlsplit
@@ -39,6 +39,14 @@ def _check_origin(value: str) -> str:
     ):
         raise ValueError(message)
     return value
+
+
+def _is_loopback(origin: str) -> bool:
+    host = urlsplit(origin).hostname or ""
+    try:
+        return ip_address(host).is_loopback
+    except ValueError:
+        return host == "localhost"
 
 
 def _split_commas(value: object) -> object:
@@ -86,7 +94,7 @@ class Settings(BaseSettings):
     ]
 
     db_password: SecretStr
-    db_host: str = "db"
+    db_host: str = "127.0.0.1"
     db_port: Port = 3306
     db_name: str = "portal"
     db_user: str = "portal"
@@ -110,6 +118,15 @@ class Settings(BaseSettings):
         # 운영에서 쿠키의 Secure가 빠지고 API 문서가 열리는 설정을 막는다.
         if self.public_origin.startswith("https://") and not self.cookie_secure:
             raise ValueError("PUBLIC_ORIGIN이 https이면 COOKIE_SECURE=false를 쓸 수 없습니다.")
+        # 브라우저는 localhost가 아닌 http 주소의 Secure 쿠키를 버리므로 로그인이 되지 않는다.
+        if (
+            self.public_origin.startswith("http://")
+            and self.cookie_secure
+            and not _is_loopback(self.public_origin)
+        ):
+            raise ValueError(
+                "PUBLIC_ORIGIN이 http이면 로그인할 수 없습니다. https 주소를 써야 합니다."
+            )
         return self
 
     @model_validator(mode="after")

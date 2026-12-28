@@ -433,12 +433,12 @@ def test_member_and_admin_dependencies(
     [
         [],
         ["null"],
-        ["https://testserver"],
-        ["http://testserver/"],
-        ["http://testserver:80"],
-        ["http://TESTSERVER"],
-        ["http://testserver.evil.example"],
-        ["http://testserver", "http://evil.example"],
+        ["https://localhost"],
+        ["http://localhost/"],
+        ["http://localhost:80"],
+        ["http://LOCALHOST"],
+        ["http://localhost.evil.example"],
+        ["http://localhost", "http://evil.example"],
     ],
 )
 def test_origin_mismatch(app: FastAPI, session_factory: SessionFactory, origins: list[str]) -> None:

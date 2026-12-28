@@ -27,7 +27,7 @@ MariaDB는 확정, React와 FastAPI는 가정(A-2), 나머지는 제안입니다
 | 백엔드 | FastAPI / Uvicorn | 0.168 / 0.58 | API 서버 |
 | | Pydantic / pydantic-settings | 2.14 / 2.16 | 검증, 환경 변수 |
 | | SQLAlchemy / Alembic | 2.1 / 1.20 | DB 접근, 스키마 변경 |
-| | PyMySQL | 1.2 | MariaDB 드라이버. 순수 Python이라 이미지에 따로 설치할 라이브러리가 없음 |
+| | PyMySQL | 1.2 | MariaDB 드라이버. 순수 Python이라 서버에 따로 설치할 라이브러리가 없음 |
 | | httpx | 0.29 | GitHub, ModelDock 호출 |
 | | argon2-cffi / cryptography | 25.1 / 51.0 | 비밀번호 해시, 비밀 값 암호화 |
 | | Pillow | 13.0 | 이미지 검사와 변환 |
@@ -40,7 +40,7 @@ MariaDB는 확정, React와 FastAPI는 가정(A-2), 나머지는 제안입니다
 | 시험 | pytest / respx | 9.2 / 0.23 | 백엔드, 외부 API 모의 |
 | | Vitest / Testing Library / Playwright | 5.1 / 16.3 / 1.66 | 화면, 전체 흐름 |
 | 데이터 | MariaDB | 12.3 LTS | 데이터베이스. 커뮤니티 지원은 2029년 6월까지. 이미 운영 중인 서버를 쓴다면 10.11 이상 |
-| 배포 | Docker Compose, Caddy 2 | | 실행, HTTPS |
+| 배포 | Windows 서비스(WinSW) / Caddy | 2.15 / 2.11 | 실행, HTTPS. 받는 버전과 SHA-256은 `deploy/windows/tools.psd1`에 고정 |
 
 ## 3. 시스템 구성
 
@@ -49,7 +49,7 @@ flowchart LR
   B[브라우저<br>React] -->|HTTPS| C[Caddy]
   C --> A[FastAPI<br>API와 정적 파일]
   A --> D[(MariaDB)]
-  A --> F[(파일 볼륨)]
+  A --> F[(파일 폴더)]
   A --- W[자동 정리 작업자<br>같은 프로세스의 스레드]
   W --> D
   W -->|HTTPS| G[GitHub REST API]
@@ -77,6 +77,7 @@ backend/
     routers/         auth, me, programs, files, imports, categories, admin
     services/        github, modeldock, importer, storage, mailer
     cli.py           create-admin, backup-files, verify-files
+    serve.py         운영 서버의 시작 (12.1)
   migrations/        Alembic
   tests/
 frontend/
@@ -86,7 +87,9 @@ frontend/
     features/        auth, programs, imports, admin
     components/      공통 컴포넌트, SafeMarkdown
   e2e/               Playwright
-deploy/              Dockerfile, compose.yaml, Caddyfile, backup.sh, restore.sh
+deploy/
+  dev-db.ps1         개발과 시험용 MariaDB
+  windows/           install.ps1, update.ps1, uninstall.ps1, backup.ps1, restore.ps1, Caddyfile, 서비스 설정
 ```
 
 ## 5. 데이터베이스
@@ -628,7 +631,7 @@ GitHub와 ModelDock 오류는 HTTP 오류가 아니라 작업의 `error_code`로
 `POST /api/programs/{id}/files?kind=installer&filename=setup.exe`에 파일 내용을 그대로 보냅니다. multipart를 쓰지 않으므로 로그인, 권한, 남은 용량을 확인한 뒤에 본문을 읽을 수 있습니다.
 
 1. 권한, 확장자, `Content-Length`를 검사한다.
-2. 파일 볼륨의 `tmp/`에 쓰면서 크기와 SHA-256을 계산한다. 한도를 넘으면 바로 멈추고 지운다.
+2. `DATA_DIR`의 `tmp/`에 쓰면서 크기와 SHA-256을 계산한다. 한도를 넘으면 바로 멈추고 지운다.
 3. 실제 형식을 검사한다.
 4. 임의 이름으로 `files/`에 옮긴다.
 5. 회원 행을 잠그고 용량 합계를 다시 확인하고 `program_files`에 기록한다. 실패하면 파일을 지운다.
@@ -642,7 +645,7 @@ GitHub와 ModelDock 오류는 HTTP 오류가 아니라 작업의 `error_code`로
 
 ### 9.2 내려받기와 삭제
 
-- `GET /api/files/{id}`는 프로그램의 공개 범위를 확인한 뒤 보냅니다. 파일 볼륨은 웹에 직접 노출하지 않습니다.
+- `GET /api/files/{id}`는 프로그램의 공개 범위를 확인한 뒤 보냅니다. `DATA_DIR`은 웹에 직접 노출하지 않습니다.
 - 모든 응답에 `X-Content-Type-Options: nosniff`와 `Cache-Control: private, no-cache`를 붙입니다. 설치 파일은 `application/octet-stream`과 `Content-Disposition: attachment`로 보내며, 이어받기(Range)를 지원합니다.
 - 파일이나 프로그램을 지우면 같은 트랜잭션에서 `deleted_files`에 기록하고, 실제 파일은 24시간 뒤에 지웁니다. 백업 도중 파일이 사라지는 일을 막습니다. 회원 용량에서는 바로 빠집니다.
 - 하루에 한 번 24시간이 지난 `tmp/` 파일과 `deleted_files` 대상을 정리합니다.
@@ -681,80 +684,52 @@ default-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; fo
 
 ### 12.1 구성
 
-Docker 이미지는 Node 단계에서 화면을 빌드하고, Python 단계에 결과를 복사합니다. 컨테이너는 일반 사용자로 실행합니다.
+Docker를 쓰지 않고 Windows 서버 한 대에 직접 설치합니다. `deploy/windows/install.ps1`을 관리자 권한으로 실행하면 필요한 프로그램을 받아 SHA-256을 확인하고, 화면을 빌드해 `C:\Portal`에 설치한 뒤 서비스 셋을 등록합니다. 스크립트는 Windows PowerShell 5.1에서 실행합니다.
 
-```yaml
-services:
-  db:
-    image: mariadb:12.3
-    environment:
-      MARIADB_DATABASE: portal
-      MARIADB_USER: portal
-      MARIADB_PASSWORD: ${DB_PASSWORD:?required}
-      MARIADB_RANDOM_ROOT_PASSWORD: "1"
-    command:
-      - --character-set-server=utf8mb4
-      - --collation-server=utf8mb4_uca1400_as_ci
-    volumes:
-      - db-data:/var/lib/mysql
-    healthcheck:
-      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
-    restart: unless-stopped
-  app:
-    build:
-      context: ..
-      dockerfile: deploy/Dockerfile
-    env_file: .env
-    environment:
-      DB_HOST: db
-    depends_on:
-      db:
-        condition: service_healthy
-    volumes:
-      - app-data:/data
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-    restart: unless-stopped
-  caddy:
-    image: caddy:2
-    ports: ["80:80", "443:443"]
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy-data:/data
-    depends_on: [app]
-    restart: unless-stopped
-volumes:
-  db-data:
-  app-data:
-  caddy-data:
-```
+| 서비스 | 실행 | 받는 주소 |
+|---|---|---|
+| `PortalDB` | 전용 MariaDB. `mariadbd`가 직접 서비스로 실행됨 | `127.0.0.1:3307` |
+| `PortalApp` | WinSW가 `python -m app.serve`를 실행 | `127.0.0.1:8000` |
+| `PortalCaddy` | WinSW가 Caddy를 실행 | 80, 443. 방화벽은 이것만 엶 |
 
-MariaDB 포트는 외부에 열지 않습니다. 이미 운영 중인 MariaDB가 있으면 `db` 서비스를 빼고 `DB_HOST`를 그 서버로 바꿉니다. 이때 전용 데이터베이스와 그 데이터베이스에만 권한이 있는 계정을 만들고, 네트워크를 거치면 TLS로 연결합니다.
+| `C:\Portal` 아래 | 내용 | 접근할 수 있는 서비스 |
+|---|---|---|
+| `config\portal.env` | 환경 변수(12.2) | 앱(읽기) |
+| `config\db-root.txt` | MariaDB root 비밀번호 | 없음. 관리자만 |
+| `app\`, `tools\`, `services\` | 앱, 받은 프로그램, 서비스 설정 | 필요한 서비스(읽기) |
+| `data\` | `DATA_DIR` | 앱(쓰기) |
+| `mysql\`, `caddy\` | DB 데이터, 인증서 | DB, Caddy(쓰기) |
+| `logs\` | 서비스별 로그 | 각 서비스(쓰기) |
 
-시작할 때 `alembic upgrade head`를 실행한 뒤 Uvicorn을 작업자 1개로 띄웁니다. 운영 장소와 외부 접속 여부(Q-3)에 따라 Caddy의 도메인과 인증서 설정이 달라집니다.
-
-ModelDock이 같은 서버에서 돈다면 컨테이너 안의 `localhost`는 ModelDock을 가리키지 않습니다. `host.docker.internal`이나 공용 Docker 네트워크로 연결합니다. 리눅스에서는 `extra_hosts` 설정이 필요하며, `host.docker.internal`은 7.4의 `http` 허용 목록에 추가합니다.
+- **계정:** 서비스마다 비밀번호가 없는 전용 계정(`NT SERVICE\이름`)으로 실행하고 특권을 뺍니다. 폴더는 관리자와 SYSTEM, 위 표의 서비스만 열 수 있습니다.
+- **설치 폴더:** 드라이브 바로 아래에만 만들고, 처음부터 잠긴 권한으로 만듭니다. 스크립트가 이 폴더의 프로그램을 관리자 권한으로 실행하므로, 주인이 관리자가 아니거나 다른 계정이 고칠 수 있는 폴더, 링크, 포털이 만들지 않은 폴더면 멈춥니다.
+- **이미 있는 MariaDB:** 쓰지도 건드리지도 않습니다. 전용 인스턴스는 폴더와 포트가 다릅니다. root는 이 서버에서만 접속할 수 있고 앱에는 root 비밀번호를 주지 않습니다.
+- **시작:** `app.serve`가 `portal.env`를 읽고 `alembic upgrade head`를 실행한 뒤 Uvicorn을 작업자 1개로 띄웁니다. `COOKIE_SECURE=true`와 `FORWARDED_ALLOW_IPS=127.0.0.1`은 코드가 고정합니다. 앱은 이 서버의 Caddy가 보낸 `X-Forwarded-For`만 믿고, Caddy는 클라이언트가 보낸 값을 버립니다.
+- **재시작:** 비정상으로 끝나면 Windows가 5초, 10초, 그 뒤로는 1분 뒤에 다시 시작합니다. 서버를 켜면 자동으로 시작합니다.
+- **종료:** WinSW가 Ctrl+C를 보내고 30초까지 기다립니다. 앱은 진행 중인 요청을 10초까지 기다린 뒤 자동 정리, 파일 정리, 메일을 차례로 5초까지 기다립니다. Windows를 끌 때는 운영체제가 더 짧게 기다릴 수 있습니다. 이때 중단된 자동 정리는 다음에 시작할 때 `INTERRUPTED`가 됩니다.
+- **HTTPS:** HSTS는 Caddy가, CSP는 앱이 붙입니다. 운영 장소와 외부 접속 여부(Q-3)에 따라 `PUBLIC_ORIGIN`과 `CADDY_TLS`를 바꿉니다. Caddy는 루트 인증서를 서버의 신뢰 저장소에 넣지 않습니다.
+- **업데이트:** `update.ps1`은 내려받기, 빌드, `portal.env` 검사를 끝낸 뒤에 앱을 멈추고 바꿉니다. 그 전에 실패하면 쓰던 버전이 그대로 돕니다. 설치와 업데이트는 마지막에 HTTPS로 접속해 인증서와 응답을 확인합니다. `portal.env`를 고친 뒤에도 실행합니다. MariaDB의 버전은 바꾸지 않습니다.
+- **제거와 재설치:** `uninstall.ps1`은 DB, 파일, 설정, 인증서를 남기고, 다시 설치하면 이어서 씁니다. 재설치는 남은 프로그램을 쓰지 않고 모두 새로 받습니다. `-DeleteData`는 확인을 받은 뒤 모두 지웁니다.
+- **ModelDock:** 같은 서버에서 돈다면 `http://localhost:<포트>`로 연결합니다.
 
 ### 12.2 환경 변수
 
 | 이름 | 필수 | 설명 |
 |---|:---:|---|
-| `PUBLIC_ORIGIN` | O | 예: `https://portal.example.com` |
+| `PUBLIC_ORIGIN` | O | 예: `https://portal.example.com`. localhost가 아닌 `http` 주소는 `COOKIE_SECURE=true`이면 시작하지 않음 |
 | `ENCRYPTION_KEYS` | O | Fernet 키. 여러 개면 쉼표로 구분 |
 | `DB_PASSWORD` | O | MariaDB 비밀번호 |
-| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` | | 기본 `db`, `3306`, `portal`, `portal` |
-| `DATA_DIR` | | 기본 `/data`. `files/`, `tmp/` 위치 |
+| `CADDY_TLS` | | 운영의 Caddy만 씀. 기본 `internal`(Caddy가 만든 인증서). 메일 주소를 쓰면 공개 인증서를 자동으로 받음 |
+| `HSTS_MAX_AGE` | | 운영의 Caddy만 씀. 기본 `31536000`. `0`이면 끔 |
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` | | 기본 `127.0.0.1`, `3306`, `portal`, `portal`. 설치하면 포트는 `3307` |
+| `DATA_DIR` | | 기본 `/data`. 설치하면 `C:\Portal\data`. `files/`, `tmp/` 위치 |
 | `COOKIE_SECURE` | | 기본 `true` |
 | `FORWARDED_ALLOW_IPS` | | 믿을 프록시(Caddy) IP. 없으면 모든 사용자가 한 IP로 세어지므로 운영에서는 설정 |
 | `MAX_IMAGE_BYTES`, `MAX_INSTALLER_BYTES` | | 기본 10MB, 500MB |
 | `IMPORT_WORKERS` | | 기본 2 |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | | 없으면 관리자 링크 방식(U-5) |
+
+운영에서는 `install.ps1`이 `.env.example`로 `C:\Portal\config\portal.env`를 만들고 필수 값과 `DB_*`, `DATA_DIR`을 채웁니다. `COOKIE_SECURE`와 `FORWARDED_ALLOW_IPS`는 `app.serve`가 고정하므로 이 파일의 값은 쓰이지 않습니다.
 
 메일 서버 연결은 TLS가 필수입니다. 465 포트는 암묵적 TLS, 그 밖의 포트는 STARTTLS를 쓰며 인증서를 검증합니다.
 
@@ -762,28 +737,28 @@ ModelDock이 같은 서버에서 돈다면 컨테이너 안의 `localhost`는 Mo
 
 ### 12.3 백업과 복원
 
-- `deploy/backup.sh <경로>`: `mariadb-dump --single-transaction`으로 DB를 먼저 내려받고, `app.cli backup-files`로 `files/` 전체를 복사합니다. 삭제한 파일도 24시간 남아 있으므로, 파일 복사가 24시간 안에 끝나면 덤프에 있는 파일이 빠지지 않습니다. 서비스를 멈추지 않아도 됩니다.
-- `deploy/restore.sh <경로>`: 앱을 멈추고 빈 데이터베이스와 빈 파일 볼륨에 복원합니다. 비어 있지 않으면 중단합니다. 끝나면 `app.cli verify-files`가 DB의 모든 파일이 있는지와 SHA-256이 맞는지 확인합니다.
+- `deploy/windows/backup.ps1 <경로>`: `mariadb-dump --single-transaction`으로 DB를 먼저 내려받고, `app.cli backup-files`로 `files/` 전체를 복사합니다. 삭제한 파일도 24시간 남아 있으므로, 파일 복사가 24시간 안에 끝나면 덤프에 있는 파일이 빠지지 않습니다. 서비스를 멈추지 않아도 됩니다.
+- `deploy/windows/restore.ps1 <경로>`: 앱을 멈추고 빈 데이터베이스와 빈 파일 폴더에 복원합니다. 비어 있지 않으면 중단합니다. 끝나면 `app.cli verify-files`가 DB의 모든 파일이 있는지와 SHA-256이 맞는지 확인합니다.
 - DB 비밀번호는 명령 인자로 넘기지 않습니다. 다른 프로세스 목록에 보일 수 있기 때문입니다.
 - `ENCRYPTION_KEYS`는 백업에 넣지 않습니다. 따로 안전하게 보관해야 합니다.
 
 ### 12.4 로그와 상태
 
-- 로그는 JSON으로 표준 출력에 남깁니다. 요청 ID, 경로, 상태 코드, 걸린 시간, 회원 ID, 작업 ID를 기록합니다.
+- 로그는 JSON으로 표준 출력에 남깁니다. 운영에서는 WinSW가 `C:\Portal\logs`의 파일로 옮기고 10MB마다 나눠 5개까지 둡니다. 요청 ID, 경로, 상태 코드, 걸린 시간, 회원 ID, 작업 ID를 기록합니다.
 - 요청 본문, 쿠키, 인증 헤더, 키, 토큰, 저장소 내용, 모델 응답은 기록하지 않습니다.
-- `GET /api/health`는 DB 조회와 파일 볼륨 쓰기를 확인합니다. ModelDock이 멈춰도 정상으로 답합니다.
+- `GET /api/health`는 DB 조회와 `DATA_DIR` 쓰기를 확인합니다. ModelDock이 멈춰도 정상으로 답합니다.
 
 ## 13. 시험
 
 | 종류 | 내용 |
 |---|---|
 | 단위 | 주소 분석, 모델 출력 읽기와 검증, 입력 줄이기, 횟수 계산(한국 시간 자정), 암호화와 키 교체 |
-| API | SQLite로 대신하지 않고 운영과 같은 버전의 MariaDB 컨테이너에서 실행. 보는 사람 5종(방문자, 회원, 소유자, 관리자, 정지된 소유자의 프로그램을 보는 회원)과 공개 범위 3종의 조합을 목록, 상세, 파일에서 모두 확인 |
+| API | SQLite로 대신하지 않고 MariaDB에서 실행(`deploy/dev-db.ps1`). 설치된 버전이 운영과 다르면 배포 전에 운영 버전으로 한 번 더 실행. 보는 사람 5종(방문자, 회원, 소유자, 관리자, 정지된 소유자의 프로그램을 보는 회원)과 공개 범위 3종의 조합을 목록, 상세, 파일에서 모두 확인 |
 | 외부 연동 | respx로 GitHub와 ModelDock을 모의해 PRD 12장의 시나리오를 모두 실행 |
 | 동시성 | 같은 회원이 자동 정리를 동시에 시작하면 하나만 성공. 동시에 올려도 용량 한도를 넘지 않음 |
 | 전체 흐름 | Playwright로 가입, 승인, 로그인, 자동 정리, 저장, 공개 범위 변경을 실행. 너비 360px과 1280px |
 | 성능 | 프로그램 500개에서 목록과 검색의 95%가 1초 이내 |
-| 복구 | 백업을 새 볼륨에 복원한 뒤 목록과 파일 다운로드 확인 |
+| 복구 | 백업을 빈 DB와 빈 폴더에 복원한 뒤 목록과 파일 다운로드 확인 |
 
 자동 시험은 실제 ModelDock을 부르지 않습니다. 3단계 끝에 실제 ModelDock과 저장소 5개 이상으로 초안 품질을 직접 확인합니다.
 

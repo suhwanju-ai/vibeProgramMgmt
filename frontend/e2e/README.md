@@ -1,10 +1,10 @@
 # 전체 흐름 시험 (Playwright)
 
-빌드한 화면을 백엔드가 제공하는 상태로 360px과 1280px에서 실행한다. Node 24, uv, Docker가 필요하다.
+빌드한 화면을 백엔드가 제공하는 상태로 360px과 1280px에서 실행한다. Node 24, uv, Windows용 MariaDB 프로그램이 필요하다.
 
 ```bash
 # 저장소 루트에서 한 번
-docker compose -f deploy/compose.dev.yaml up -d --wait
+powershell -ExecutionPolicy Bypass -File deploy/dev-db.ps1 start   # 설명: backend/README.md
 cd backend && uv sync && cd ../frontend && npm ci
 npx playwright install chromium
 

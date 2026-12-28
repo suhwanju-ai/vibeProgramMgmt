@@ -1,6 +1,6 @@
 """시험용 DB와 앱.
 
-시험은 SQLite로 대신하지 않고 MariaDB에서 실행한다. 준비: `deploy/compose.dev.yaml`
+시험은 SQLite로 대신하지 않고 MariaDB에서 실행한다. 준비: `deploy/dev-db.ps1 start`
 실행마다 임의 이름의 데이터베이스를 만들고 끝나면 지우므로 개발용 데이터는 건드리지 않는다.
 """
 
@@ -24,13 +24,13 @@ from app.db import make_engine, make_session_factory
 from app.main import create_app
 from app.models import Base
 
-ORIGIN = {"Origin": "http://testserver"}
+ORIGIN = {"Origin": "http://localhost"}
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 
 def make_settings(**overrides: object) -> Settings:
     values: dict[str, object] = {
-        "public_origin": "http://testserver",
+        "public_origin": "http://localhost",
         "encryption_keys": Fernet.generate_key().decode(),
         "db_host": os.environ.get("TEST_DB_HOST", "127.0.0.1"),
         "db_port": os.environ.get("TEST_DB_PORT", "3399"),

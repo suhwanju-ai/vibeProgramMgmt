@@ -22,7 +22,7 @@ def env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
 
 def test_defaults_match_trd(env: pytest.MonkeyPatch) -> None:
     settings = Settings()
-    assert (settings.db_host, settings.db_port) == ("db", 3306)
+    assert (settings.db_host, settings.db_port) == ("127.0.0.1", 3306)
     assert (settings.db_name, settings.db_user) == ("portal", "portal")
     assert settings.data_dir == Path("/data")
     assert settings.cookie_secure is True
@@ -50,7 +50,12 @@ def test_encryption_keys_keep_order(env: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.parametrize(
     "origin",
-    ["https://portal.example.com", "http://localhost:5173", "http://127.0.0.1:8000"],
+    [
+        "https://portal.example.com",
+        "http://localhost:5173",
+        "http://127.0.0.1:8000",
+        "http://[::1]:8000",
+    ],
 )
 def test_valid_origin(env: pytest.MonkeyPatch, origin: str) -> None:
     env.setenv("PUBLIC_ORIGIN", origin)
@@ -97,6 +102,24 @@ def test_https_needs_secure_cookie(env: pytest.MonkeyPatch) -> None:
         Settings()
     env.setenv("PUBLIC_ORIGIN", "http://localhost:5173")
     assert Settings().cookie_secure is False
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "http://portal.example.com",
+        "http://portal.example.com:8080",
+        "http://192.168.0.10",
+        "http://localhost.example.com",
+        "http://127.0.0.1.example.com",
+    ],
+)
+def test_http_origin_needs_loopback(env: pytest.MonkeyPatch, origin: str) -> None:
+    env.setenv("PUBLIC_ORIGIN", origin)
+    with pytest.raises(ValidationError, match="https 주소를 써야 합니다"):
+        Settings()
+    env.setenv("COOKIE_SECURE", "false")
+    assert Settings().public_origin == origin
 
 
 @pytest.mark.parametrize("value", ["172.30.0.2", "127.0.0.1, ::1", "172.30.0.0/24"])
@@ -157,8 +180,12 @@ def test_secrets_are_hidden_in_repr(env: pytest.MonkeyPatch) -> None:
     assert KEY_1 not in shown
 
 
+# 앱이 아니라 deploy/windows의 스크립트가 Caddy에 넘기는 값
+CADDY_ONLY = {"CADDY_TLS", "HSTS_MAX_AGE"}
+
+
 def test_env_example_lists_every_setting() -> None:
     example = Path(__file__).resolve().parents[2] / ".env.example"
     lines = example.read_text(encoding="utf-8").splitlines()
     names = {line.split("=")[0] for line in lines if line and not line.startswith("#")}
-    assert names == {name.upper() for name in Settings.model_fields}
+    assert names == {name.upper() for name in Settings.model_fields} | CADDY_ONLY

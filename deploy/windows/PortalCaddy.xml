@@ -1,0 +1,15 @@
+<!-- WinSW 설정. PortalApp.xml의 설명을 본다. -->
+<service>
+  <id>PortalCaddy</id>
+  <name>PortalCaddy</name>
+  <description>프로그램 관리 포털 HTTPS</description>
+  <executable>{{CADDY}}</executable>
+  <arguments>run --config "{{ROOT}}\config\Caddyfile" --adapter caddyfile --envfile "{{ROOT}}\config\caddy.env"</arguments>
+  <workingdirectory>{{ROOT}}\caddy</workingdirectory>
+  <stoptimeout>15 sec</stoptimeout>
+  <logpath>{{ROOT}}\logs\caddy</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>5</keepFiles>
+  </log>
+</service>

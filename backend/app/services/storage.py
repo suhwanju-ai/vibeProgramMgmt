@@ -1,4 +1,4 @@
-"""파일 볼륨과 파일 형식 (TRD 9.1, API 계약 5.1). DB는 쓰지 않는다.
+"""파일 저장 폴더와 파일 형식 (TRD 9.1, API 계약 5.1). DB는 쓰지 않는다.
 
 올리는 파일은 `tmp/`에 쓰고, 검사가 끝나면 임의 이름으로 `files/`에 옮긴다. 회원이 보낸 이름은
 경로에 쓰지 않는다.
@@ -72,7 +72,7 @@ class TempFile:
 
     def __init__(self, data_dir: Path) -> None:
         directory = tmp_dir(data_dir)
-        directory.mkdir(exist_ok=True)  # DATA_DIR은 만들지 않는다. 볼륨이 없으면 실패해야 한다.
+        directory.mkdir(exist_ok=True)  # DATA_DIR은 만들지 않는다. 디스크가 없으면 실패해야 한다.
         self.path = directory / str(uuid.uuid4())
         self.size = 0
         self._hash = hashlib.sha256()
