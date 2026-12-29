@@ -26,6 +26,7 @@ from app.services.users import create_user
 NO_TERMINAL = "오류: 비밀번호를 숨길 수 없습니다. 터미널에서 직접 실행해 주세요."
 # 명령은 끝까지 했지만 파일이 없거나 다르다. 다른 오류(1)와 구분해 backup.ps1이 백업을 남긴다.
 FILE_PROBLEMS = 3
+DEV_COMMAND = "uv run --env-file ../.env python -m app.cli"
 
 
 def _ask(read: Callable[[str], str], prompt: str, rule: TypeAdapter[str]) -> str:
@@ -84,7 +85,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
 
     if args.env_file:
-        load_env(args.env_file)
+        try:
+            load_env(args.env_file)
+        except FileNotFoundError:
+            print(
+                f"오류: 설정 파일이 없습니다: {args.env_file}\n"
+                "portal.env는 서버에 설치해야 생깁니다. 개발 컴퓨터에서는 backend 폴더에서 "
+                f"다음처럼 실행하세요.\n  {DEV_COMMAND} {args.command}",
+                file=sys.stderr,
+            )
+            return 1
+        except PermissionError:
+            print(
+                f"오류: 설정 파일을 읽을 권한이 없습니다: {args.env_file}\n"
+                "관리자 권한으로 연 PowerShell에서 실행하세요.",
+                file=sys.stderr,
+            )
+            return 1
     settings = Settings()
     engine = make_engine(settings)
     try:

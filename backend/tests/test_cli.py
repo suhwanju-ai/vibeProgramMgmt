@@ -6,6 +6,7 @@ import sys
 import unicodedata
 import warnings
 from collections.abc import Callable, Iterator
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -157,3 +158,25 @@ def test_password_is_not_an_argument(argv: list[str]) -> None:
     with pytest.raises(SystemExit) as exit_info:
         main(argv)
     assert exit_info.value.code == 2
+
+
+# 설정 파일을 읽을 수 없으면 Traceback 대신 할 일을 알려 준다.
+def test_missing_env_file_explains_what_to_do(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    missing = tmp_path / "portal.env"
+    assert main(["--env-file", str(missing), "verify-files"]) == 1
+    error = capsys.readouterr().err
+    assert str(missing) in error
+    assert "uv run --env-file ../.env python -m app.cli" in error
+
+
+def test_unreadable_env_file_asks_for_admin(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def deny(path: Path) -> None:
+        raise PermissionError(13, "denied", str(path))
+
+    monkeypatch.setattr("app.cli.load_env", deny)
+    assert main(["--env-file", str(tmp_path / "portal.env"), "verify-files"]) == 1
+    assert "관리자" in capsys.readouterr().err
