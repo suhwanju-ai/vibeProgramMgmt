@@ -21,6 +21,21 @@ export interface ReadmeResult {
   remaining_today: number | null;
 }
 
+const NOT_UTF8 = "글자가 깨져 읽을 수 없습니다. UTF-8로 저장한 뒤 다시 골라 주세요.";
+
+/** 다른 인코딩(CP949, UTF-16)의 글이 깨진 채 나가지 않게 한다. */
+function decodeUtf8(bytes: ArrayBuffer): string {
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new ReadmeFileError(NOT_UTF8);
+  }
+  // BOM이 없는 UTF-16의 영문은 UTF-8로도 읽히지만 글자 사이에 NUL이 있다.
+  if (text.includes("\0")) throw new ReadmeFileError(NOT_UTF8);
+  return text;
+}
+
 /** 보내기 전에 검사하고 글로 읽는다. 파일은 저장하거나 올리지 않는다. */
 export async function readReadme(file: File): Promise<string> {
   if (!/\.(md|markdown)$/i.test(file.name)) {
@@ -29,13 +44,14 @@ export async function readReadme(file: File): Promise<string> {
   if (file.size > MAX_BYTES) {
     throw new ReadmeFileError(`${formatBytes(MAX_BYTES)}까지 고를 수 있습니다.`);
   }
-  let text: string;
+  let bytes: ArrayBuffer;
   try {
-    text = await file.text();
+    bytes = await file.arrayBuffer();
   } catch {
     // 고른 뒤에 옮기거나 고친 파일은 읽을 수 없다.
     throw new ReadmeFileError("파일을 읽지 못했습니다. 다시 골라 주세요.");
   }
+  const text = decodeUtf8(bytes);
   if (!text.trim()) throw new ReadmeFileError("README 내용이 비어 있습니다.");
   if (countCharacters(text) > MAX_CHARACTERS) {
     throw new ReadmeFileError("README는 100,000자까지 처리할 수 있습니다.");
@@ -55,10 +71,12 @@ export const toImportDraft = ({ draft }: ReadmeResult): ImportDraft => ({
 });
 
 /**
- * 이 결과로 바꿀 수 있는 항목. README로 만들지 않는 항목과, ModelDock이 답하지 못한 항목은
- * GitHub에서 채운 값이 있어도 비우지 않는다.
+ * 이 결과로 바꿀 수 있는 항목. README로 만들지 않는 항목, ModelDock이 답하지 못한 항목,
+ * README에 제목이 없어 비어 있는 이름은 GitHub에서 채운 값이 있어도 비우지 않는다.
  */
 export function coveredKeys({ status, draft }: ReadmeResult): readonly DraftKey[] {
-  if (status === "partial") return draft.name ? ["name"] : [];
-  return draftKeys.filter((key) => key !== "version" && key !== "website_url");
+  return draftKeys.filter((key) => {
+    if (key === "name") return Boolean(draft.name);
+    return status === "succeeded" && key !== "version" && key !== "website_url";
+  });
 }

@@ -24,13 +24,13 @@ from app.security import SecretBox
 from app.services import importer
 from app.services import settings as setting_keys
 from app.services.draft import MAX_TITLE_LINE, DraftErrorCode, make_readme_draft
-from app.services.importer import KOREA, README_MESSAGES
+from app.services.importer import KOREA, README_BUSY_SECONDS, README_MESSAGES, README_SLOTS
 from tests.conftest import make_settings
 from tests.test_app import assert_error, read_logs
 from tests.test_draft import ANSWER, BASE, BOX, KEY, SETTINGS, assert_savable, mock, reply, sent
 from tests.test_files import send_together
 from tests.test_imports import IMPORTS, IN_PROGRESS, MODEL_FAILURES, Portal, iter_calls, portal
-from tests.test_program_access import PROGRAMS
+from tests.test_program_access import PROGRAMS, client_for
 
 __all__ = ["portal"]  # 자동 정리 시험의 준비 코드를 함께 쓴다.
 
@@ -256,7 +256,7 @@ def test_simultaneous_requests_make_one_job(portal: Portal, outside: respx.MockR
     refused = threading.Semaphore(0)
 
     def hold(request: httpx.Request) -> httpx.Response:
-        for _ in range(4):
+        for _ in range(README_SLOTS - 1):
             assert refused.acquire(timeout=20)
         return reply(ANSWER)
 
@@ -267,8 +267,60 @@ def test_simultaneous_requests_make_one_job(portal: Portal, outside: respx.MockR
         return status
 
     on_model(outside, hold)
-    assert sorted(send_together([post] * 5)) == [200] + [409] * 4
+    assert sorted(send_together([post] * README_SLOTS)) == [200] + [409] * (README_SLOTS - 1)
     assert len(jobs(portal)) == 1
+
+
+def test_server_wide_limit(portal: Portal, outside: respx.MockRouter) -> None:
+    """자리가 없으면 바로 429이고, 작업도 횟수도 쓰지 않는다. 자리가 나면 다시 된다."""
+    waiting, go_on = threading.Semaphore(0), threading.Event()
+
+    def hold(request: httpx.Request) -> httpx.Response:
+        waiting.release()
+        assert go_on.wait(20)
+        return reply(ANSWER)
+
+    model = on_model(outside, *[hold] * README_SLOTS, lambda _: reply(ANSWER))
+    others = [
+        client_for(portal.app, portal.factory, portal.add_member()) for _ in range(README_SLOTS)
+    ]
+    consent = portal.add_job("awaiting_consent")
+    with ThreadPoolExecutor(README_SLOTS) as pool:
+        running = [pool.submit(other.post, README, json={"readme": TEXT}) for other in others]
+        try:
+            for _ in others:
+                assert waiting.acquire(timeout=20)
+            for client in (portal.member, portal.admin):
+                response = client.post(README, json={"readme": TEXT})
+                assert_error(response, 429, "RATE_LIMITED", {})
+                assert response.headers["retry-after"] == str(README_BUSY_SECONDS)
+            assert len(jobs(portal)) == README_SLOTS + 1
+            assert portal.status(consent) == ("awaiting_consent", None)
+        finally:
+            go_on.set()
+        assert [item.result().status_code for item in running] == [200] * README_SLOTS
+    assert model.call_count == README_SLOTS
+    # 거절된 요청은 세지 않았다. 남은 것은 동의를 기다리던 작업과 이번 작업을 뺀 수다.
+    assert send(portal).json()["remaining_today"] == 18
+
+
+def test_slot_is_returned_after_every_failure(
+    portal: Portal, outside: respx.MockRouter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def crash(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(importer, "make_readme_draft", crash)
+        for _ in range(README_SLOTS + 1):
+            assert send(portal).status_code == 500
+    job_id = portal.start()
+    for _ in range(README_SLOTS + 1):
+        assert send(portal).status_code == 409
+    with portal.factory.begin() as session:
+        session.get_one(ImportJob, uuid.UUID(job_id)).status = "cancelled"
+    mock(outside, reply(ANSWER))
+    assert send(portal).status_code == 200
 
 
 # --- 기다리는 동안 ---

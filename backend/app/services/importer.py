@@ -9,7 +9,8 @@ import math
 import threading
 import time
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from functools import partial
@@ -38,6 +39,9 @@ type ImportErrorCode = GithubCode | DraftErrorCode | OrphanCode
 KOREA = timezone(timedelta(hours=9))
 POLL_SECONDS = 5  # 깨우는 신호를 놓쳤거나 오류가 났을 때 다시 확인하는 간격
 SHUTDOWN_WAIT_SECONDS = 5
+# README 요청은 답이 올 때까지 요청 스레드(서버 전체 40개)를 하나씩 쓴다. 다 차면 포털이 멈춘다.
+README_SLOTS = 4
+README_BUSY_SECONDS = 30
 WORKING: tuple[ImportStatus, ...] = ("fetching", "summarizing")
 ACTIVE: tuple[ImportStatus, ...] = ("queued", "awaiting_consent", *WORKING)
 
@@ -284,6 +288,7 @@ class ImportWorker:
         self._box = box
         self._closed = threading.Event()
         self._signal = threading.Semaphore(0)
+        self._readme_slots = threading.BoundedSemaphore(README_SLOTS)
         self._lock = threading.Lock()  # 아래 두 값과, 작업을 가져가는 일을 지킨다.
         self._running: set[uuid.UUID] = set()
         # 처리하는 스레드가 없는 작업이 DB에 남았을 수 있으면, 그 작업에 남길 오류 코드
@@ -343,14 +348,32 @@ class ImportWorker:
                 self._orphan_code = "INTERNAL_ERROR"
                 self._fail_orphans()
 
+    @contextmanager
+    def _readme_slot(self) -> Iterator[None]:
+        """자리가 없으면 기다리지 않고 429로 답한다."""
+        if not self._readme_slots.acquire(blocking=False):
+            headers = {"Retry-After": str(README_BUSY_SECONDS)}
+            raise AppError(ErrorCode.RATE_LIMITED, headers=headers)
+        try:
+            yield
+        finally:
+            self._readme_slots.release()
+
     def summarize_readme(
         self, session: Session, *, member_id: uuid.UUID, readme: str
     ) -> tuple[DraftResult, int | None]:
         """요청한 스레드에서 README를 정리하고, 초안과 오늘 남은 횟수를 준다 (F25).
 
         초안은 저장하지 않는다. `session`은 요청의 세션이고, 모델을 기다리는 동안에는 연결을 잡지
-        않는다. 다른 작업의 오류를 정리할 때 끝내지 않도록 저장하기 전에 진행 중으로 적어 둔다.
+        않는다. 자리는 작업을 만들기 전에 잡으므로, 자리가 없으면 횟수를 쓰지 않는다.
         """
+        with self._readme_slot():
+            return self._summarize_readme(session, member_id, readme)
+
+    def _summarize_readme(
+        self, session: Session, member_id: uuid.UUID, readme: str
+    ) -> tuple[DraftResult, int | None]:
+        """다른 작업의 오류를 정리할 때 끝내지 않도록 저장하기 전에 진행 중으로 적어 둔다."""
         job = _Claimed(uuid.uuid7(), member_id, README_SOURCE, False, time.perf_counter())
         with self._lock:
             self._running.add(job.id)
