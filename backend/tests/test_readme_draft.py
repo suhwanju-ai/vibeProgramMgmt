@@ -18,7 +18,7 @@ from sqlalchemy import select
 
 from app.db import run_transaction
 from app.logs import configure_logging
-from app.main import MAX_PROGRAM_BODY_BYTES
+from app.main import MAX_README_BODY_BYTES
 from app.models import ImportJob, Program, Setting, utcnow
 from app.security import SecretBox
 from app.services import importer
@@ -37,7 +37,7 @@ __all__ = ["portal"]  # 자동 정리 시험의 준비 코드를 함께 쓴다.
 README = f"{IMPORTS}/readme"
 TEXT = "# 사진 정리\n\n사진을 날짜별로 정리합니다. 원문-표시\n"
 EMPTY = "README 내용이 비어 있습니다."
-TOO_LONG = "README는 100,000자까지 처리할 수 있습니다."
+TOO_LONG = "README는 200,000자까지 처리할 수 있습니다."
 
 
 def send(portal: Portal, readme: Any = TEXT) -> Any:
@@ -162,7 +162,7 @@ def test_messages_are_for_readme() -> None:
         ({}, EMPTY),
         ({"readme": None}, EMPTY),
         ({"readme": " \n\t\u200b\u3164"}, EMPTY),
-        ({"readme": "가" * 100_001}, TOO_LONG),
+        ({"readme": "가" * 200_001}, TOO_LONG),
         ({"readme": "a" * 400_001}, TOO_LONG),
         ({"readme": 1}, "입력값이 올바르지 않습니다."),
     ],
@@ -177,12 +177,12 @@ def test_bad_input(
 
 def test_longest_readme_in_korean(portal: Portal, outside: respx.MockRouter) -> None:
     mock(outside, reply(ANSWER))
-    assert send(portal, "가" * 100_000).status_code == 200
+    assert send(portal, "가" * 200_000).status_code == 200
 
 
 def test_body_limit(portal: Portal) -> None:
     headers = {"content-type": "application/json"}
-    exact = b'{"readme": ""}'.ljust(MAX_PROGRAM_BODY_BYTES)
+    exact = b'{"readme": ""}'.ljust(MAX_README_BODY_BYTES)
     response = portal.member.post(README, content=exact, headers=headers)
     assert_error(response, 422, "VALIDATION_ERROR", {"readme": EMPTY})
     response = portal.member.post(README, content=exact + b" ", headers=headers)

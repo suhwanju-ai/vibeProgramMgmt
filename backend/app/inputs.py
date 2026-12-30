@@ -440,7 +440,7 @@ def _integer(low: int, high: int, message: str | None = None) -> BeforeValidator
 
 
 def _check_readme(value: str) -> str:
-    value = _nfc(value.strip(), 100_000, "README는 {limit:,}자까지 처리할 수 있습니다.")
+    value = _nfc(value.strip(), 200_000, "README는 {limit:,}자까지 처리할 수 있습니다.")
     if is_blank(value):
         raise FieldError("README 내용이 비어 있습니다.")
     return value
