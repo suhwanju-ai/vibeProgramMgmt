@@ -20,7 +20,7 @@ export const draftKeys = [
   "tech_stack",
   "version",
 ] as const satisfies readonly (FieldKey & keyof ImportDraft)[];
-type DraftKey = (typeof draftKeys)[number];
+export type DraftKey = (typeof draftKeys)[number];
 
 /** 채운 뒤 고치지 않은 항목과, 채웠을 때의 값 */
 export type AutoValues = Partial<Record<FieldKey, string>>;
@@ -62,12 +62,14 @@ export function formValue(draft: ImportDraft, key: DraftKey): string | string[] 
 /**
  * 초안으로 바꿀 값을 정한다. 비었거나 앞에서 채운 뒤 손대지 않은 항목만 바꾸고, 새 초안에 없으면 비운다.
  * 초점이 있는 입력란(`focused`)은 조합 중인 글자가 깨지지 않게 그대로 둔다.
+ * 초안이 다루지 않는 항목(`covered`에 없는 것)은 앞에서 채운 값이 있어도 비우지 않는다.
  */
 export function planFill(
   values: ProgramFormValues,
   draft: ImportDraft,
   previous: AutoValues,
   focused: string | undefined,
+  covered: readonly DraftKey[] = draftKeys,
 ): FillPlan {
   const changes: Partial<Record<DraftKey, string | string[]>> = {};
   const kept: DraftKey[] = [];
@@ -77,6 +79,11 @@ export function planFill(
     const value = formValue(draft, key);
     const hasValue = value.length > 0;
     const wasEmpty = isEmpty(values, key);
+    if (!covered.includes(key)) {
+      if (!wasEmpty) kept.push(key);
+      if (key in previous) auto[key] = previous[key];
+      continue;
+    }
     const replaceable = wasEmpty || key in previous;
     if (!replaceable || (key === focused && (hasValue || !wasEmpty))) {
       kept.push(key);

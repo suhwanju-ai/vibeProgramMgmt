@@ -1,4 +1,4 @@
-"""저장소 자료로 프로그램 초안 만들기 (TRD 7.4, 7.5, 3단계 계약 6장, 8장).
+"""저장소 자료나 README로 프로그램 초안 만들기 (TRD 7.4, 7.5, 3단계 계약 6장, 8장, F25).
 
 저장소 자료와 모델의 답은 신뢰하지 않는 입력이다. 자료는 임의값이 든 구분자 안에만 넣고, 모델의
 답에서는 `ModelDraft`의 항목만 쓴다. 두 가지 모두 로그와 예외에 넣지 않는다.
@@ -10,6 +10,7 @@ import secrets
 import unicodedata
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
+from functools import partial
 from itertools import islice
 from typing import Annotated, Any, Literal
 
@@ -23,6 +24,8 @@ from app.services.modeldock import Connection, ModelDockCode, ModelDockError, co
 from app.services.settings import ModelDockSettings
 
 type DraftErrorCode = ModelDockCode | Literal["MODELDOCK_NOT_CONFIGURED"]
+# 입력 상한과 앞 답의 문제를 받아 모델에 보낼 글을 만든다.
+type _Build = Callable[[int, tuple[str, ...]], list[dict[str, str]]]
 
 MAX_TOKENS = 4_000
 README_KEEP = 4_000  # 다른 자료를 없애기 전에는 README를 이보다 짧게 줄이지 않는다.
@@ -60,7 +63,7 @@ class Draft(BaseModel):
 
 @dataclass(frozen=True)
 class DraftResult:
-    """`error_code`가 있으면 `draft`에는 GitHub 기본 정보만 있다(`partial`)."""
+    """`error_code`가 있으면 `draft`에는 모델 없이 아는 정보만 있다(`partial`)."""
 
     draft: Draft = field(repr=False)
     error_code: DraftErrorCode | None = None
@@ -86,23 +89,44 @@ def make_draft(
         version=_version(contents.release_tag),
         website_url=_website_url(repository.homepage),
     )
-    try:
-        model = _ask_model(repository, contents, settings, box, before_retry)
-    except _NotConfiguredError:
-        code: DraftErrorCode = "MODELDOCK_NOT_CONFIGURED"
-    except SecretUnreadableError:
-        code = "MODELDOCK_AUTH"
-    except ModelDockError as exc:
-        code = exc.code
-    else:
-        from_model = model.model_dump(exclude={"program_type"}) | {"type": model.program_type}
-        return DraftResult(basic.model_copy(update=from_model))
+    build = partial(build_messages, repository, contents)
+    result = _fill(basic, build, settings, box, before_retry)
+    if not result.error_code:
+        return result
     from_github = {
         "summary": _cut_line(repository.description, 120),
         "tech_stack": _fitting(contents.languages, 50, 30, _clean_line),
         "tags": _fitting(repository.topics, 30, 10, _clean_tag),
     }
-    return DraftResult(basic.model_copy(update=from_github), code)
+    return DraftResult(basic.model_copy(update=from_github), result.error_code)
+
+
+def make_readme_draft(
+    readme: str, settings: ModelDockSettings, box: SecretBox, *, before_retry: Callable[[], None]
+) -> DraftResult:
+    """README만으로 만든 초안. ModelDock이 실패하면 이름만 있다. 나머지는 `make_draft`와 같다."""
+    build = partial(_readme_messages, readme)
+    return _fill(Draft(name=_title(readme)), build, settings, box, before_retry)
+
+
+def _fill(
+    basic: Draft,
+    build: _Build,
+    settings: ModelDockSettings,
+    box: SecretBox,
+    before_retry: Callable[[], None],
+) -> DraftResult:
+    """`basic`에 모델의 답을 더한다. ModelDock이 실패하면 `basic` 그대로와 오류 코드를 준다."""
+    try:
+        model = _ask_model(build, settings, box, before_retry)
+    except _NotConfiguredError:
+        return DraftResult(basic, "MODELDOCK_NOT_CONFIGURED")
+    except SecretUnreadableError:
+        return DraftResult(basic, "MODELDOCK_AUTH")
+    except ModelDockError as exc:
+        return DraftResult(basic, exc.code)
+    from_model = model.model_dump(exclude={"program_type"}) | {"type": model.program_type}
+    return DraftResult(basic.model_copy(update=from_model))
 
 
 # --- 값 다듬기: 결과는 저장 API의 입력 규칙(`app/inputs.py`)을 통과해야 한다 ---
@@ -168,6 +192,38 @@ def _website_url(homepage: str | None) -> str | None:
         return _WEB_URL.validate_python(homepage)
     except ValidationError:
         return None
+
+
+MAX_TITLE_LINE = 1_000  # 아주 긴 줄에서 정규식이 느려지지 않게 먼저 자른다.
+_FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
+_TITLE = re.compile(r" {0,3}#[ \t]+(.*)")
+_IMAGE = re.compile(r"!\[([^\[\]]*)\](?:\([^()]*\)|\[[^\[\]]*\])")
+_LINK = re.compile(r"\[([^\[\]]*)\](?:\([^()]*\)|\[[^\[\]]*\])")
+
+
+def _title(readme: str) -> str:
+    """코드 블록 밖의 첫 `# 제목`에서 꾸밈을 뺀 글자. 저장 API의 이름 규칙을 통과한다."""
+    fence = ""
+    for line in readme.removeprefix("\ufeff").splitlines():
+        line = line[:MAX_TITLE_LINE]
+        if mark := _FENCE.fullmatch(line):
+            if not fence:
+                fence = mark[1]
+            elif mark[1].startswith(fence) and not mark[2].strip():
+                fence = ""
+        elif not fence and (title := _TITLE.fullmatch(line)):
+            # 배지는 버리고, 로고만 있는 제목이면 그림의 설명을 쓴다.
+            return _plain(_IMAGE.sub("", title[1])) or _plain(_IMAGE.sub(r"\1", title[1]))
+    return ""
+
+
+def _plain(title: str) -> str:
+    text = re.sub(r"<[^<>]*>", "", _LINK.sub(r"\1", title))
+    text = re.sub(r"(?:^|[ \t]+)#+[ \t]*$", "", text)  # 닫는 `#`
+    text = re.sub(r"(?<!\\)[*`]|(?<!\\)~~", "", text).strip()
+    text = re.sub(r"^(_{1,3})(?=\S)(.*\S)\1$", r"\2", text)
+    text = re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", text)
+    return _clean_line(_clean_tag(text, MAX_TITLE_LINE)[:100], 100)
 
 
 # --- 모델의 답 ---
@@ -239,8 +295,7 @@ class _FormatError(Exception):
 
 
 def _ask_model(
-    repository: Repository,
-    contents: RepositoryContents,
+    build: _Build,
     settings: ModelDockSettings,
     box: SecretBox,
     before_retry: Callable[[], None],
@@ -252,7 +307,7 @@ def _ask_model(
     connection = Connection(settings.base_url, settings.model, api_key)
     problems: tuple[str, ...] = ()
     for _ in range(2):
-        messages = build_messages(repository, contents, settings.max_input_chars, problems)
+        messages = build(settings.max_input_chars, problems)
         if problems:
             before_retry()
         try:
@@ -352,16 +407,35 @@ def build_messages(
     max_input_chars: int,
     problems: tuple[str, ...] = (),
 ) -> list[dict[str, str]]:
-    """구분자의 임의값은 부를 때마다 새로 만들므로 자료가 미리 닫을 수 없다."""
+    return _messages(partial(_material, repository, contents), max_input_chars, problems)
+
+
+def _readme_messages(
+    readme: str, max_input_chars: int, problems: tuple[str, ...]
+) -> list[dict[str, str]]:
+    def material(room: int) -> str:
+        room -= len(_section("README", "-")) - 1
+        return _section("README", _UNWANTED.sub("", readme).strip()[: max(room, 0)])
+
+    return _messages(material, max_input_chars, problems)
+
+
+def _messages(
+    material: Callable[[int], str], max_input_chars: int, problems: tuple[str, ...]
+) -> list[dict[str, str]]:
+    """`material`은 쓸 수 있는 글자 수를 받아 자료를 준다.
+
+    구분자의 임의값은 부를 때마다 새로 만들므로 자료가 미리 닫을 수 없다.
+    """
     nonce = secrets.token_hex(16)
     head, tail = f"<자료-{nonce}>\n", f"</자료-{nonce}>"
     if problems:
         tail += "\n\n앞의 답은 형식이 틀렸습니다. 아래를 고쳐 JSON 객체 하나만 다시 답하세요."
         tail += "".join(f"\n- {problem}" for problem in problems)
-    material = _material(repository, contents, max_input_chars - len(head) - len(tail))
+    body = material(max_input_chars - len(head) - len(tail))
     return [
         {"role": "system", "content": INSTRUCTIONS.replace("{임의값}", nonce)},
-        {"role": "user", "content": head + material + tail},
+        {"role": "user", "content": head + body + tail},
     ]
 
 

@@ -9,7 +9,7 @@ import math
 import threading
 import time
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from functools import partial
@@ -25,7 +25,7 @@ from app.db import DUPLICATE_ENTRY, run_transaction
 from app.errors import AppError, ErrorCode
 from app.models import ImportJob, ImportStatus, User, utcnow
 from app.security import SecretBox, SecretUnreadableError
-from app.services.draft import DraftErrorCode, make_draft
+from app.services.draft import DraftErrorCode, DraftResult, make_draft, make_readme_draft
 from app.services.github import GithubCode, GithubError, Repository, read_contents, read_repository
 from app.services.github_tokens import load_requester_token
 from app.services.programs import normalize_github_url
@@ -72,6 +72,25 @@ MESSAGES: dict[ImportErrorCode, str] = {
     ),
 }
 
+_NO_README_SERVER = "자동 정리 서버를 쓸 수 없어 README를 정리하지 못했습니다. 직접 입력해 주세요."
+# README로 만든 초안의 문구 (F25 계약). GitHub 정보가 없으므로 위와 다르다.
+README_MESSAGES: dict[DraftErrorCode, str] = {
+    "MODELDOCK_NOT_CONFIGURED": (
+        "자동 정리 서버가 아직 설정되지 않아 README를 정리하지 못했습니다. 직접 입력해 주세요."
+    ),
+    "MODELDOCK_AUTH": _NO_README_SERVER,
+    "MODELDOCK_NOT_FOUND": _NO_README_SERVER,
+    "MODELDOCK_REJECTED": _NO_README_SERVER,
+    "MODELDOCK_UNAVAILABLE": _NO_README_SERVER,
+    "MODELDOCK_TIMEOUT": (
+        "정리하는 데 시간이 너무 오래 걸려 README를 정리하지 못했습니다. 직접 입력해 주세요."
+    ),
+    "MODELDOCK_BAD_OUTPUT": (
+        "정리 결과를 읽을 수 없어 README를 정리하지 못했습니다. 직접 입력해 주세요."
+    ),
+}
+
+README_SOURCE = ""  # README로 만든 작업의 `github_url`
 OTHER_URL = "저장된 GitHub 주소와 다릅니다. 프로그램을 먼저 저장해 주세요."
 
 logger = logging.getLogger(__name__)
@@ -134,30 +153,45 @@ def start_import(
         url = normalize_github_url(github_url)
         if program and url.lower() != (program.github_url or "").lower():
             raise AppError(ErrorCode.VALIDATION_ERROR, fields={"github_url": OTHER_URL})
-        if current := _active_job_id(session, member_id, ("queued", *WORKING)):
-            raise _in_progress(current)
-        now = utcnow()  # 잠금을 기다리는 사이에 날이 바뀔 수 있다. 센 날과 만든 날이 같아야 한다.
-        remaining = read_import_quota(session, member, now).remaining_today
-        if remaining == 0:
-            raise _daily_limit_error(now)
-        cancel_imports(session, member_id, ("awaiting_consent",))
-        job = ImportJob(
-            program_id=program_id,
-            requested_by=member_id,
-            github_url=url,
-            status="queued",
-            created_at=now,
-        )
-        session.add(job)
-        return job, None if remaining is None else remaining - 1
+        job = ImportJob(program_id=program_id, github_url=url, status="queued")
+        return job, _add_job(session, member, job)
 
+    return _run_start(session, member_id, create)
+
+
+def _start_readme(session: Session, *, member_id: uuid.UUID, job_id: uuid.UUID) -> int | None:
+    """작업자를 거치지 않으므로 처음부터 `summarizing`이다. 남은 횟수를 준다."""
+
+    def create(session: Session) -> int | None:
+        member = lock_member(session, member_id)
+        job = ImportJob(id=job_id, github_url=README_SOURCE, status="summarizing")
+        return _add_job(session, member, job)
+
+    return _run_start(session, member_id, create)
+
+
+def _add_job(session: Session, member: User, job: ImportJob) -> int | None:
+    """회원 행을 잠근 트랜잭션 안에서 부른다. 진행 중인 작업과 횟수를 확인하고 저장한다."""
+    if current := _active_job_id(session, member.id, ("queued", *WORKING)):
+        raise _in_progress(session, current)
+    now = utcnow()  # 잠금을 기다리는 사이에 날이 바뀔 수 있다. 센 날과 만든 날이 같아야 한다.
+    remaining = read_import_quota(session, member, now).remaining_today
+    if remaining == 0:
+        raise _daily_limit_error(now)
+    cancel_imports(session, member.id, ("awaiting_consent",))
+    job.requested_by, job.created_at = member.id, now
+    session.add(job)
+    return None if remaining is None else remaining - 1
+
+
+def _run_start[T](session: Session, member_id: uuid.UUID, create: Callable[[Session], T]) -> T:
     try:
         return run_transaction(session, create)
     except IntegrityError as exc:  # 잠금을 빠뜨린 코드가 생겨도 고유 색인이 막는다.
         if not exc.orig or exc.orig.args[0] != DUPLICATE_ENTRY:
             raise
         session.rollback()
-        raise _in_progress(_active_job_id(session, member_id, ACTIVE)) from None
+        raise _in_progress(session, _active_job_id(session, member_id, ACTIVE)) from None
 
 
 def consent_import(
@@ -191,8 +225,10 @@ def _active_job_id(
     )
 
 
-def _in_progress(job_id: uuid.UUID | None) -> AppError:
-    details = {"import_id": str(job_id)} if job_id else None
+def _in_progress(session: Session, job_id: uuid.UUID | None) -> AppError:
+    """README 작업은 이어서 볼 화면도 저장된 초안도 없으므로 ID를 알리지 않는다."""
+    job = session.get(ImportJob, job_id) if job_id else None
+    details = {"import_id": str(job.id)} if job and job.github_url != README_SOURCE else None
     return AppError(ErrorCode.IMPORT_IN_PROGRESS, details=details)
 
 
@@ -297,14 +333,45 @@ class ImportWorker:
             logger.exception("import job crashed", extra={"job_id": job.id})
             crashed = True
         finally:
-            with self._lock:
-                self._running.discard(job.id)
-                if crashed:
-                    self._orphan_code = "INTERNAL_ERROR"
-        if crashed:
-            with self._lock:
-                self._fail_orphans()
+            self._release(job.id, crashed=crashed)
         return True
+
+    def _release(self, job_id: uuid.UUID, *, crashed: bool) -> None:
+        with self._lock:
+            self._running.discard(job_id)
+            if crashed:
+                self._orphan_code = "INTERNAL_ERROR"
+                self._fail_orphans()
+
+    def summarize_readme(
+        self, session: Session, *, member_id: uuid.UUID, readme: str
+    ) -> tuple[DraftResult, int | None]:
+        """요청한 스레드에서 README를 정리하고, 초안과 오늘 남은 횟수를 준다 (F25).
+
+        초안은 저장하지 않는다. `session`은 요청의 세션이고, 모델을 기다리는 동안에는 연결을 잡지
+        않는다. 다른 작업의 오류를 정리할 때 끝내지 않도록 저장하기 전에 진행 중으로 적어 둔다.
+        """
+        job = _Claimed(uuid.uuid7(), member_id, README_SOURCE, False, time.perf_counter())
+        with self._lock:
+            self._running.add(job.id)
+        crashed = True
+        try:
+            remaining = _start_readme(session, member_id=member_id, job_id=job.id)
+            modeldock, _ = read_settings(session)
+            session.rollback()  # 연결을 돌려준다.
+            check = partial(self._check_running, job)
+            result = make_readme_draft(readme, modeldock, self._box, before_retry=check)
+            self._finish(job, result)
+            crashed = False
+        except AppError:  # 시작하지 못했다.
+            crashed = False
+            raise
+        except _CancelledError:  # 기다리는 사이에 정지되었다.
+            crashed = False
+            raise AppError(ErrorCode.UNAUTHENTICATED) from None
+        finally:
+            self._release(job.id, crashed=crashed)
+        return result, remaining
 
     def _claim(self) -> _Claimed | None:
         with self._lock:
@@ -372,21 +439,27 @@ class ImportWorker:
         except GithubError as exc:
             self._fail(job, "summarizing", exc.code, exc.retry_at)
             return
+        self._finish(job, result, draft=result.draft.model_dump())
+
+    def _finish(self, job: _Claimed, result: DraftResult, **values: Any) -> None:
         self._change(
             job,
             "summarizing",
             "partial" if result.error_code else "succeeded",
-            draft=result.draft.model_dump(),
             error_code=result.error_code,
             finished_at=utcnow(),
+            **values,
         )
 
-    def _check_retry(self, job: _Claimed, repository: Repository, token: SecretStr | None) -> None:
-        """모델에 다시 보내기 직전의 확인. 첫 요청 직전처럼 취소와 공개 여부를 본다 (계약 7.2)."""
+    def _check_running(self, job: _Claimed) -> None:
         with self._session_factory() as session:
             status = session.scalar(select(ImportJob.status).where(ImportJob.id == job.id))
         if status != "summarizing":
             raise _CancelledError
+
+    def _check_retry(self, job: _Claimed, repository: Repository, token: SecretStr | None) -> None:
+        """모델에 다시 보내기 직전의 확인. 첫 요청 직전처럼 취소와 공개 여부를 본다 (계약 7.2)."""
+        self._check_running(job)
         if job.consented:
             return
         latest = read_repository(repository.github_url, token)

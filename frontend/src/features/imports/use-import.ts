@@ -12,14 +12,16 @@ import {
 } from "../programs/program-form";
 import {
   type AutoValues,
+  type DraftKey,
   dropEdited,
   type FillReport,
   nextSourceJob,
   planFill,
   type SourceJob,
 } from "./fill";
-import type { ImportJob } from "./import-job";
+import type { ImportDraft, ImportJob } from "./import-job";
 import { type ImportJobView, useImportJob } from "./use-import-job";
+import { useReadmeDraft } from "./use-readme-draft";
 
 const STOPPED =
   "결과를 양식에 채우지 않습니다. 앞선 정리가 끝난 뒤에 다시 시작할 수 있습니다.";
@@ -78,16 +80,23 @@ export function useImport({
   const filledJobId = useRef(restored?.result?.jobId);
   const addressJobId = useRef(restored?.addressJobId);
 
+  const readme = useReadmeDraft({ memberId, paused, onDraft: applyDraft });
   const importer = useImportJob({
     memberId,
     programId: null,
     param: "import",
     enabled,
-    paused,
+    // 한 번에 하나씩만 정리한다. 서버가 취소한, 동의를 기다리던 작업은 끝난 뒤에 다시 읽힌다.
+    paused: paused || readme.waiting,
     inputFields: ["github_url"],
     isApplied: (job) => result?.jobId === job.id,
   });
   const { job, jobId, unavailable, isBusy, release, headingRef } = importer;
+
+  function startReadme(file: File) {
+    if (isBusy() || unavailable) return;
+    readme.start(file);
+  }
 
   function start() {
     if (isBusy() || unavailable) return;
@@ -116,24 +125,31 @@ export function useImport({
     else headingRef.current?.focus();
   }
 
-  function fill(finished: ImportJob, draft: NonNullable<ImportJob["draft"]>) {
-    filledJobId.current = finished.id;
-    const plan = planFill(getValues(), draft, latestAuto.current, focusedField());
+  /** 초안을 양식에 옮긴다. */
+  function applyDraft(draft: ImportDraft, covered?: readonly DraftKey[]): FillReport {
+    const plan = planFill(getValues(), draft, latestAuto.current, focusedField(), covered);
     // 하나씩 넣는 동안 아직 넣지 않은 항목을 사용자가 고친 것으로 보지 않게 한다.
     latestAuto.current = {};
-    sourceJob.current = nextSourceJob(sourceJob.current, finished);
     const keys = Object.keys(plan.changes) as (keyof typeof plan.changes)[];
     for (const key of keys) setValue(key, plan.changes[key]!);
-    setValue("github_url", finished.github_url);
-    clearErrors([...keys, "github_url"]);
+    if (keys.length > 0) clearErrors(keys);
     latestAuto.current = plan.auto;
     setAuto(plan.auto);
-    setResult({ jobId: finished.id, report: plan.report });
+    return plan.report;
+  }
+
+  function fill(finished: ImportJob, draft: ImportDraft) {
+    filledJobId.current = finished.id;
+    sourceJob.current = nextSourceJob(sourceJob.current, finished);
+    const report = applyDraft(draft);
+    setValue("github_url", finished.github_url);
+    clearErrors("github_url");
+    setResult({ jobId: finished.id, report });
     onFilled();
   }
 
   useEffect(() => {
-    if (paused || !job) return;
+    if (paused || readme.waiting || !job) return;
     // 새로 연 화면은 주소가 비어 있다. 작업을 처음 읽었을 때 한 번만 채운다.
     if (addressJobId.current !== job.id) {
       addressJobId.current = job.id;
@@ -167,6 +183,7 @@ export function useImport({
     start,
     stopWaiting,
     decline,
+    readme: { ...readme, start: startReadme },
     isAutoFilled: (key: FieldKey) => key in auto,
     /** 저장할 때 함께 보낼 작업. 초안을 채운 적이 없으면 없다. */
     readSourceJob: () => sourceJob.current,

@@ -96,6 +96,18 @@ export function Notice({ tone, children }: { tone: keyof typeof tones; children:
   );
 }
 
+export function ProgressLine({ text }: { text: string }) {
+  return (
+    <p className="flex items-center gap-2 text-label">
+      <span
+        aria-hidden="true"
+        className="size-4 shrink-0 animate-spin rounded-full border-2 border-info border-t-transparent"
+      />
+      {text}
+    </p>
+  );
+}
+
 const steps = [
   { status: "fetching", label: "저장소 읽기" },
   { status: "summarizing", label: "정리하기" },
@@ -121,7 +133,7 @@ function Progress({ status }: { status: ActiveStatus | undefined }) {
 }
 
 /** 관리자에게만 ModelDock 설정으로 가는 길을 보여 준다 (UX 스펙 5.2). */
-export function IntegrationsLink({ job }: { job: ImportJob }) {
+export function IntegrationsLink({ job }: { job: Pick<ImportJob, "error_code"> }) {
   const session = useSession();
   const isAdmin = session.status === "member" && session.me.role === "admin";
   return (
@@ -181,7 +193,7 @@ function Consent({
   );
 }
 
-function ErrorNotice({ error, children }: { error: unknown; children?: ReactNode }) {
+export function ErrorNotice({ error, children }: { error: unknown; children?: ReactNode }) {
   const { message, requestId } = describeError(error);
   const retryTime = describeRetryTime(error, new Date());
   return (
@@ -289,13 +301,7 @@ export function PendingOutcome({
     case "working":
       return (
         <Notice tone="info">
-          <p className="flex items-center gap-2 text-label">
-            <span
-              aria-hidden="true"
-              className="size-4 shrink-0 animate-spin rounded-full border-2 border-info border-t-transparent"
-            />
-            {progressText(view)}
-          </p>
+          <ProgressLine text={progressText(view)} />
           {view.kind === "working" && (
             <>
               <Progress status={view.status} />
@@ -348,14 +354,18 @@ export function StartRow({
   importer: { view, quota, unavailable, locked },
   texts,
   onStart,
+  blocked,
 }: {
   importer: Pick<ImportJobControl, "quota" | "unavailable" | "locked"> & {
     view: { kind: string };
   };
   texts: ImportTexts;
   onStart: () => void;
+  /** 다른 정리가 진행 중이라 지금 시작할 수 없는 까닭 */
+  blocked?: string;
 }) {
   const quotaId = useId();
+  const blockedId = useId();
   if (unavailable) {
     return <p>{texts.unavailable}</p>;
   }
@@ -367,8 +377,10 @@ export function StartRow({
       <div className="flex flex-col gap-2 md:flex-row md:items-center md:gap-3">
         <button
           type="button"
-          aria-disabled={locked}
-          aria-describedby={quota && quotaId}
+          aria-disabled={locked || blocked !== undefined}
+          aria-describedby={
+            [quota && quotaId, blocked && blockedId].filter(Boolean).join(" ") || undefined
+          }
           className={`${buttonClass("secondary")} aria-disabled:cursor-default aria-disabled:opacity-70`}
           onClick={onStart}
         >
@@ -380,6 +392,7 @@ export function StartRow({
           </p>
         )}
       </div>
+      {blocked && <p id={blockedId}>{blocked}</p>}
       {isUsedUp && <p>{texts.usedUp}</p>}
     </div>
   );

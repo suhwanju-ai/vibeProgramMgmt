@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { ApiError, describeError, isNotFound, isOutcomeUnknown } from "../../api/errors";
@@ -24,9 +24,11 @@ import {
   isDailyLimit,
   startImport,
 } from "./import-job";
+import { usePanelFocus } from "./use-panel-focus";
 
 const NOT_FOUND = "자동 정리 결과를 찾을 수 없습니다. 다시 정리해 주세요.";
 const SLOW_MS = 60_000;
+const resultKinds = ["consent", "done", "failed"];
 
 /** 등록과 다시 정리가 함께 쓰는 상태. 끝난 결과를 보여 주는 방법만 다르다. */
 export type ImportJobView =
@@ -301,25 +303,8 @@ export function useImportJob({
   }
   const view = findView();
 
-  const panelRef = useRef<HTMLDivElement>(null);
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  /** 누른 버튼이 사라져 초점을 잃은 것과 사용자가 다른 곳을 누른 것을 나눈다. */
-  const hadFocus = useRef(false);
-  const last = useRef({ kind: view.kind, unavailable });
-  useLayoutEffect(() => {
-    const isNewKind = last.current.kind !== view.kind;
-    // 한도가 0이 되면 상태는 그대로여도 시작 버튼이 사라진다.
-    if (!isNewKind && last.current.unavailable === unavailable) return;
-    last.current = { kind: view.kind, unavailable };
-    const active = document.activeElement;
-    const isResult = isNewKind && ["consent", "done", "failed"].includes(view.kind);
-    if (
-      (isResult && panelRef.current?.contains(active)) ||
-      (hadFocus.current && active === document.body)
-    ) {
-      headingRef.current?.focus();
-    }
-  }, [view.kind, unavailable]);
+  // 한도가 0이 되면 상태는 그대로여도 시작 버튼이 사라진다.
+  const { headingRef, panelProps } = usePanelFocus(view.kind, resultKinds, unavailable);
 
   return {
     view,
@@ -334,15 +319,7 @@ export function useImportJob({
     agree,
     release,
     headingRef,
-    panelProps: {
-      ref: panelRef,
-      onFocus: () => {
-        hadFocus.current = true;
-      },
-      onBlur: () => {
-        hadFocus.current = false;
-      },
-    },
+    panelProps,
   };
 }
 

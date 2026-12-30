@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import { buttonClass, textLinkClass } from "../../components/button-class";
 import { Panel } from "../../components/Panel";
@@ -32,11 +32,11 @@ function announce(view: ImportView): string {
   return view.job.status === "partial" ? (view.job.message ?? "") : FILLED_MESSAGE;
 }
 
-function Report({ report }: { report: FillReport }) {
+export function Report({ report, source }: { report: FillReport; source: string }) {
   const lines = [
     ["채운 항목", report.filled],
     ["이미 입력해 그대로 둔 항목", report.kept],
-    ["저장소에서 확인하지 못해 비워 둔 항목", report.empty],
+    [`${source}에서 확인하지 못해 비워 둔 항목`, report.empty],
     ["직접 정할 항목", report.undecided],
   ] as const;
   return (
@@ -76,7 +76,7 @@ function Outcome({ importer }: { importer: ProgramImport }) {
         ) : (
           <p>{FILLED_MESSAGE}</p>
         )}
-        <Report report={view.report} />
+        <Report report={view.report} source="저장소" />
         {isPartial && <RetryButton importer={importer} onRetry={start} />}
       </Notice>
     );
@@ -122,7 +122,16 @@ export function ImportPanel({ importer, children }: ImportPanelProps) {
           저장소를 읽어 빈 항목을 채웁니다. 등록하기 전에는 저장되지 않습니다.
         </p>
         {children}
-        <StartRow importer={importer} texts={texts} onStart={importer.start} />
+        <StartRow
+          importer={importer}
+          texts={texts}
+          onStart={importer.start}
+          blocked={
+            importer.readme.waiting
+              ? "README.md를 정리하고 있습니다. 끝난 뒤에 시작할 수 있습니다."
+              : undefined
+          }
+        />
         {/* 보이는 글과 따로 두어 단계가 바뀔 때만 한 번 읽히게 한다. */}
         <p role="status" className="sr-only">
           {announce(view)}
@@ -149,22 +158,39 @@ function shortStatus(view: ImportView): string | undefined {
 }
 
 /** 아래쪽을 입력하는 사람도 알 수 있게 등록 버튼 위에 둔다. 두 번 읽히지 않게 `aria-live`는 쓰지 않는다. */
-export function ImportStatusLine({ importer }: { importer: ProgramImport }) {
-  const text = shortStatus(importer.view);
+export function StatusLine({
+  label,
+  text,
+  headingRef,
+}: {
+  label: string;
+  text: string | undefined;
+  headingRef: RefObject<HTMLHeadingElement | null>;
+}) {
   if (!text) return null;
   return (
     <p className="flex flex-wrap items-center gap-x-4">
-      자동 정리: {text}
+      {label}: {text}
       <a
         href="#import"
         className={textLinkClass}
         onClick={(event) => {
           event.preventDefault();
-          importer.headingRef.current?.focus();
+          headingRef.current?.focus();
         }}
       >
-        자동 정리 보기
+        {label} 보기
       </a>
     </p>
+  );
+}
+
+export function ImportStatusLine({ importer }: { importer: ProgramImport }) {
+  return (
+    <StatusLine
+      label="자동 정리"
+      text={shortStatus(importer.view)}
+      headingRef={importer.headingRef}
+    />
   );
 }

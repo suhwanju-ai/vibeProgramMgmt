@@ -29,7 +29,7 @@ from app.spa import SpaFiles
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
 MAX_BODY_BYTES = 64 * 1024
-# Markdown 세 항목을 한글로 채우면 64KiB를 넘는다 [K-20].
+# Markdown 세 항목이나 README를 한글로 채우면 64KiB를 넘는다 [K-20].
 MAX_PROGRAM_BODY_BYTES = 512 * 1024
 PROGRAM_PATH = re.compile(r"/api/programs/[^/]+")
 
@@ -85,7 +85,7 @@ class RequestMiddleware:
 
 def _body_limit(method: str, path: str) -> int:
     """FastAPI는 JSON 본문을 의존성보다 먼저 읽으므로 한도를 경로로 고른다 (API 계약 3.6)."""
-    creates = method == "POST" and path == "/api/programs"
+    creates = method == "POST" and path in ("/api/programs", "/api/imports/readme")
     updates = method == "PATCH" and PROGRAM_PATH.fullmatch(path)
     return MAX_PROGRAM_BODY_BYTES if creates or updates else MAX_BODY_BYTES
 

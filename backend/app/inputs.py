@@ -35,9 +35,9 @@ def not_sent() -> Any:
     return None
 
 
-def _nfc(value: str, limit: int) -> str:
+def _nfc(value: str, limit: int, message: str = "{limit:,}자까지 입력할 수 있습니다.") -> str:
     """NFC로 맞추고 글자 수를 확인한다. 정규식처럼 느릴 수 있는 처리는 이 뒤에 한다."""
-    too_long = FieldError(f"{limit:,}자까지 입력할 수 있습니다.")
+    too_long = FieldError(message.format(limit=limit))
     # NFC는 길이를 1/4보다 더 줄이지 못하므로, 4배를 넘으면 바꿔 보지 않아도 한도를 넘는다.
     if len(value) > limit * 4:
         raise too_long
@@ -439,6 +439,14 @@ def _integer(low: int, high: int, message: str | None = None) -> BeforeValidator
     return BeforeValidator(check)
 
 
+def _check_readme(value: str) -> str:
+    value = _nfc(value.strip(), 100_000, "README는 {limit:,}자까지 처리할 수 있습니다.")
+    if is_blank(value):
+        raise FieldError("README 내용이 비어 있습니다.")
+    return value
+
+
+ReadmeText = Annotated[str, BeforeValidator(_null_as_empty), AfterValidator(_check_readme)]
 RequiredGithubUrlText = Annotated[str, _not_blank("GitHub 저장소 주소를 입력해 주세요.")]
 ModelDockUrl = Annotated[
     str | None, BeforeValidator(_blank_as_null), AfterValidator(_check_modeldock_url)
