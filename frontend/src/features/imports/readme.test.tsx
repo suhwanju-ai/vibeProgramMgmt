@@ -72,7 +72,7 @@ const field = (name: string) => screen.getByRole("textbox", { name });
 const button = (name: string) => screen.getByRole("button", { name });
 const panel = () => within(screen.getByRole("region", { name: "README.md로 초안 만들기" }));
 const live = () => panel().getByRole("status");
-const readme = (text = "# mytool", name = "README.md") =>
+const readme = (text: BlobPart = "# mytool", name = "README.md") =>
   new File([text], name, { type: "text/markdown" });
 const choose = (file: File) =>
   fireEvent.change(document.querySelector("[data-kind=readme]")!, { target: { files: [file] } });
@@ -151,6 +151,10 @@ describe("README.md로 초안 만들기", () => {
     ["512KB까지 고를 수 있습니다.", readme("a".repeat(512 * 1024 + 1))],
     ["README 내용이 비어 있습니다.", readme(" \n")],
     ["README는 100,000자까지 처리할 수 있습니다.", readme("가".repeat(100_001))],
+    // CP949의 '가나', BOM이 있는 UTF-16, BOM이 없는 UTF-16
+    ["글자가 깨져 읽을 수 없습니다.", readme(new Uint8Array([0xb0, 0xa1, 0xb3, 0xaa]))],
+    ["글자가 깨져 읽을 수 없습니다.", readme(new Uint8Array([0xff, 0xfe, 0x23, 0x00]))],
+    ["글자가 깨져 읽을 수 없습니다.", readme(new Uint8Array([0x23, 0x00, 0x41, 0x00]))],
   ])("보내기 전에 막는다: %s", async (message, file) => {
     const { calls } = await open();
     choose(file);
@@ -163,6 +167,12 @@ describe("README.md로 초안 만들기", () => {
     const { calls } = await open();
     choose(readme("가".repeat(100_000), "README.MARKDOWN"));
     await waitFor(() => expect(bodies(calls)).toHaveLength(1));
+  });
+
+  it("UTF-8의 BOM은 빼고 보낸다", async () => {
+    const { calls } = await open();
+    choose(readme("\uFEFF# 제목"));
+    await waitFor(() => expect(bodies(calls)).toEqual([{ readme: "# 제목" }]));
   });
 
   it("기다리지 않기를 누르면 요청을 취소하고, 늦게 온 답을 쓰지 않는다", async () => {
@@ -278,6 +288,19 @@ describe("GitHub 자동 정리와 함께", () => {
     expect(field("버전")).toHaveValue("1.2.0");
   });
 
+  it("README에 제목이 없으면 GitHub에서 채운 이름을 지우지 않는다", async () => {
+    const untitled = result({ draft: { ...result().draft, name: "", summary: "새 소개" } });
+    await open(
+      { [GET]: [() => Response.json(job())], [POST]: [() => Response.json(untitled)] },
+      `?import=${ID}`,
+    );
+    await waitFor(() => expect(field("이름 필수")).toHaveValue("mytool"));
+    choose(readme("글"));
+    await waitFor(() => expect(field("한 줄 소개 필수")).toHaveValue("새 소개"));
+    expect(field("이름 필수")).toHaveValue("mytool");
+    expect(field("이름 필수")).toHaveAccessibleDescription("자동 작성");
+  });
+
   it("멈춘 README 정리가 서버에 남아 있으면 GitHub 쪽에 서버의 까닭을 보여 준다", async () => {
     // README 작업은 이어서 볼 화면이 없어 서버가 작업 ID를 알리지 않는다.
     await open({ "POST /api/imports": [() => errorResponse(409, "IMPORT_IN_PROGRESS")] });
@@ -308,6 +331,24 @@ describe("실패", () => {
     }
     expect(screen.getByText(/오늘 횟수에 들었을 수 있습니다\.$/)).toBeInTheDocument();
     expect(field("이름 필수")).toHaveValue("");
+  });
+
+  it("서버가 붐비면 잠시 뒤 다시 하라고 알리고, 다시 고를 수 있다", async () => {
+    const message = "요청이 많습니다. 잠시 뒤 다시 시도해 주세요.";
+    const busy = { code: "RATE_LIMITED", message, fields: {}, request_id: "req-1" };
+    const { calls } = await open({
+      [POST]: [
+        () => Response.json({ error: busy }, { status: 429, headers: { "Retry-After": "30" } }),
+        () => Response.json(result()),
+      ],
+    });
+    choose(readme());
+    await waitFor(() => expect(live()).toHaveTextContent(message));
+    // 보이는 안내에는 다시 할 수 있는 시각이 붙는다.
+    expect(panel().getByText(/^요청이 많습니다\..+ 이후 다시 시도할 수 있습니다\.$/)).toBeVisible();
+    choose(readme());
+    await waitFor(() => expect(field("이름 필수")).toHaveValue("mytool"));
+    expect(bodies(calls)).toHaveLength(2);
   });
 
   it("로그인이 끝났으면 입력을 남기고 로그인 화면으로 옮긴다", async () => {

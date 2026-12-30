@@ -32,6 +32,9 @@
   끝나면 `succeeded`/`partial`/`failed`로 바꾼다. 마이그레이션 없음.
 - 진행 중인 자동 정리가 있으면 409 `IMPORT_IN_PROGRESS`, 횟수가 없으면 429 `IMPORT_DAILY_LIMIT`. `awaiting_consent` 작업은 취소한다(기존 시작과 같음).
   진행 중인 것이 README 작업이면 409에 `error.details`가 없다. 이어서 볼 화면도 저장된 초안도 없기 때문이다. GitHub 작업이면 지금처럼 `details.import_id`가 있다.
+- 서버 전체에서 동시에 4건까지 처리한다. 자리가 없으면 기다리지 않고 429 `RATE_LIMITED`와 `Retry-After: 30`(초)으로 답한다.
+  문구는 "요청이 많습니다. 잠시 뒤 다시 시도해 주세요.", `fields`는 비어 있다. 작업을 만들지 않으므로 횟수를 쓰지 않고 `awaiting_consent` 작업도 그대로다. 자리는 409와 `IMPORT_DAILY_LIMIT`보다 먼저 확인하고, 관리자도 같다.
+  같은 429인 `IMPORT_DAILY_LIMIT`과는 `code`로 구분한다.
 - 초안은 `import_jobs.draft`에도 저장하지 않는다(`null`). 응답을 받지 못하면 다시 볼 수 없다.
 - 화면에서 요청을 취소해도 서버는 ModelDock의 답이 올 때까지 계속하고, 그동안 새 자동 정리는 409다. 쓴 횟수는 돌려주지 않는다.
 - 기다리는 사이에 회원이 정지되면 401 `UNAUTHENTICATED`, 예상하지 못한 오류는 500 `INTERNAL_ERROR`이고 작업은 `failed`가 된다.

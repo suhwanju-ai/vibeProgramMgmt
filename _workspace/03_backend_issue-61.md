@@ -21,9 +21,15 @@
 - 기다리는 사이에 정지되면 401, 예상하지 못한 오류는 500이고 작업은 `failed`(`INTERNAL_ERROR`)다.
 - 응답의 `draft`에는 `version`, `website_url`이 `null`로 들어 있다.
 
+## 리뷰 반영 (Major 1)
+
+- README 요청은 서버 전체에서 동시에 4건까지다(`README_SLOTS`). 작업을 만들기 전에 기다리지 않고 자리를 잡고, 없으면 429 `RATE_LIMITED`, `Retry-After: 30`으로 답한다. 작업도 횟수도 쓰지 않고 동의 대기 작업도 그대로다. 관리자도 같다.
+- 자리는 성공, 거절, 오류 어느 경우에도 돌려준다.
+- 자리를 409와 하루 횟수보다 먼저 확인한다. 자리가 다 찼으면 진행 중인 작업이 있는 회원도 429를 받는다.
+
 ## 시험
 
-새 파일 `tests/test_readme_draft.py` 74개(respx, 실제 ModelDock 호출 없음). 기존 시험은 고치지 않았다.
+새 파일 `tests/test_readme_draft.py` 76개(respx, 실제 ModelDock 호출 없음). 기존 시험은 고치지 않았다.
 성공과 등록, ModelDock 실패 전부, 입력과 본문 한도, 횟수 공유, 409와 동시 요청, 기다리는 동안 DB 연결 0개, 정지, 작업자와의 간섭, 오류 뒤 정리, 로그에 원문·답·키 없음, 제목 뽑기, 입력 자르기를 본다.
 
 ## 실행한 명령과 결과 (`backend/`, 3399 개발 DB)
@@ -33,13 +39,11 @@
 | `uv run ruff check` | All checks passed! |
 | `uv run ruff format --check` | 91 files already formatted |
 | `uv run mypy` | Success: no issues found in 90 source files |
-| `uv run pytest` | 1506 passed in 250.98s (작업 전 1432) |
-
-전체 시험 뒤에 mypy 오류 하나 때문에 새 시험 파일의 도우미 함수 하나를 고쳤고, 그 파일만 다시 실행했다(74 passed).
+| `uv run pytest` | 1508 passed in 255.75s (작업 전 1432) |
 
 ## 남은 것
 
-- 요청 하나가 ModelDock의 답을 기다리는 동안 서버 스레드 하나를 쓴다(최대 시간 제한의 2배). 회원마다 하나로 막히지만 서버 전체의 한도는 없다. 수십 명이 동시에 쓰면 다른 요청이 늦어질 수 있다.
+- 리뷰 Minor 1(README를 정리하는 중에 앱을 멈추면 종료가 최대 30초 늦어짐)은 고치지 않았다.
 - 앞단 프록시(Caddy)의 응답 제한이 ModelDock 제한 시간보다 짧은지는 확인하지 않았다.
 - 실제 ModelDock과 화면을 이은 확인은 하지 않았다.
 - `PRD.md`, `TRD.md`에는 F25가 없다. 고치지 않았다.
