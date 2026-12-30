@@ -148,9 +148,7 @@ describe("README.md로 초안 만들기", () => {
 
   it.each([
     [".md나 .markdown 파일을 골라 주세요.", readme("글", "README.txt")],
-    ["512KB까지 고를 수 있습니다.", readme("a".repeat(512 * 1024 + 1))],
     ["README 내용이 비어 있습니다.", readme(" \n")],
-    ["README는 100,000자까지 처리할 수 있습니다.", readme("가".repeat(100_001))],
     // CP949의 '가나', BOM이 있는 UTF-16, BOM이 없는 UTF-16
     ["글자가 깨져 읽을 수 없습니다.", readme(new Uint8Array([0xb0, 0xa1, 0xb3, 0xaa]))],
     ["글자가 깨져 읽을 수 없습니다.", readme(new Uint8Array([0xff, 0xfe, 0x23, 0x00]))],
@@ -163,10 +161,17 @@ describe("README.md로 초안 만들기", () => {
     expect(button("README.md 고르기")).toHaveAttribute("aria-disabled", "false");
   });
 
-  it("100,000자와 대문자 확장자는 보낸다", async () => {
+  // 800,000바이트를 넘는 파일은 잘라 읽는다. 한글은 3바이트라 마지막 글자가 반만 남는다.
+  it.each([
+    ["a".repeat(900_000), "a".repeat(200_000)],
+    ["가".repeat(300_000), "가".repeat(200_000)],
+  ])("큰 파일은 앞의 200,000자만 보낸다 %#", async (content, expected) => {
     const { calls } = await open();
-    choose(readme("가".repeat(100_000), "README.MARKDOWN"));
+    choose(readme(content, "README.MARKDOWN"));
     await waitFor(() => expect(bodies(calls)).toHaveLength(1));
+    const [{ readme: sent }] = bodies(calls) as [{ readme: string }];
+    expect(sent.length).toBe(expected.length);
+    expect(sent === expected).toBe(true);
   });
 
   it("UTF-8의 BOM은 빼고 보낸다", async () => {
