@@ -8,7 +8,7 @@ import { isPlainClick, Pagination } from "../../components/Pagination";
 import { RegionError } from "../../components/RegionError";
 import { SelectField } from "../../components/SelectField";
 import { NoticeRegion } from "../../components/StatusNotice";
-import { TextField } from "../../components/TextField";
+import { SearchField } from "../../components/SearchField";
 import { useLastPage } from "../../components/use-last-page";
 import { useListNotice } from "../../components/use-list-notice";
 import { useSlow } from "../../components/use-slow";
@@ -167,24 +167,19 @@ export function MemberList({ adminId }: { adminId: string }) {
       <form
         role="search"
         noValidate
-        className="flex flex-col gap-3 md:max-w-settings md:flex-row md:items-start"
+        className="flex flex-col gap-2 md:flex-row md:items-start"
         onSubmit={(event) => {
           event.preventDefault();
           search.search();
         }}
       >
-        <div className="md:flex-1">
-          <TextField
-            type="search"
-            label="이름 또는 이메일 검색"
-            enterKeyHint="search"
-            autoComplete="off"
-            {...search.inputProps}
-          />
+        <div className="md:max-w-90 md:flex-1">
+          <SearchField label="이름 또는 이메일 검색" {...search.inputProps} />
         </div>
         <div className="md:w-56">
           <SelectField
             label="상태"
+            hideLabel="md"
             value={status}
             onChange={(event) => change({ status: event.target.value as MemberStatus | "" })}
           >

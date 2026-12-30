@@ -1,3 +1,4 @@
+import { PageHeader } from "../components/PageHeader";
 import { PageHeading } from "../components/PageHeading";
 import { Panel } from "../components/Panel";
 import { formatDate } from "../datetime";
@@ -14,10 +15,10 @@ function AccountPanel({ me }: { me: Me }) {
   ];
   return (
     <Panel title="계정 정보">
-      <dl className="flex flex-col gap-4">
+      <dl className="grid gap-4 md:grid-cols-2">
         {items.map(([name, value]) => (
-          <div key={name} className="md:flex md:gap-4">
-            <dt className="shrink-0 text-label text-muted md:w-24">{name}</dt>
+          <div key={name} className="min-w-0">
+            <dt className="text-caption text-muted">{name}</dt>
             <dd className="min-w-0">{value}</dd>
           </div>
         ))}
@@ -33,7 +34,12 @@ export function SettingsPage() {
 
   return (
     <div className="flex max-w-settings flex-col gap-6">
-      <PageHeading screenName="내 설정">내 설정</PageHeading>
+      <PageHeader
+        eyebrow="ACCOUNT SETTINGS"
+        description="GitHub 연결 정보와 계정 정보를 관리합니다."
+      >
+        <PageHeading screenName="내 설정">내 설정</PageHeading>
+      </PageHeader>
       <GithubTokenPanel me={session.me} />
       <AccountPanel me={session.me} />
     </div>

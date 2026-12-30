@@ -1,10 +1,15 @@
 const base =
-  "inline-flex min-h-11 w-full cursor-pointer items-center justify-center rounded-control px-4 text-label transition-colors md:w-auto";
+  "inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-control px-4 text-label transition md:w-auto";
 
 const variants = {
-  primary: "bg-primary text-white hover:bg-primary-hover",
+  primary:
+    "bg-primary text-white shadow-button hover:bg-primary-hover motion-safe:hover:-translate-y-px",
   secondary: "border border-line-strong bg-surface text-ink hover:bg-paper",
   danger: "border border-danger bg-surface text-danger hover:bg-danger-bg",
+  /** 어두운 바탕의 주 버튼 */
+  accent: "bg-accent text-side hover:bg-white",
+  /** 초안을 만드는 버튼 */
+  draft: "bg-draft-button text-draft-button-text hover:bg-side-active",
 };
 
 /** 버튼과 버튼 모양 링크가 같은 모양을 쓴다. */

@@ -7,6 +7,7 @@ import { ErrorScreen } from "../components/ErrorScreen";
 import { useExpectHeading } from "../components/heading-focus";
 import { LoadingScreen } from "../components/LoadingScreen";
 import { MessageScreen } from "../components/MessageScreen";
+import { PageHeader } from "../components/PageHeader";
 import { PageHeading } from "../components/PageHeading";
 import { type Me, useRecheckMember, useSession } from "../features/auth/session";
 import type { FinishedJob } from "../features/imports/compare";
@@ -48,11 +49,19 @@ function Reimport({
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
-        <PageHeading screenName="다시 정리">다시 정리</PageHeading>
-        <p>
-          <bdi>{program.name}</bdi>
-        </p>
-        <p className="text-muted">{githubUrl}</p>
+        <PageHeader
+          eyebrow="GITHUB IMPORT"
+          description={
+            <>
+              <p className="text-ink">
+                <bdi>{program.name}</bdi>
+              </p>
+              <p>{githubUrl}</p>
+            </>
+          }
+        >
+          <PageHeading screenName="다시 정리">다시 정리</PageHeading>
+        </PageHeader>
         <div>
           <Link to={`/programs/${program.id}`} className={textLinkClass}>
             프로그램으로 돌아가기

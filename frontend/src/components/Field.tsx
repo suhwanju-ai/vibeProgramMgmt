@@ -4,6 +4,8 @@ export interface FieldInfo {
   label: string;
   help?: string;
   error?: string;
+  /** 이름을 눈에 보이지 않게 한다. `md`는 768px 이상에서만이다. 고른 값이 스스로 뜻을 전하는 조건에만 쓴다. */
+  hideLabel?: "always" | "md";
   /** 이름 뒤에 `필수`를 쓴다. */
   required?: boolean;
   /** 입력란 아래 오른쪽의 글자 수 */
@@ -27,7 +29,9 @@ interface FieldProps extends FieldInfo {
 }
 
 export const controlClass =
-  "min-h-11 w-full min-w-0 flex-1 rounded-control border border-line-strong bg-surface px-3 text-input aria-invalid:border-danger";
+  "min-h-11 w-full min-w-0 flex-1 rounded-control border border-line-strong bg-surface px-3 text-input placeholder:text-muted aria-invalid:border-danger";
+
+const hiddenLabelClasses = { always: "sr-only", md: "md:sr-only" };
 
 export function RequiredMark() {
   return <span className="ml-1 text-caption font-normal text-muted">필수</span>;
@@ -45,6 +49,7 @@ export function AutoFilledBadge({ id }: { id: string }) {
 /** 이름, 입력 요소, 오류, 도움말을 묶고 서로 연결한다. */
 export function Field({
   label,
+  hideLabel,
   help,
   error,
   required,
@@ -58,7 +63,10 @@ export function Field({
   const helpId = `${id}-help`;
   const errorId = `${id}-error`;
   const labelText = (
-    <label htmlFor={id} className="text-label">
+    <label
+      htmlFor={id}
+      className={`text-label ${hideLabel ? hiddenLabelClasses[hideLabel] : ""}`}
+    >
       {label}
       {required && (
         <>

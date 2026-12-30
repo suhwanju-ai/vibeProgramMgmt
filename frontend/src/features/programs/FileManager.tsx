@@ -176,8 +176,11 @@ export function FileManager({
   const showInstallers = savedType !== "website" || !["", "website"].includes(selectedType);
 
   return (
-    <Panel title="파일" headingRef={headingRef}>
-      <p className="text-muted">파일은 저장 버튼과 관계없이 바로 올라가고 바로 지워집니다.</p>
+    <Panel
+      title="파일"
+      description="파일은 저장 버튼과 관계없이 바로 올라가고 바로 지워집니다."
+      headingRef={headingRef}
+    >
       {isOwner && <StorageUsage storage={storage} />}
       {fileKinds.filter((kind) => kind !== "installer" || showInstallers).map(renderGroup)}
       <p role="status" className="text-success empty:hidden">

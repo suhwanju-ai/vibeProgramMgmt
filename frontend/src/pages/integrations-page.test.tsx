@@ -94,7 +94,7 @@ describe("들어가기와 메뉴", () => {
     expect(router.state.location.search).toBe("?next=%2Fadmin%2Fintegrations");
   });
 
-  it("사이드바의 구분선은 관리자 메뉴 앞에 한 번만 있다", async () => {
+  it("사이드바에서 관리자 메뉴는 다른 묶음에 있다", async () => {
     await open();
     const [sidebar] = screen.getAllByRole("navigation", { name: "주 메뉴" });
     const links = within(sidebar!).getAllByRole("link");
@@ -108,8 +108,9 @@ describe("들어가기와 메뉴", () => {
       "연동과 한도",
     ]);
     expect(links[6]).toHaveAttribute("aria-current", "page");
-    expect(sidebar!.querySelectorAll(".border-t")).toHaveLength(1);
-    expect(links[3]!.parentElement).toHaveClass("border-t");
+    const groups = within(sidebar!).getAllByRole("list");
+    expect(groups.map((group) => within(group).getAllByRole("link").length)).toEqual([3, 4]);
+    expect(within(sidebar!).getByRole("list", { name: "운영 관리" })).toContainElement(links[3]!);
   });
 
   it("아래쪽 탭의 관리 버튼이 목록을 여닫는다", async () => {

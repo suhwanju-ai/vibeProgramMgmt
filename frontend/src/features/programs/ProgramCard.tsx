@@ -3,7 +3,7 @@ import { Link } from "react-router";
 
 import { textLinkClass } from "../../components/button-class";
 import { formatDate } from "../../datetime";
-import { StatusBadge, SuspendedOwnerBadge, VisibilityBadge } from "./badges";
+import { StatusDot, SuspendedOwnerBadge, VisibilityBadge } from "./badges";
 import { type ProgramItem, typeNames } from "./program";
 import { ProgramIcon } from "./ProgramIcon";
 
@@ -32,22 +32,20 @@ export function ProgramCard({
 }: ProgramCardProps) {
   const { tags } = program;
   return (
-    <li className="relative isolate flex min-w-0 flex-col gap-3 rounded-panel border border-line bg-surface p-4 transition-colors hover:border-line-strong">
-      <div className="flex items-start gap-3">
-        <ProgramIcon iconId={program.icon_id} name={program.name} />
-        <div className="min-w-0">
-          <p className="text-caption text-muted">{typeNames[program.type]}</p>
-          <h2 className="text-heading">
-            <Link
-              to={`/programs/${program.id}`}
-              className="after:absolute after:inset-0 after:rounded-panel hover:text-primary"
-            >
-              <bdi>{program.name}</bdi>
-            </Link>
-          </h2>
-        </div>
+    <li className="relative isolate flex min-w-0 flex-col gap-3 rounded-panel border border-line bg-surface p-4 transition hover:shadow-card motion-safe:hover:-translate-y-0.5 md:p-4.5">
+      <ProgramIcon iconId={program.icon_id} name={program.name} />
+      <div>
+        <p className="text-caption text-muted">{typeNames[program.type]}</p>
+        <h2 className="text-heading">
+          <Link
+            to={`/programs/${program.id}`}
+            className="after:absolute after:inset-0 after:rounded-panel hover:text-primary"
+          >
+            <bdi>{program.name}</bdi>
+          </Link>
+        </h2>
       </div>
-      <p>
+      <p className="text-label font-normal text-muted">
         <bdi>{program.summary}</bdi>
       </p>
       {tags.length > 0 && (
@@ -56,10 +54,10 @@ export function ProgramCard({
             <li key={tag} className="min-w-0">
               <Link
                 to={tagPath(tag)}
-                className="group relative z-1 inline-flex min-h-11 min-w-11 items-center text-caption text-primary"
+                className="group relative z-1 inline-flex min-h-11 min-w-11 items-center font-mono text-caption text-muted"
                 onClick={(event) => onTagClick(event, tag)}
               >
-                <bdi className="min-w-0 rounded-control bg-paper px-2 py-1 group-hover:underline">
+                <bdi className="min-w-0 rounded-control bg-tile px-2 py-1 group-hover:text-primary group-hover:underline">
                   {tag}
                 </bdi>
               </Link>
@@ -70,9 +68,9 @@ export function ProgramCard({
           )}
         </ul>
       )}
-      <div className="mt-auto flex flex-col gap-3">
-        <p className="flex flex-wrap gap-2">
-          <StatusBadge status={program.status} />
+      <div className="mt-auto flex flex-col gap-2 border-t border-line pt-3">
+        <p className="flex flex-wrap items-center justify-between gap-2">
+          <StatusDot status={program.status} />
           {showVisibility && <VisibilityBadge visibility={program.visibility} />}
           {!mine && program.owner.suspended && <SuspendedOwnerBadge />}
         </p>

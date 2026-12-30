@@ -1,4 +1,4 @@
-import { PageHeading } from "../components/PageHeading";
+import { AdminHeader } from "../features/admin/AdminHeader";
 import { MemberList } from "../features/admin/MemberList";
 import { useRecheckMember, useSession } from "../features/auth/session";
 
@@ -10,7 +10,10 @@ export function MembersPage() {
   if (session.status !== "member") return null;
   return (
     <div className="flex flex-col gap-6">
-      <PageHeading screenName="회원 관리">회원 관리</PageHeading>
+      <AdminHeader
+        title="회원 관리"
+        description="가입을 승인하고 회원의 상태를 관리합니다."
+      />
       <MemberList adminId={session.me.id} />
     </div>
   );

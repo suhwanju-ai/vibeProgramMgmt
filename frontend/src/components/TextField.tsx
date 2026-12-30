@@ -10,6 +10,7 @@ export interface TextFieldProps
 
 export function TextField({
   label,
+  hideLabel,
   help,
   error,
   required,
@@ -21,6 +22,7 @@ export function TextField({
   return (
     <Field
       label={label}
+      hideLabel={hideLabel}
       help={help}
       error={error}
       required={required}

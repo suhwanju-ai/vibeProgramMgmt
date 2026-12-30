@@ -135,13 +135,15 @@ describe("화면을 연 뒤 회원으로 강등되었을 때", () => {
 });
 
 describe("목록", () => {
-  it("이름, 순서, 관리 버튼을 표로 보여 준다", async () => {
-    await openList();
+  it("이름, 프로그램 수, 순서, 관리 버튼을 표로 보여 준다", async () => {
+    await openList({ [COUNT]: [() => Response.json({ items: [], total: 32, page: 1, size: 1 })] });
     expect(screen.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
       "이름",
+      "등록 프로그램",
       "순서",
       "관리",
     ]);
+    expect(await screen.findByRole("cell", { name: /32개/ })).toBeInTheDocument();
     expect(rows()).toEqual(["유틸리티", "업무"]);
     expect(button("업무 수정")).toBeInTheDocument();
     expect(button("업무 삭제")).toBeInTheDocument();

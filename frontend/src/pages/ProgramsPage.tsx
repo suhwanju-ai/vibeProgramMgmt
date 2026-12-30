@@ -2,9 +2,12 @@ import { Link, useLocation } from "react-router";
 
 import { buttonClass } from "../components/button-class";
 import { ErrorScreen } from "../components/ErrorScreen";
+import { Icon } from "../components/Icon";
+import { PageHeader } from "../components/PageHeader";
 import { PageHeading } from "../components/PageHeading";
 import { StatusNotice } from "../components/StatusNotice";
 import { useRecheckMember, useSession } from "../features/auth/session";
+import { CatalogStats } from "../features/programs/CatalogStats";
 import { ProgramList } from "../features/programs/ProgramList";
 import { usePageNotice } from "../page-notice";
 
@@ -24,20 +27,26 @@ export function ProgramsPage() {
   const isMember = session.status === "member";
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-4 md:flex-row md:flex-wrap md:items-center md:justify-between">
+      <PageHeader
+        eyebrow="DISCOVER · PROGRAM LIBRARY"
+        description={
+          isMember
+            ? "사람들이 만든 웹사이트, 프로그램, 앱을 한곳에서 찾아보세요."
+            : "웹사이트, 로컬 프로그램, 앱을 찾아보세요. 로그인하면 회원 공개 프로그램도 볼 수 있습니다."
+        }
+        action={
+          isMember && (
+            <Link to="/programs/new" className={buttonClass("primary")}>
+              <Icon name="plus" className="size-4.5" />
+              프로그램 등록
+            </Link>
+          )
+        }
+      >
         <PageHeading screenName="프로그램">프로그램</PageHeading>
-        {isMember ? (
-          <Link to="/programs/new" className={buttonClass("primary")}>
-            프로그램 등록
-          </Link>
-        ) : (
-          <p className="text-muted md:basis-full">
-            웹사이트, 로컬 프로그램, 앱을 찾아보세요. 로그인하면 회원 공개 프로그램도 볼 수
-            있습니다.
-          </p>
-        )}
-      </div>
+      </PageHeader>
       {notice && <StatusNotice tone={notice.tone}>{notice.message}</StatusNotice>}
+      <CatalogStats isMember={isMember} />
       {/* 사람이 바뀌면 새로 만들어 이전 사람의 카드와 입력하던 글을 남기지 않는다. */}
       <ProgramList
         key={isMember ? session.me.id : "visitor"}

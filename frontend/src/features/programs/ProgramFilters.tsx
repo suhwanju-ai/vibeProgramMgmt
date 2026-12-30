@@ -1,4 +1,4 @@
-import { type Ref, useId, useRef, useState } from "react";
+import { type ReactNode, type Ref, useId, useRef, useState } from "react";
 
 import { textLinkClass } from "../../components/button-class";
 import { SelectField } from "../../components/SelectField";
@@ -44,6 +44,8 @@ function TagField({ tags, problem, onProblem, onChange, inputRef }: TagFieldProp
     <TextField
       ref={inputRef}
       label="태그"
+      hideLabel="md"
+      placeholder="태그"
       help="태그 이름 전체를 입력해 주세요. 여러 개면 모두 가진 프로그램만 나옵니다."
       error={problem}
       value={draft}
@@ -72,8 +74,12 @@ function TagField({ tags, problem, onProblem, onChange, inputRef }: TagFieldProp
   );
 }
 
+const selectWidth = "md:w-32";
+
 interface ProgramFiltersProps extends Omit<TagFieldProps, "tags" | "inputRef"> {
   scope: ListScope;
+  /** 맨 앞에 놓는 검색란 */
+  search: ReactNode;
   conditions: Conditions;
   tagInputRef: Ref<HTMLInputElement>;
   /** 768px 미만에서만 접힌다. */
@@ -83,6 +89,7 @@ interface ProgramFiltersProps extends Omit<TagFieldProps, "tags" | "inputRef"> {
 
 export function ProgramFilters({
   scope,
+  search,
   conditions,
   open,
   onOpenChange,
@@ -95,12 +102,13 @@ export function ProgramFilters({
   const count = [type, status, visibility, category_id].filter(Boolean).length + tags.length;
 
   return (
-    // 펼치면 정렬은 조건 아래로 내려간다. 보이는 순서와 초점 순서가 늘 같다.
-    <div className="flex flex-wrap items-end gap-3 md:items-start">
+    // 접었다 펴도 보이는 순서와 초점 순서가 늘 같다. 태그는 도움말이 길어 줄을 따로 쓴다.
+    <div className="flex flex-wrap items-end gap-2 md:items-start">
+      <div className="basis-full md:max-w-90 md:min-w-52 md:flex-1 md:basis-0">{search}</div>
       <button
         type="button"
         aria-expanded={open}
-        aria-controls={panelId}
+        aria-controls={`${panelId} ${panelId}-tags`}
         className="min-h-11 flex-1 cursor-pointer rounded-control border border-line-strong bg-surface px-3 text-label transition-colors hover:bg-paper md:hidden"
         onClick={() => onOpenChange(!open)}
       >
@@ -110,9 +118,10 @@ export function ProgramFilters({
         id={panelId}
         className={`${open ? "flex" : "hidden"} basis-full flex-col gap-3 md:contents`}
       >
-        <div className="md:w-36">
+        <div className={selectWidth}>
           <SelectField
             label="종류"
+            hideLabel="md"
             value={type}
             onChange={(event) => onChange({ type: event.target.value as ProgramType | "" })}
           >
@@ -124,9 +133,10 @@ export function ProgramFilters({
             ))}
           </SelectField>
         </div>
-        <div className="md:w-36">
+        <div className={selectWidth}>
           <SelectField
             label="상태"
+            hideLabel="md"
             value={status}
             onChange={(event) => onChange({ status: event.target.value as ProgramStatus | "" })}
           >
@@ -139,9 +149,10 @@ export function ProgramFilters({
           </SelectField>
         </div>
         {scope === "mine" && (
-          <div className="md:w-36">
+          <div className="md:w-38">
             <SelectField
               label="공개 범위"
+              hideLabel="md"
               value={visibility}
               onChange={(event) =>
                 onChange({ visibility: event.target.value as Visibility | "" })
@@ -156,26 +167,33 @@ export function ProgramFilters({
             </SelectField>
           </div>
         )}
-        <div className="md:w-36">
+        <div className={selectWidth}>
           <CategorySelect
+            hideLabel="md"
             value={category_id}
             emptyLabel="모든 분류"
             onChange={(id) => onChange({ category_id: id })}
           />
         </div>
-        <div className="md:min-w-60 md:flex-1">
-          <TagField tags={tags} onChange={onChange} inputRef={tagInputRef} {...tagProps} />
-        </div>
       </div>
-      <div className="min-w-0 flex-1 md:w-36 md:flex-none">
+      <div className="min-w-0 flex-1 md:ml-auto md:w-36 md:flex-none">
         <SelectField
           label="정렬"
+          hideLabel="md"
           value={conditions.sort}
           onChange={(event) => onChange({ sort: event.target.value as Conditions["sort"] })}
         >
           <option value="updated">최근 수정순</option>
           <option value="name">이름순</option>
         </SelectField>
+      </div>
+      <div
+        id={`${panelId}-tags`}
+        className={`${open ? "block" : "hidden"} basis-full md:block`}
+      >
+        <div className="md:max-w-120">
+          <TagField tags={tags} onChange={onChange} inputRef={tagInputRef} {...tagProps} />
+        </div>
       </div>
     </div>
   );

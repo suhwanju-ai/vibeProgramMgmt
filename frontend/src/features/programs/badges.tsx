@@ -8,7 +8,23 @@ const statusClasses: Record<ProgramStatus, string> = {
 
 export function StatusBadge({ status }: { status: ProgramStatus }) {
   return (
-    <span className={`rounded-control px-3 py-1 text-label ${statusClasses[status]}`}>
+    <span className={`inline-block rounded-control px-3 py-1 text-caption ${statusClasses[status]}`}>
+      {statusNames[status]}
+    </span>
+  );
+}
+
+const dotClasses: Record<ProgramStatus, string> = {
+  developing: "bg-dot-developing",
+  operating: "bg-dot-operating",
+  stopped: "bg-dot-stopped",
+};
+
+/** 카드에서 쓰는 가벼운 상태 표시 */
+export function StatusDot({ status }: { status: ProgramStatus }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 text-caption text-muted">
+      <span aria-hidden="true" className={`size-1.5 rounded-full ${dotClasses[status]}`} />
       {statusNames[status]}
     </span>
   );
@@ -17,7 +33,7 @@ export function StatusBadge({ status }: { status: ProgramStatus }) {
 /** 공개 범위와 관계없이 관리자만 볼 수 있다. 관리자가 아니면 서버가 `owner.suspended`를 늘 `false`로 준다. */
 export function SuspendedOwnerBadge() {
   return (
-    <span className="inline-block rounded-control bg-warning-bg px-3 py-1 text-label text-warning">
+    <span className="inline-block rounded-control bg-warning-bg px-3 py-1 text-caption text-warning">
       정지된 회원 · 관리자만 볼 수 있음
     </span>
   );
@@ -26,7 +42,7 @@ export function SuspendedOwnerBadge() {
 /** 방문자에게는 모두 전체 공개이므로 로그인한 사람에게만 보여 준다. */
 export function VisibilityBadge({ visibility }: { visibility: Visibility }) {
   return (
-    <span className="rounded-control border border-line-strong px-3 py-1 text-label">
+    <span className="inline-block rounded-control bg-tile px-3 py-1 text-caption text-muted">
       {visibilityNames[visibility]}
     </span>
   );

@@ -11,13 +11,23 @@ export function Brand({ inverted = false }: { inverted?: boolean }) {
     >
       <span
         aria-hidden="true"
-        className={`grid size-8 shrink-0 place-items-center rounded-control text-label ${
+        className={`grid size-8.5 shrink-0 place-items-center rounded-control text-label ${
           inverted ? "bg-accent text-side" : "bg-side text-accent"
         }`}
       >
         W
       </span>
-      {PORTAL_NAME}
+      <span className="leading-tight">
+        {PORTAL_NAME}
+        {inverted && (
+          <span
+            aria-hidden="true"
+            className="block font-mono text-caption font-normal tracking-wide text-side-label"
+          >
+            PROGRAM LIBRARY
+          </span>
+        )}
+      </span>
     </Link>
   );
 }

@@ -32,8 +32,7 @@ export function FilePicker({
   const rejected = picks.filter(({ kind, problem }) => problem && kinds.includes(kind));
 
   return (
-    <Panel title="파일">
-      <p className="text-muted">파일은 프로그램을 등록한 다음 차례로 올립니다.</p>
+    <Panel title="파일" description="파일은 프로그램을 등록한 다음 차례로 올립니다.">
       {kinds.map((kind) => {
         const mine = picks.filter((pick) => pick.kind === kind);
         return (

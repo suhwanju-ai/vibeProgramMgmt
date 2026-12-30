@@ -1,10 +1,12 @@
+import { useQuery } from "@tanstack/react-query";
 import type { Ref } from "react";
 import { Link } from "react-router";
 
 import { buttonClass, textLinkClass } from "../../components/button-class";
 import { formatDate } from "../../datetime";
 import { roleNames } from "../auth/session";
-import { programsPath } from "../programs/conditions";
+import { programsPath, toSearch } from "../programs/conditions";
+import { programCountQuery } from "../programs/program";
 import { describeMember, type Member, type MemberStatus, memberStatusNames } from "./members";
 import type { StatusAction } from "./MemberStatusDialog";
 
@@ -44,20 +46,23 @@ interface MemberTableProps {
  */
 export function MemberTable({ members, adminId, onAction, ref }: MemberTableProps) {
   return (
-    <div className="rounded-panel border border-line bg-surface px-4 lg:pt-4">
+    <div className="rounded-panel border border-line bg-surface px-4 lg:px-0">
       <table ref={ref} role="table" aria-label="회원" className="block w-full lg:table lg:table-fixed">
         <thead role="rowgroup" className="sr-only lg:not-sr-only">
-          <tr role="row" className="text-left text-label text-muted">
-            <th role="columnheader" scope="col" className="pb-2">
+          <tr role="row" className="text-left text-caption text-muted lg:bg-table-head">
+            <th role="columnheader" scope="col" className="rounded-tl-panel p-3 lg:pl-4">
               회원
             </th>
-            <th role="columnheader" scope="col" className="pb-2 lg:w-36">
+            <th role="columnheader" scope="col" className="p-3 lg:w-35">
               가입일
             </th>
-            <th role="columnheader" scope="col" className="pb-2 lg:w-24">
+            <th role="columnheader" scope="col" className="p-3 lg:hidden xl:table-cell xl:w-24">
+              프로그램
+            </th>
+            <th role="columnheader" scope="col" className="p-3 lg:w-27">
               상태
             </th>
-            <th role="columnheader" scope="col" className="pb-2 lg:w-74">
+            <th role="columnheader" scope="col" className="rounded-tr-panel p-3 lg:w-78">
               관리
             </th>
           </tr>
@@ -77,15 +82,28 @@ export function MemberTable({ members, adminId, onAction, ref }: MemberTableProp
   );
 }
 
+/** 이 회원이 등록한 프로그램 수. 받지 못하면 비워 둔다. */
+function OwnedCount({ memberId }: { memberId: string }) {
+  const { data } = useQuery(programCountQuery(toSearch({ owner_id: memberId })));
+  if (data === undefined) return null;
+  return (
+    <>
+      <span aria-hidden="true" className="xl:hidden">
+        · 프로그램{" "}
+      </span>
+      {data.toLocaleString("ko-KR")}개
+    </>
+  );
+}
+
 interface MemberRowProps {
   member: Member;
   isSelf: boolean;
   onAction: (action: MemberAction) => void;
 }
 
-const tagClass = "rounded-control border border-line-strong px-2 text-caption";
-const cellClass = "block lg:table-cell lg:py-3 lg:align-middle";
-const textCellClass = `${cellClass} lg:pr-4`;
+const tagClass = "rounded-control bg-tile px-2 text-caption text-muted";
+const cellClass = "block lg:table-cell lg:p-3 lg:align-middle lg:first:pl-4";
 
 function MemberRow({ member, isSelf, onAction }: MemberRowProps) {
   const { id, name, email, role, status, created_at } = member;
@@ -96,7 +114,7 @@ function MemberRow({ member, isSelf, onAction }: MemberRowProps) {
       role="row"
       className="flex flex-wrap items-center gap-x-2 border-t border-line py-4 first:border-t-0 lg:table-row lg:first:border-t"
     >
-      <td role="cell" className={`order-1 min-w-0 basis-full ${textCellClass}`}>
+      <td role="cell" className={`order-1 min-w-0 basis-full ${cellClass}`}>
         <p className="flex flex-wrap items-center gap-x-2">
           <span
             tabIndex={-1}
@@ -111,15 +129,22 @@ function MemberRow({ member, isSelf, onAction }: MemberRowProps) {
         </p>
         <p className="text-muted">{email}</p>
       </td>
-      <td role="cell" className={`order-3 mt-2 text-muted lg:mt-0 lg:text-ink ${textCellClass}`}>
+      <td role="cell" className={`order-3 mt-2 text-muted lg:mt-0 lg:text-ink ${cellClass}`}>
         <span aria-hidden="true" className="lg:hidden">
           ·{" "}
         </span>
         {formatDate(created_at)}
         <span className="lg:hidden"> 가입</span>
       </td>
-      <td role="cell" className={`order-2 mt-2 lg:mt-0 ${textCellClass}`}>
-        <span className={`inline-block rounded-control px-3 py-1 text-label ${statusClasses[status]}`}>
+      {/* 1080~1279px에는 자리가 없어 `프로그램 보기`에서 확인한다. */}
+      <td
+        role="cell"
+        className="order-3 mt-2 text-muted max-lg:empty:hidden lg:hidden xl:table-cell xl:p-3 xl:align-middle xl:text-ink"
+      >
+        {status !== "pending" && <OwnedCount memberId={id} />}
+      </td>
+      <td role="cell" className={`order-2 mt-2 lg:mt-0 ${cellClass}`}>
+        <span className={`inline-block rounded-control px-3 py-1 text-caption ${statusClasses[status]}`}>
           {memberStatusNames[status]}
         </span>
       </td>

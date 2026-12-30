@@ -6,6 +6,7 @@ import { type FillReport, listLabels } from "./fill";
 import type { ImportJob } from "./import-job";
 import {
   announcePending,
+  draftBoxClass,
   type ImportTexts,
   IntegrationsLink,
   Notice,
@@ -117,21 +118,25 @@ export function ImportPanel({ importer, children }: ImportPanelProps) {
   const { view, headingRef, panelProps } = importer;
   return (
     <div {...panelProps}>
-      <Panel title="GitHub로 초안 만들기" headingRef={headingRef}>
-        <p className="text-muted">
-          저장소를 읽어 빈 항목을 채웁니다. 등록하기 전에는 저장되지 않습니다.
-        </p>
-        {children}
-        <StartRow
-          importer={importer}
-          texts={texts}
-          onStart={importer.start}
-          blocked={
-            importer.readme.waiting
-              ? "README.md를 정리하고 있습니다. 끝난 뒤에 시작할 수 있습니다."
-              : undefined
-          }
-        />
+      <Panel
+        title="GitHub로 초안 만들기"
+        description="저장소를 읽어 빈 항목을 채웁니다. 등록하기 전에는 저장되지 않습니다."
+        headingRef={headingRef}
+      >
+        <div className={draftBoxClass}>
+          <StartRow
+            importer={importer}
+            texts={texts}
+            onStart={importer.start}
+            blocked={
+              importer.readme.waiting
+                ? "README.md를 정리하고 있습니다. 끝난 뒤에 시작할 수 있습니다."
+                : undefined
+            }
+          >
+            {children}
+          </StartRow>
+        </div>
         {/* 보이는 글과 따로 두어 단계가 바뀔 때만 한 번 읽히게 한다. */}
         <p role="status" className="sr-only">
           {announce(view)}

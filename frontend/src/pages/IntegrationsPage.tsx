@@ -6,8 +6,8 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ErrorScreen } from "../components/ErrorScreen";
 import { useExpectHeading } from "../components/heading-focus";
 import { LoadingScreen } from "../components/LoadingScreen";
-import { PageHeading } from "../components/PageHeading";
 import { Panel } from "../components/Panel";
+import { AdminHeader } from "../features/admin/AdminHeader";
 import { type Integrations, integrationsQuery } from "../features/admin/integrations";
 import { LimitsForm } from "../features/admin/LimitsForm";
 import { ModelDockForm } from "../features/admin/ModelDockForm";
@@ -39,14 +39,19 @@ function IntegrationsForms({ memberId, settings }: { memberId: string; settings:
   }, []);
 
   return (
-    <div className="flex max-w-settings flex-col gap-6">
-      <PageHeading screenName="연동과 한도 설정">연동과 한도 설정</PageHeading>
-      <Panel title="ModelDock 연결">
-        <ModelDockForm ref={modelDockRef} memberId={memberId} settings={settings.modeldock} />
-      </Panel>
-      <Panel title="사용 한도">
-        <LimitsForm ref={limitsRef} memberId={memberId} settings={settings.limits} />
-      </Panel>
+    <div className="flex flex-col gap-6">
+      <AdminHeader
+        title="연동과 한도 설정"
+        description="자동 정리에 쓰는 ModelDock과 회원의 사용 한도를 정합니다."
+      />
+      <div className="flex max-w-settings flex-col gap-4">
+        <Panel title="ModelDock 연결">
+          <ModelDockForm ref={modelDockRef} memberId={memberId} settings={settings.modeldock} />
+        </Panel>
+        <Panel title="사용 한도">
+          <LimitsForm ref={limitsRef} memberId={memberId} settings={settings.limits} />
+        </Panel>
+      </div>
       {blocker.state === "blocked" && (
         <ConfirmDialog
           title="저장하지 않고 나갈까요?"

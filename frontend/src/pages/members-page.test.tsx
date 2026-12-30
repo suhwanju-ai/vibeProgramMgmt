@@ -107,6 +107,14 @@ describe("목록", () => {
     ).toHaveAttribute("href", `/admin/programs?owner_id=${sua.id}`);
   });
 
+  it("승인된 회원에게만 등록한 프로그램 수를 보여 준다", async () => {
+    await openTable({
+      [`GET /api/programs?owner_id=${sua.id}&size=1`]: [page([], { total: 5, size: 1 })],
+    });
+    expect(await within(row("이수아")).findByRole("cell", { name: /5개/ })).toBeInTheDocument();
+    expect(row("박지민")).not.toHaveTextContent("개");
+  });
+
   it("승인 대기 안내를 누르면 그 조건으로 가고 안내가 사라진다", async () => {
     const { router } = await openTable({
       [PENDING_COUNT]: [page([jimin], { size: 1 })],

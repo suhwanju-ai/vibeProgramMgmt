@@ -2,8 +2,16 @@ import { useId, useRef } from "react";
 
 import { describeError, isOutcomeUnknown } from "../../api/errors";
 import { buttonClass } from "../../components/button-class";
+import { Icon } from "../../components/Icon";
 import { Panel } from "../../components/Panel";
-import { ErrorNotice, IntegrationsLink, Notice, ProgressLine, RetryButton } from "./ImportOutcome";
+import {
+  draftBoxClass,
+  ErrorNotice,
+  IntegrationsLink,
+  Notice,
+  ProgressLine,
+  RetryButton,
+} from "./ImportOutcome";
 import { Report, StatusLine } from "./ImportPanel";
 import { README_RULES, readmeAccept } from "./readme-draft";
 import type { ProgramImport } from "./use-import";
@@ -111,15 +119,15 @@ export function ReadmePanel({ importer }: { importer: ProgramImport }) {
 
   return (
     <div {...readme.panelProps}>
-      <Panel title="README.md로 초안 만들기" headingRef={readme.headingRef}>
-        <p className="text-muted">
-          README.md 파일을 관리자가 설정한 ModelDock 서버로 보내 빈 항목을 채웁니다. 포털은 파일을
-          저장하지 않습니다.
-        </p>
+      <Panel
+        title="README.md로 초안 만들기"
+        description="README.md 파일을 관리자가 설정한 ModelDock 서버로 보내 빈 항목을 채웁니다. 포털은 파일을 저장하지 않습니다."
+        headingRef={readme.headingRef}
+      >
         {unavailable ? (
           <p>지금은 README.md로 초안을 만들 수 없습니다. 직접 입력해 등록해 주세요.</p>
         ) : (
-          <div className="flex flex-col gap-1">
+          <div className={`flex flex-col gap-2 ${draftBoxClass}`}>
             <input
               ref={inputRef}
               type="file"
@@ -139,11 +147,12 @@ export function ReadmePanel({ importer }: { importer: ProgramImport }) {
                 type="button"
                 aria-disabled={isDisabled}
                 aria-describedby={`${id}-help`}
-                className={`${buttonClass("secondary")} aria-disabled:cursor-default aria-disabled:opacity-70`}
+                className={`${buttonClass("draft")} aria-disabled:cursor-default aria-disabled:opacity-70`}
                 onClick={() => {
                   if (!isDisabled) inputRef.current!.click();
                 }}
               >
+                <Icon name="spark" className="size-4" />
                 {readme.waiting ? "README.md 정리 중…" : "README.md 고르기"}
               </button>
             </div>

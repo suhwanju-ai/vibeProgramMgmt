@@ -998,7 +998,7 @@ it("수정 화면에는 자동 정리가 없고 주소가 제자리에 있다", 
   renderApp(`/programs/${program.id}/edit?import=${ID}`);
   await screen.findByRole("heading", { level: 1, name: "프로그램 수정" });
   expect(screen.queryByRole("button", { name: "자동 정리" })).not.toBeInTheDocument();
-  const details = within(screen.getByRole("region", { name: "분류와 추가 정보" }));
+  const details = within(screen.getByRole("region", { name: "소개와 사용 정보" }));
   expect(details.getByRole("textbox", { name: "GitHub 주소" })).toBeInTheDocument();
 });
 
