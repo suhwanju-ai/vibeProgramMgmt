@@ -52,8 +52,7 @@ MODELDOCK = {
 LIMITS = {"import_daily_limit": 20, "storage_user_quota_bytes": 2 * 1024**3}
 NO_KEY = {"registered": False, "last4": None, "updated_at": None}
 KEY_REQUIRED = "주소를 바꾸려면 API 키를 다시 입력해 주세요."
-BAD_URL = "https://로 시작하는 ModelDock 서버 주소를 입력해 주세요."
-HTTP_ONLY_INTERNAL = "http는 내부 주소에만 쓸 수 있습니다. https 주소를 입력해 주세요."
+BAD_URL = "http:// 또는 https://로 시작하는 ModelDock 서버 주소를 입력해 주세요."
 BAD_KEY = "API 키 형식이 올바르지 않습니다. 공백 없이 전체를 붙여 넣어 주세요."
 GENERIC = "입력값이 올바르지 않습니다."
 REPLY = {"choices": [{"message": {"content": "확인"}, "finish_reason": "stop"}]}
@@ -268,6 +267,11 @@ def test_group_items_are_required(client: TestClient) -> None:
         ("http://[::1]:8000", "http://[::1]:8000"),
         ("http://[fd00::1]", "http://[fd00::1]"),
         ("http://[::ffff:10.0.0.1]", "http://[::ffff:10.0.0.1]"),
+        # http는 외부 주소에도 쓸 수 있다.
+        ("http://ModelDock.Example.com:80/v1", "http://modeldock.example.com"),
+        ("http://8.8.8.8:8000", "http://8.8.8.8:8000"),
+        ("http://172.32.0.1", "http://172.32.0.1"),
+        ("http://[2001:db8::1]:8000", "http://[2001:db8::1]:8000"),
     ],
 )
 def test_allowed_urls(client: TestClient, raw: str, expected: str) -> None:
@@ -312,6 +316,10 @@ def test_allowed_urls(client: TestClient, raw: str, expected: str) -> None:
         "https://xn--.invalid",
         "http://xn--a",
         "https://2852039166",
+        "http://2852039166",
+        "http://0xa9fea9fe",
+        "http://169.254.43518",
+        "http://134744072",
         "https://0xa9fea9fe",
         "https://169.254.43518",
         "http://0.0.0.0",
@@ -323,25 +331,6 @@ def test_allowed_urls(client: TestClient, raw: str, expected: str) -> None:
 def test_rejected_urls(client: TestClient, url: str) -> None:
     assert_invalid(save(client, base_url=url), base_url=BAD_URL)
     assert_invalid(probe(client, base_url=url), base_url=BAD_URL)
-
-
-@pytest.mark.parametrize(
-    "host",
-    [
-        "modeldock.example.com",
-        "8.8.8.8",
-        "172.32.0.1",
-        "192.0.2.1",
-        "[2001:db8::1]",
-        "[::ffff:8.8.8.8]",
-        "134744072",
-        "0x8080808",
-        "8.525320",
-        "localhost.example.com",
-    ],
-)
-def test_http_is_only_for_internal_hosts(client: TestClient, host: str) -> None:
-    assert_invalid(save(client, base_url=f"http://{host}"), base_url=HTTP_ONLY_INTERNAL)
 
 
 # --- 키와 주소 ---

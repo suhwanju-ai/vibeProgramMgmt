@@ -284,7 +284,7 @@ export function ModelDockForm({ memberId, settings, ref }: ModelDockFormProps) {
         {showAlert && <FormAlert key={save.submittedAt} error={save.error} />}
         <TextField
           label="ModelDock 주소"
-          help="예: https://modeldock.example.com. http는 내부 주소에만 쓸 수 있습니다."
+          help="예: https://modeldock.example.com. http는 API 키와 저장소 내용이 암호화되지 않고 전송됩니다."
           type="url"
           inputMode="url"
           autoCapitalize="none"

@@ -310,28 +310,13 @@ SortOrder = Annotated[int, BeforeValidator(_check_sort_order)]
 
 # --- ModelDock 연결과 한도 (3단계 계약 3장) ---
 
-MODELDOCK_URL_MESSAGE = "https://로 시작하는 ModelDock 서버 주소를 입력해 주세요."
-MODELDOCK_HTTP_MESSAGE = "http는 내부 주소에만 쓸 수 있습니다. https 주소를 입력해 주세요."
+MODELDOCK_URL_MESSAGE = "http:// 또는 https://로 시작하는 ModelDock 서버 주소를 입력해 주세요."
 # 이름은 글자, 숫자, "-", "_"로 된 마디다. 국제 도메인은 xn-- 형식으로 받는다.
 HOST_NAME = re.compile(r"[a-z0-9_-]+(\.[a-z0-9_-]+)*")
 # 마지막 마디가 숫자면 IP로 해석될 수 있다. 예: 134744072, 0x8080808, 127.1
 NUMERIC_HOST = re.compile(r"(.*\.)?([0-9]+|0x[0-9a-f]*)")
 MODELDOCK_PATH = re.compile(r"[A-Za-z0-9._~!$&'()*+,;=:@%/-]*")
 MODELDOCK_KEY_PATTERN = re.compile(r"[\x21-\x7E]{1,512}")
-INTERNAL_NAMES = ("localhost", "host.docker.internal")
-# `is_private`는 링크 로컬과 문서용 대역도 참이라 쓰지 않는다.
-INTERNAL_NETWORKS = [
-    ip_network(network)
-    for network in (
-        "127.0.0.0/8",
-        "10.0.0.0/8",
-        "172.16.0.0/12",
-        "192.168.0.0/16",
-        "::1/128",
-        "fc00::/7",
-    )
-]
-
 # 끝 32비트에 IPv4를 담는 대역: IPv4 호환 주소, NAT64
 IPV4_SUFFIX_NETWORKS = [ip_network("::/96"), ip_network("64:ff9b::/96")]
 
@@ -370,7 +355,7 @@ def _is_resolvable(host: str) -> bool:
 
 
 def _check_modeldock_url(value: str | None) -> str | None:
-    """`https://호스트[:포트][/경로]`로 정리한다. 저장된 주소와 글자 그대로 비교한다.
+    """`http(s)://호스트[:포트][/경로]`로 정리한다. 저장된 주소와 글자 그대로 비교한다.
 
     이름을 DNS로 찾아보지 않는다. 찾아본 뒤에 가리키는 곳이 바뀔 수 있어 막지 못한다.
     """
@@ -399,16 +384,10 @@ def _check_modeldock_url(value: str | None) -> str | None:
     if address:
         if _is_link_local(address) or address.is_unspecified or address.is_multicast:
             raise bad_url
-        internal = any(address in network for network in INTERNAL_NETWORKS)
     elif not HOST_NAME.fullmatch(host) or not _is_resolvable(host):
         raise bad_url
-    else:
-        numeric = NUMERIC_HOST.fullmatch(host) is not None
-        if numeric and parts.scheme == "https":  # 링크 로컬 주소를 숫자로 써서 피할 수 있다.
-            raise bad_url
-        internal = not numeric and ("." not in host or host in INTERNAL_NAMES)
-    if parts.scheme == "http" and not internal:
-        raise FieldError(MODELDOCK_HTTP_MESSAGE)
+    elif NUMERIC_HOST.fullmatch(host):  # 링크 로컬 주소를 숫자로 써서 피할 수 있다.
+        raise bad_url
 
     if ":" in host:
         host = f"[{ip_address(host)}]"

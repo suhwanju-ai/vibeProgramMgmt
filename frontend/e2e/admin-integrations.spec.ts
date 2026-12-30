@@ -149,11 +149,11 @@ test("ModelDock을 시험하고 저장하며, 다른 주소에는 키를 다시 
     expect(stored.modeldock).toMatchObject({ base_url: null, api_key: { registered: false } });
   });
 
-  await test.step("http는 내부 주소에만 저장한다", async () => {
-    await address.fill("http://modeldock.example.com");
+  await test.step("링크 로컬 주소는 저장하지 않는다", async () => {
+    await address.fill("http://169.254.169.254");
     await button(page, "ModelDock 연결 저장").click();
     await expect(
-      page.getByText("오류: http는 내부 주소에만 쓸 수 있습니다. https 주소를 입력해 주세요."),
+      page.getByText("오류: http:// 또는 https://로 시작하는 ModelDock 서버 주소를 입력해 주세요."),
     ).toBeVisible();
     await expect(address).toBeFocused();
     await expect(key).toHaveValue(KEY);
