@@ -30,6 +30,7 @@ import {
   MemberChangedError,
   type Storage,
 } from "../auth/session";
+import { refreshAlerts } from "../checks/alerts";
 import { ImportPanel, ImportStatusLine } from "../imports/ImportPanel";
 import { KeepFocusInPlace } from "../imports/KeepFocusInPlace";
 import { ReadmePanel, ReadmeStatusLine } from "../imports/ReadmePanel";
@@ -283,7 +284,11 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
         throw new ConflictError(latest, error);
       }
     },
-    onSuccess: (result) => storeSavedProgram(queryClient, memberId, result),
+    onSuccess: (result) => {
+      storeSavedProgram(queryClient, memberId, result);
+      // 주소나 상태가 바뀌면 확인할 일의 수도 달라진다.
+      refreshAlerts(queryClient);
+    },
   });
   const conflict =
     mutation.error instanceof ConflictError && mutation.error.latest && base

@@ -39,7 +39,12 @@ URL = "/api/me/github-token"
 TOKEN = "github_pat_sensitive_first_a1B2"
 OTHER_TOKEN = "github_pat_sensitive_other_c3D4"
 OTHER_EMAIL = "other@example.com"
-NOT_REGISTERED = {"registered": False, "last4": None, "updated_at": None}
+NOT_REGISTERED = {
+    "registered": False,
+    "last4": None,
+    "updated_at": None,
+    "allow_background_check": False,
+}
 EMPTY = "토큰을 입력해 주세요."
 BAD_FORMAT = "토큰 형식이 올바르지 않습니다. 공백 없이 전체를 붙여 넣어 주세요."
 
@@ -126,7 +131,11 @@ def test_register_replace_delete(
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
     body = response.json()
-    assert body == {"registered": True, "last4": "a1B2", "updated_at": body["updated_at"]}
+    assert body == NOT_REGISTERED | {
+        "registered": True,
+        "last4": "a1B2",
+        "updated_at": body["updated_at"],
+    }
     assert before <= datetime.fromisoformat(body["updated_at"]) <= utcnow()
     assert client.get(ME).json()["github_token"] == body
 

@@ -5,7 +5,7 @@ from datetime import timedelta
 from typing import Annotated, Literal
 
 from fastapi import Depends, Request
-from sqlalchemy import ColumnElement, Select, and_, or_, select, true
+from sqlalchemy import ColumnElement, Select, and_, false, or_, select, true
 from sqlalchemy.orm import Session, load_only
 
 from app.db import SessionDep
@@ -107,6 +107,35 @@ def can_see_stats(viewer: User | None, program: Program) -> bool:
     return can_edit(viewer, program)
 
 
+def editable_by(viewer: User | None) -> ColumnElement[bool]:
+    """`can_edit`와 같은 `Program`의 조건.
+
+    숨긴 상태로 목록을 좁히는 조건(`attention`)과 함께 쓴다. 그러지 않으면 `null`로 숨긴 상태를
+    목록의 개수로 알아낼 수 있다.
+    """
+    if not viewer:
+        return false()
+    return true() if viewer.role == "admin" else Program.owner_id == viewer.id
+
+
+def can_see_checks(viewer: User | None, program: Program) -> bool:
+    """저장소 확인과 접속 점검의 상태를 볼 수 있는지 (6단계 계약 K-76)."""
+    return can_edit(viewer, program)
+
+
+def can_dismiss_repository_change(viewer: User, program: Program) -> bool:
+    """소유자만 넘긴다. 관리자가 넘기면 소유자가 저장소의 변경을 모르게 된다 (R-5)."""
+    return viewer.id == program.owner_id
+
+
+def allows_owner_token(program: Program) -> bool:
+    """저장소 변경 확인에 소유자의 토큰을 써도 되는 주소인지. 토큰을 허용했는지는 따로 확인한다.
+
+    관리자가 바꾼 주소에 쓰면 관리자가 회원의 토큰으로 다른 저장소를 알아볼 수 있다.
+    """
+    return program.github_url_saved_by == program.owner_id
+
+
 def owner_suspended(viewer: User | None, owner_status: UserStatus) -> bool:
     """소유자가 정지되었는지. 관리자에게만 알려 주고 다른 사람에게는 항상 False다 (4단계 계약 5.1).
 
@@ -183,6 +212,26 @@ def require_editable_program(
 
 
 EditableProgram = Annotated[Program, Depends(require_editable_program)]
+
+
+def find_dismissible_program(
+    session: Session, member: User, program_id: uuid.UUID, *, for_update: bool = False
+) -> Program:
+    """볼 수 없으면 404, 소유자가 아니면 403."""
+    program = find_visible_program(session, member, program_id, for_update=for_update)
+    if not can_dismiss_repository_change(member, program):
+        raise AppError(ErrorCode.FORBIDDEN)
+    return program
+
+
+def require_dismissible_program(
+    program_id: uuid.UUID, member: CurrentMember, session: SessionDep
+) -> uuid.UUID:
+    """본문을 검사하기 전에 401, 404, 403으로 답한다. 쓰기 전에 트랜잭션 안에서 다시 확인한다."""
+    return find_dismissible_program(session, member, program_id).id
+
+
+DismissibleProgramId = Annotated[uuid.UUID, Depends(require_dismissible_program)]
 
 
 def require_visible_program(

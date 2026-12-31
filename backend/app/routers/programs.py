@@ -11,8 +11,10 @@ from sqlalchemy.orm import Session
 from app.access import (
     CurrentMember,
     CurrentViewer,
+    DismissibleProgramId,
     EditableProgram,
     can_edit,
+    can_see_checks,
     find_visible_program,
     owner_suspended,
 )
@@ -55,8 +57,11 @@ from app.models import (
 )
 from app.outputs import Page, UtcTime
 from app.security import ClientIpDep, RateLimiterDep
-from app.services import programs, usage, versions
+from app.services import programs, repo_checks, usage, versions
+from app.services.alerts import Attention
+from app.services.background import ChecksEnabledDep
 from app.services.programs import ListedProgram, ProgramSort
+from app.services.repo_checks import RepositoryState
 
 router = APIRouter(prefix="/api/programs")
 
@@ -116,6 +121,10 @@ class ProgramUpdate(_ProgramInput):
     status: ProgramStatusChoice = Field(default_factory=not_sent)
 
 
+class RepositoryDismissal(RequestModel):
+    changed_at: AwareDatetime  # 화면에 보인 값
+
+
 # --- 응답 ---
 
 
@@ -165,6 +174,24 @@ class RemovedVersionInfo(BaseModel):
     size: int
 
 
+class RepositoryCheckInfo(BaseModel):
+    """저장소 변경 확인의 상태 (6단계 계약 5.1)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    state: RepositoryState
+    changed_at: UtcTime | None
+    checked_at: UtcTime | None
+    error_code: str | None
+    message: str | None
+
+
+class ProgramAlerts(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    repository_changed: bool
+
+
 class _UsageFields(BaseModel):
     """상세와 목록에 똑같이 더하는 항목 (5단계 계약 3.3)."""
 
@@ -199,6 +226,7 @@ class ProgramDetail(_UsageFields):
     version_count: int
     previous_installer_count: int
     next_removed_version: RemovedVersionInfo | None  # 고칠 수 없으면 null
+    repository_check: RepositoryCheckInfo | None  # GitHub 주소가 없거나 고칠 수 없으면 null
     can_edit: bool
     is_owner: bool
     created_at: UtcTime
@@ -216,6 +244,7 @@ class ProgramItem(_UsageFields):
     category: CategoryRef | None
     tags: list[str]
     icon_id: uuid.UUID | None
+    alerts: ProgramAlerts | None  # 고칠 수 없으면 null
     can_edit: bool
     updated_at: UtcTime
 
@@ -240,7 +269,13 @@ def _describe_stats(stats: usage.StatCounts | None) -> ProgramStatsInfo | None:
     return ProgramStatsInfo.model_validate(stats) if stats else None
 
 
-def describe_program(session: Session, viewer: User | None, program: Program) -> ProgramDetail:
+def describe_check(check: repo_checks.RepositoryCheck | None) -> RepositoryCheckInfo | None:
+    return RepositoryCheckInfo.model_validate(check) if check else None
+
+
+def describe_program(
+    session: Session, viewer: User | None, program: Program, *, checks_enabled: bool
+) -> ProgramDetail:
     """권한은 확인하지 않는다. `access`에서 얻은 프로그램만 넘긴다."""
     owner_name, owner_status = session.execute(
         select(User.name, User.status).where(User.id == program.owner_id)
@@ -259,6 +294,11 @@ def describe_program(session: Session, viewer: User | None, program: Program) ->
     ).all()
     summary = versions.summarize(session, program.id, files)
     next_removed = summary.next_removed if can_edit(viewer, program) else None
+    check = (
+        repo_checks.read_check(session, program, owner_status, checks_enabled=checks_enabled)
+        if can_see_checks(viewer, program)
+        else None
+    )
     used = usage.read_usage(session, viewer, [program])[program.id]
     return ProgramDetail(
         id=program.id,
@@ -289,6 +329,7 @@ def describe_program(session: Session, viewer: User | None, program: Program) ->
         next_removed_version=(
             RemovedVersionInfo.model_validate(next_removed) if next_removed else None
         ),
+        repository_check=describe_check(check),
         can_edit=can_edit(viewer, program),
         is_owner=viewer is not None and viewer.id == program.owner_id,
         is_favorite=used.is_favorite,
@@ -311,6 +352,7 @@ def describe_item(viewer: User | None, item: ListedProgram) -> ProgramItem:
         category=describe_category(program.category_id, item.category_name),
         tags=item.tags,
         icon_id=item.icon_id,
+        alerts=ProgramAlerts.model_validate(item.alerts) if item.alerts else None,
         can_edit=can_edit(viewer, program),
         is_favorite=item.usage.is_favorite,
         stats=_describe_stats(item.usage.stats),
@@ -325,6 +367,7 @@ def describe_item(viewer: User | None, item: ListedProgram) -> ProgramItem:
 def read_programs(
     viewer: CurrentViewer,
     session: SessionDep,
+    checks_enabled: ChecksEnabledDep,
     tag: TagFilter,
     page: PageNumber = 1,
     size: PageSize = DEFAULT_PAGE_SIZE,
@@ -333,6 +376,7 @@ def read_programs(
     status: ProgramStatus | None = None,
     category_id: uuid.UUID | None = None,
     owner_id: uuid.UUID | None = None,
+    attention: Attention | None = None,
     sort: ProgramSort = "updated",
 ) -> Page[ProgramItem]:
     found, total = programs.list_programs(
@@ -345,6 +389,8 @@ def read_programs(
         tags=tag,
         owner_id=owner_id,
         visibility=None,
+        attention=attention,
+        checks_enabled=checks_enabled,
         sort=sort,
         page=page,
         size=size,
@@ -355,7 +401,10 @@ def read_programs(
 
 @router.post("", status_code=201)
 def create_program(
-    body: ProgramCreate, member: CurrentMember, session: SessionDep
+    body: ProgramCreate,
+    member: CurrentMember,
+    session: SessionDep,
+    checks_enabled: ChecksEnabledDep,
 ) -> ProgramDetail:
     program = programs.create_program(
         session,
@@ -366,19 +415,27 @@ def create_program(
         confirm_duplicate=body.confirm_duplicate,
         confirm_private_source=body.confirm_private_source,
     )
-    return describe_program(session, member, program)
+    return describe_program(session, member, program, checks_enabled=checks_enabled)
 
 
 @router.get("/{program_id}")
 def read_program(
-    program_id: uuid.UUID, viewer: CurrentViewer, session: SessionDep
+    program_id: uuid.UUID,
+    viewer: CurrentViewer,
+    session: SessionDep,
+    checks_enabled: ChecksEnabledDep,
 ) -> ProgramDetail:
-    return describe_program(session, viewer, find_visible_program(session, viewer, program_id))
+    program = find_visible_program(session, viewer, program_id)
+    return describe_program(session, viewer, program, checks_enabled=checks_enabled)
 
 
 @router.patch("/{program_id}")
 def update_program(
-    body: ProgramUpdate, target: EditableProgram, member: CurrentMember, session: SessionDep
+    body: ProgramUpdate,
+    target: EditableProgram,
+    member: CurrentMember,
+    session: SessionDep,
+    checks_enabled: ChecksEnabledDep,
 ) -> ProgramDetail:
     program = programs.update_program(
         session,
@@ -391,12 +448,30 @@ def update_program(
         confirm_duplicate=body.confirm_duplicate,
         confirm_private_source=body.confirm_private_source,
     )
-    return describe_program(session, member, program)
+    return describe_program(session, member, program, checks_enabled=checks_enabled)
 
 
 @router.delete("/{program_id}", status_code=204)
 def delete_program(program_id: uuid.UUID, member: CurrentMember, session: SessionDep) -> None:
     programs.delete_program(session, actor_id=member.id, program_id=program_id)
+
+
+@router.post("/{program_id}/repository-check/dismiss")
+def dismiss_repository_change(
+    body: RepositoryDismissal,
+    target_id: DismissibleProgramId,
+    member: CurrentMember,
+    session: SessionDep,
+    checks_enabled: ChecksEnabledDep,
+) -> RepositoryCheckInfo | None:
+    """그사이 다른 커밋을 알아차렸으면 넘기지 않고 지금 상태를 준다. 주소가 없으면 null이다."""
+    program = repo_checks.dismiss_change(
+        session, member_id=member.id, program_id=target_id, changed_at=body.changed_at
+    )
+    # 소유자 본인이므로 활성 회원이다.
+    return describe_check(
+        repo_checks.read_check(session, program, member.status, checks_enabled=checks_enabled)
+    )
 
 
 @router.put("/{program_id}/favorite", status_code=204)

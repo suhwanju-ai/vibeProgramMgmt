@@ -1,13 +1,12 @@
-"""내 정보, GitHub 토큰, 내 프로그램, 즐겨찾기.
+"""내 정보, GitHub 토큰, 내 프로그램, 즐겨찾기, 메뉴의 건수.
 
-1단계 API 계약 3.5, 3.11, 3.12, 2단계 4.7, 6장, 3단계 4.6, 5단계 3.2.
+1단계 API 계약 3.5, 3.11, 3.12, 2단계 4.7, 6장, 3단계 4.6, 5단계 3.2, 6단계 5.3, 7.1.
 """
 
 import uuid
 
 from fastapi import APIRouter, Request
-from pydantic import BaseModel, ConfigDict
-from sqlalchemy import select
+from pydantic import BaseModel, ConfigDict, StrictBool
 from sqlalchemy.orm import Session
 
 from app.access import CurrentMember
@@ -22,14 +21,17 @@ from app.inputs import (
     SearchText,
     TagFilter,
 )
-from app.models import GithubToken, ProgramStatus, ProgramType, Role, User, Visibility, utcnow
+from app.models import ProgramStatus, ProgramType, Role, User, Visibility, utcnow
 from app.outputs import Page, UtcTime
 from app.routers.programs import ProgramItem, describe_item
 from app.security import SecretBoxDep
+from app.services.alerts import Attention, count_alerts
+from app.services.background import ChecksEnabledDep
 from app.services.files import used_bytes
-from app.services.github_tokens import delete_token, save_token
+from app.services.github_tokens import TokenInfo, delete_token, read_token_info, save_token
 from app.services.importer import read_import_quota
 from app.services.programs import ProgramSort, list_favorites, list_programs
+from app.services.repo_checks import allow_background
 from app.services.settings import quota_bytes
 
 router = APIRouter(prefix="/api/me")
@@ -39,10 +41,23 @@ class GithubTokenInfo(BaseModel):
     registered: bool = False
     last4: str | None = None
     updated_at: UtcTime | None = None
+    allow_background_check: bool = False
 
 
 class GithubTokenRequest(RequestModel):
     token: GithubTokenText
+
+
+class GithubTokenPermission(RequestModel):
+    allow_background_check: StrictBool
+
+
+class AlertsInfo(BaseModel):
+    """메뉴에 표시할 건수 (6단계 계약 7.1)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    changed_repositories: int
 
 
 class Storage(BaseModel):
@@ -74,22 +89,26 @@ class Me(BaseModel):
     imports: Imports
 
 
+def describe_token(token: TokenInfo | None) -> GithubTokenInfo:
+    if not token:
+        return GithubTokenInfo()
+    return GithubTokenInfo(
+        registered=True,
+        last4=token.last4,
+        updated_at=token.updated_at,
+        allow_background_check=token.allow_background,
+    )
+
+
 def describe_me(session: Session, user: User, settings: Settings) -> Me:
     """로그인 응답과 `GET /api/me`가 함께 쓴다."""
-    token = session.execute(
-        select(GithubToken.last4, GithubToken.updated_at).where(GithubToken.user_id == user.id)
-    ).one_or_none()
     return Me(
         id=user.id,
         email=user.email,
         name=user.name,
         role=user.role,
         created_at=user.created_at,
-        github_token=GithubTokenInfo(
-            registered=True, last4=token.last4, updated_at=token.updated_at
-        )
-        if token
-        else GithubTokenInfo(),
+        github_token=describe_token(read_token_info(session, user_id=user.id)),
         storage=Storage(
             used_bytes=used_bytes(session, user.id),
             quota_bytes=quota_bytes(session),
@@ -105,10 +124,18 @@ def read_me(user: CurrentMember, session: SessionDep, request: Request) -> Me:
     return describe_me(session, user, request.app.state.settings)
 
 
+@router.get("/alerts")
+def read_my_alerts(
+    member: CurrentMember, session: SessionDep, checks_enabled: ChecksEnabledDep
+) -> AlertsInfo:
+    return AlertsInfo.model_validate(count_alerts(session, member, checks_enabled=checks_enabled))
+
+
 @router.get("/programs")
 def read_my_programs(
     member: CurrentMember,
     session: SessionDep,
+    checks_enabled: ChecksEnabledDep,
     tag: TagFilter,
     page: PageNumber = 1,
     size: PageSize = DEFAULT_PAGE_SIZE,
@@ -117,6 +144,7 @@ def read_my_programs(
     status: ProgramStatus | None = None,
     category_id: uuid.UUID | None = None,
     visibility: Visibility | None = None,
+    attention: Attention | None = None,
     sort: ProgramSort = "updated",
 ) -> Page[ProgramItem]:
     """본인이 등록한 프로그램. 관리자도 본인 것만 나온다."""
@@ -130,6 +158,8 @@ def read_my_programs(
         tags=tag,
         owner_id=member.id,
         visibility=visibility,
+        attention=attention,
+        checks_enabled=checks_enabled,
         sort=sort,
         page=page,
         size=size,
@@ -142,11 +172,14 @@ def read_my_programs(
 def read_my_favorites(
     member: CurrentMember,
     session: SessionDep,
+    checks_enabled: ChecksEnabledDep,
     page: PageNumber = 1,
     size: PageSize = DEFAULT_PAGE_SIZE,
 ) -> Page[ProgramItem]:
     """즐겨찾기한 프로그램 중 지금 볼 수 있는 것. 관리자도 본인이 추가한 것만 나온다."""
-    found, total = list_favorites(session, member, page=page, size=size)
+    found, total = list_favorites(
+        session, member, checks_enabled=checks_enabled, page=page, size=size
+    )
     items = [describe_item(member, item) for item in found]
     return Page(items=items, total=total, page=page, size=size)
 
@@ -158,8 +191,16 @@ def read_my_favorites(
 def put_github_token(
     body: GithubTokenRequest, user: CurrentMember, session: SessionDep, box: SecretBoxDep
 ) -> GithubTokenInfo:
-    last4, updated_at = save_token(session, box, user_id=user.id, token=body.token)
-    return GithubTokenInfo(registered=True, last4=last4, updated_at=updated_at)
+    return describe_token(save_token(session, box, user_id=user.id, token=body.token))
+
+
+@router.patch("/github-token")
+def update_github_token(
+    body: GithubTokenPermission, user: CurrentMember, session: SessionDep
+) -> GithubTokenInfo:
+    """본인이 누르지 않아도 저장소 변경을 확인하는 데 쓰도록 허용하거나 취소한다 (R-4)."""
+    allow = body.allow_background_check
+    return describe_token(allow_background(session, user_id=user.id, allow=allow))
 
 
 @router.delete("/github-token", status_code=204)

@@ -140,6 +140,7 @@ def test_minimal_program(client: TestClient, session_factory: SessionFactory) ->
         "version_count": 0,
         "previous_installer_count": 0,
         "next_removed_version": None,
+        "repository_check": None,
         "can_edit": True,
         "is_owner": True,
         "is_favorite": False,

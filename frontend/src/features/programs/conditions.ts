@@ -10,6 +10,20 @@ import {
   type Visibility,
 } from "./program";
 
+/** 확인할 일이 있는 프로그램만 보는 조건 (6단계 API 계약 7.2) */
+export type Attention = "repository_changed";
+
+/** 목록마다 받는 값. 고칠 수 없는 프로그램이 섞이는 `/`에는 없다. */
+const attentionsOf: Record<ListScope, readonly Attention[]> = {
+  all: [],
+  mine: ["repository_changed"],
+  admin: [],
+};
+
+export const attentionNames: Record<Attention, string> = {
+  repository_changed: "저장소 변경됨",
+};
+
 /** 목록의 조건 (UX 스펙 4.1). 주소 쿼리가 원본이고 이름은 API와 같다. */
 export interface Conditions {
   q: string;
@@ -20,6 +34,8 @@ export interface Conditions {
   category_id: string;
   /** 프로그램 관리에서만 쓴다. */
   owner_id: string;
+  /** 고르는 상자는 없고 요약의 링크로 연다. */
+  attention: Attention | "";
   tags: string[];
   sort: "updated" | "name";
   page: number;
@@ -32,6 +48,7 @@ export const noConditions: Conditions = {
   visibility: "",
   category_id: "",
   owner_id: "",
+  attention: "",
   tags: [],
   sort: "updated",
   page: 1,
@@ -94,6 +111,7 @@ export function parseConditions(
     visibility: scope === "mine" ? oneOf(visibilities, params.get("visibility")) : "",
     category_id: parseId(params.get("category_id")),
     owner_id: scope === "admin" ? parseId(params.get("owner_id")) : "",
+    attention: oneOf(attentionsOf[scope], params.get("attention")),
     tags: params.getAll("tag").reduce<string[]>((tags, value) => {
       const result = addTag(tags, value);
       return "tags" in result ? result.tags : tags;
@@ -105,7 +123,7 @@ export function parseConditions(
 
 /** 주소와 API가 함께 쓰는 쿼리. 기본값은 뺀다. 조건이 없으면 빈 글자다. */
 export function toSearch(conditions: Partial<Conditions>): string {
-  const { q, type, status, visibility, category_id, owner_id, tags, sort, page } = {
+  const { q, type, status, visibility, category_id, owner_id, attention, tags, sort, page } = {
     ...noConditions,
     ...conditions,
   };
@@ -116,6 +134,7 @@ export function toSearch(conditions: Partial<Conditions>): string {
   if (visibility) params.set("visibility", visibility);
   if (category_id) params.set("category_id", category_id);
   if (owner_id) params.set("owner_id", owner_id);
+  if (attention) params.set("attention", attention);
   for (const tag of tags) params.append("tag", tag);
   if (sort !== "updated") params.set("sort", sort);
   if (page > 1) params.set("page", String(page));

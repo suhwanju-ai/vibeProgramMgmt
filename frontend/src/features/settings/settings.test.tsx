@@ -9,7 +9,12 @@ const PUT = "PUT /api/me/github-token";
 const DELETE = "DELETE /api/me/github-token";
 const TOKEN = "github_pat_0123456789_a1B2";
 
-const saved = { registered: true, last4: "a1B2", updated_at: "2026-12-25T10:00:00.000Z" };
+const saved = {
+  registered: true,
+  last4: "a1B2",
+  updated_at: "2026-12-25T10:00:00.000Z",
+  allow_background_check: false,
+};
 const withoutToken = () => Response.json(member);
 const withToken = () => Response.json({ ...member, github_token: saved });
 const signedOut = () => errorResponse(401, "UNAUTHENTICATED");

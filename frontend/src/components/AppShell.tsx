@@ -9,10 +9,12 @@ import {
   useSessionExpiry,
   useSessionQuery,
 } from "../features/auth/session";
+import { useAlertsQuery } from "../features/checks/alerts";
 import { newFeedbackQuery } from "../features/feedback/feedback";
 import { Brand } from "./Brand";
 import { createHeadingFocus, HeadingFocusContext } from "./heading-focus";
 import { LoadingScreen } from "./LoadingScreen";
+import { menuCounts } from "./menu-counts";
 import { MobileTabs, Sidebar, TopBar } from "./MemberNav";
 
 const visitorLinks = [
@@ -74,6 +76,8 @@ export function AppShell() {
   const newFeedback = useQuery({ ...newFeedbackQuery, enabled: showMemberNav });
   // 다시 부르지 못했으면 옛 수도 보여 주지 않는다.
   const newFeedbackCount = newFeedback.isError ? 0 : (newFeedback.data ?? 0);
+  const alerts = useAlertsQuery(showMemberNav, pathname);
+  const counts = isMember ? menuCounts(session.me.role, newFeedbackCount, alerts) : {};
   const barLinks = isMember ? homeLinks : session.status === "visitor" ? visitorLinks : [];
   const logoutProps = { loggingOut: logout.isPending, onLogout: () => logout.mutate() };
 
@@ -92,7 +96,7 @@ export function AppShell() {
           본문으로 건너뛰기
         </a>
         {showMemberNav && (
-          <Sidebar me={session.me} newFeedback={newFeedbackCount} {...logoutProps} />
+          <Sidebar me={session.me} counts={counts} {...logoutProps} />
         )}
         <div className="flex min-w-0 flex-1 flex-col">
           {showMemberNav ? (
@@ -141,7 +145,7 @@ export function AppShell() {
             </HeadingFocusContext>
           </main>
         </div>
-        {showMemberNav && <MobileTabs me={session.me} newFeedback={newFeedbackCount} />}
+        {showMemberNav && <MobileTabs me={session.me} counts={counts} />}
         <ScrollRestoration />
       </div>
     </SessionContext>

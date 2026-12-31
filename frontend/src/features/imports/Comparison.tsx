@@ -8,10 +8,14 @@ import { buttonClass, textLinkClass } from "../../components/button-class";
 import { Choice, FieldGroup } from "../../components/ChoiceGroup";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { FormAlert } from "../../components/FormAlert";
+import { InlineAlert } from "../../components/InlineAlert";
 import { RegionError } from "../../components/RegionError";
 import { useSlow } from "../../components/use-slow";
 import { setPageNotice } from "../../page-notice";
 import { assertSameMember, MemberChangedError } from "../auth/session";
+import { refreshAlerts } from "../checks/alerts";
+import { DismissButton } from "../checks/DismissButton";
+import { DISMISSED_MESSAGE, useDismissal } from "../checks/repository-check";
 import { DuplicateAlert } from "../programs/DuplicateAlert";
 import {
   describeLostProgram,
@@ -109,6 +113,74 @@ function describePrivateSource(visibility: Program["visibility"]): string {
   }
   const viewers = visibility === "public" ? "로그인하지 않은 사람도" : "로그인한 회원이";
   return `이 프로그램은 ${visibilityNames[visibility]}입니다. 적용하면 ${viewers} 비공개 저장소에서 정리한 내용을 볼 수 있습니다.`;
+}
+
+interface UnchangedResultProps {
+  memberId: string;
+  source: CompareSource;
+  program: Program;
+  locked: boolean;
+}
+
+/**
+ * 달라진 항목이 없을 때 (6단계 UX 스펙 4.3). 적용할 것이 없어 저장소 변경 알림이 남으므로 여기서 넘기게 한다.
+ * 빈 `PATCH`는 비공개 저장소의 공개 확인을 받게 하므로 쓰지 않는다.
+ */
+function UnchangedResult({ memberId, source, program, locked }: UnchangedResultProps) {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const dismissal = useDismissal(memberId, program.id);
+  const [check, setCheck] = useState(program.repository_check);
+  const newerRef = useRef<HTMLParagraphElement>(null);
+  const changed = !isReadme(source) && check?.state === "changed" ? check : undefined;
+  // 정리를 시작한 뒤에 알아차린 커밋은 이 비교에 없을 수 있다. 보지 못한 변경을 넘기게 하지 않는다.
+  const isNewer =
+    changed !== undefined &&
+    !isReadme(source) &&
+    Date.parse(changed.changed_at) > Date.parse(source.created_at);
+  const detailPath = `/programs/${program.id}`;
+
+  function dismiss(changedAt: string) {
+    dismissal.dismiss(changedAt, (result) => {
+      if (result?.state === "changed") {
+        // 누른 버튼이 사라진다.
+        flushSync(() => setCheck(result));
+        newerRef.current?.focus();
+        return;
+      }
+      setPageNotice(queryClient, { memberId, message: DISMISSED_MESSAGE });
+      void navigate(detailPath, { replace: true });
+    });
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      {changed &&
+        (isNewer ? (
+          <p ref={newerRef} tabIndex={-1}>
+            이 정리를 시작한 뒤에 저장소가 또 바뀌었습니다. 다시 정리하면 새 변경까지 비교합니다.
+          </p>
+        ) : (
+          <p>저장소는 바뀌었지만 프로그램 정보에서 달라진 것은 없습니다.</p>
+        ))}
+      <div className="flex flex-col gap-3 md:flex-row">
+        {changed && !isNewer && program.is_owner && (
+          <DismissButton
+            dismissal={dismissal}
+            variant="primary"
+            blocked={locked}
+            onClick={() => dismiss(changed.changed_at)}
+          />
+        )}
+        <Link to={detailPath} className={buttonClass("secondary")}>
+          프로그램으로 돌아가기
+        </Link>
+      </div>
+      {dismissal.failure && (
+        <InlineAlert key={dismissal.failure.key} error={dismissal.failure.error} />
+      )}
+    </div>
+  );
 }
 
 interface ComparisonProps {
@@ -220,7 +292,11 @@ function CompareForm({
         throw isConflict ? new ConflictError(latest, error) : error;
       }
     },
-    onSuccess: (result) => storeSavedProgram(queryClient, memberId, result),
+    onSuccess: (result) => {
+      storeSavedProgram(queryClient, memberId, result);
+      // 정리한 커밋까지 확인한 것으로 보므로 저장소 변경이 사라질 수 있다.
+      refreshAlerts(queryClient);
+    },
   });
   const pending = mutation.isPending || mutation.isSuccess;
   const blocked = pending || locked;
@@ -424,6 +500,12 @@ function CompareForm({
           )}
         </FormAlert>
       )}
+      {isReadme(source) && program.repository_check?.state === "changed" && (
+        <p>
+          README.md로 정리하면 저장소 변경 알림은 남습니다.
+          {program.is_owner && " 프로그램 상세에서 넘길 수 있습니다."}
+        </p>
+      )}
       {rows.length > 0 && (
         <p>바꿀 항목을 골라 주세요. 고르지 않은 항목은 그대로 둡니다.</p>
       )}
@@ -502,11 +584,12 @@ function CompareForm({
         </p>
       )}
       {rows.length === 0 ? (
-        <div>
-          <Link to={`/programs/${program.id}`} className={buttonClass("secondary")}>
-            프로그램으로 돌아가기
-          </Link>
-        </div>
+        <UnchangedResult
+          memberId={memberId}
+          source={source}
+          program={program}
+          locked={locked}
+        />
       ) : (
         <div className="flex flex-col gap-3">
           <p>{selected.size}개를 골랐습니다.</p>

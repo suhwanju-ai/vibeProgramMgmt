@@ -54,6 +54,13 @@ uv run --env-file ../.env uvicorn app.main:create_app --factory --reload
 - 비공개 저장소의 작업은 `awaiting_consent`에서 멈추고, 회원이 `POST /api/imports/{id}/consent`로 동의하면 처음부터 다시 읽는다. 서버를 다시 시작해도 그대로 기다린다.
 - 만든 지 30일이 지난 작업은 하루에 한 번 하는 정리에서 지운다.
 
+### 저장소 변경 확인
+
+- 등록한 GitHub 저장소에 새 커밋이 있는지 서버가 프로그램마다 하루에 한 번 확인한다. 외부로 요청을 보내므로 개발용 `.env`에는 `BACKGROUND_CHECKS=false`를 둔다. 그러면 상태는 `off`다.
+- 소유자가 내 설정에서 허용한 토큰만 쓴다. 토큰 없는 요청은 서버 전체에서 시간당 20회까지다. 저장소가 많으면 첫 확인이 몇 시간에 나뉜다.
+- 다음 확인 시각은 `program_repo_checks.next_check_at`에 있어 서버를 다시 시작해도 그대로다.
+- 로그의 `repository check`에 프로그램 ID와 오류 코드가 남는다. `repository check failed`는 예상하지 못한 오류이고 하루 뒤에 다시 한다. `background check failed`가 이어지면 DB 연결을 확인한다.
+
 ### 비밀번호 재설정 메일
 
 - `SMTP_HOST`가 있으면 링크를 메일로 보내고, 없으면 관리자가 `POST /api/admin/users/{id}/reset-link`로 만든다. 둘을 함께 쓸 수는 없다.

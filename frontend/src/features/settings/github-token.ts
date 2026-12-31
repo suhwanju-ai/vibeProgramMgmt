@@ -16,6 +16,10 @@ export function saveGithubToken(input: { token: string }): Promise<GithubToken> 
   return api.put("/api/me/github-token", input);
 }
 
+export function allowBackgroundCheck(allow: boolean): Promise<GithubToken> {
+  return api.patch("/api/me/github-token", { allow_background_check: allow });
+}
+
 export function deleteGithubToken(): Promise<void> {
   return api.delete("/api/me/github-token");
 }

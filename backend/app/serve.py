@@ -21,7 +21,7 @@ from app.config import Settings
 FIXED = {"COOKIE_SECURE": "true", "FORWARDED_ALLOW_IPS": "127.0.0.1"}
 # restore.ps1이 끝나지 않았다는 표시. 설정 파일과 같은 폴더에 있다.
 RESTORE_MARKER = "restore-unfinished"
-# 진행 중인 요청을 기다리는 시간. 이어지는 정리 15초까지 합쳐
+# 진행 중인 요청을 기다리는 시간. 이어지는 정리 17초까지 합쳐
 # 서비스의 종료 대기 30초(PortalApp.xml)보다 짧아야 한다.
 GRACEFUL_SHUTDOWN_SECONDS = 10
 

@@ -174,6 +174,7 @@ def test_item_shape(
         "category": {"id": str(category_id), "name": "유틸리티"},
         "tags": ["사진", "정리"],
         "icon_id": detail["icon"]["id"],
+        "alerts": {"repository_changed": False},
         "can_edit": True,
         "is_favorite": False,
         "stats": {"view_count": 0, "download_count": 0, "favorite_count": 0},

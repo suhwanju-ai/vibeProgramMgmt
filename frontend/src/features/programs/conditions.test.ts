@@ -19,6 +19,7 @@ describe("주소의 조건", () => {
       visibility: "",
       category_id: CATEGORY,
       owner_id: "",
+      attention: "",
       tags: ["사진", "C++"],
       sort: "name",
       page: 3,
@@ -41,6 +42,15 @@ describe("주소의 조건", () => {
     const admin = parseConditions(params, "admin");
     expect(programsPath(admin, "admin")).toBe(`/admin/programs?owner_id=${CATEGORY}`);
     expect(parseConditions(new URLSearchParams("owner_id=abc"), "admin")).toEqual(noConditions);
+  });
+
+  it("알림 조건은 내 프로그램에서만 읽고, 모르는 값은 버린다", () => {
+    const params = new URLSearchParams("?attention=repository_changed");
+    const mine = parseConditions(params, "mine");
+    expect(programsPath(mine, "mine")).toBe("/my/programs?attention=repository_changed");
+    expect(parseConditions(params)).toEqual(noConditions);
+    expect(parseConditions(params, "admin")).toEqual(noConditions);
+    expect(parseConditions(new URLSearchParams("attention=x"), "mine")).toEqual(noConditions);
   });
 
   it("기본값은 쓰지 않는다", () => {

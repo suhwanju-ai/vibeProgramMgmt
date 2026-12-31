@@ -22,6 +22,8 @@ interface GithubTokenFormProps {
   memberId: string;
   /** 이미 등록했으면 교체다. */
   registered: boolean;
+  /** 저장소 확인에 쓰는 것을 허용한 상태. 교체해도 유지된다. */
+  allowed: boolean;
   /** 새로 제출할 때. 이전 알림을 지운다. */
   onSubmit: () => void;
   onSaved: (kind: "registered" | "replaced") => void;
@@ -30,6 +32,7 @@ interface GithubTokenFormProps {
 export function GithubTokenForm({
   memberId,
   registered,
+  allowed,
   onSubmit,
   onSaved,
 }: GithubTokenFormProps) {
@@ -101,7 +104,7 @@ export function GithubTokenForm({
         <PasswordField
           label={registered ? "새 토큰으로 교체" : "GitHub 토큰"}
           valueName="토큰"
-          help="등록하면 다시 볼 수 없습니다."
+          help={`등록하면 다시 볼 수 없습니다.${allowed ? " 허용은 그대로 유지됩니다." : ""}`}
           autoComplete="off"
           error={formState.errors.token?.message}
           {...register("token")}

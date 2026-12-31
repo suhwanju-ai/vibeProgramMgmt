@@ -37,6 +37,8 @@ def make_settings(**overrides: object) -> Settings:
         "db_user": "root",
         "db_password": os.environ.get("TEST_DB_ROOT_PASSWORD", "portal-dev-root"),
         "cookie_secure": True,
+        # 주기 확인은 때를 정할 수 없어 모든 시험에서 끈다. 확인하는 시험만 켜고 직접 부른다.
+        "background_checks": False,
     }
     return Settings.model_validate(values | overrides)
 

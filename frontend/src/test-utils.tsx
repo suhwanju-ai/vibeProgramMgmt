@@ -15,7 +15,7 @@ export const member: Me = {
   name: "홍길동",
   role: "member",
   created_at: "2026-12-25T09:15:30.123Z",
-  github_token: { registered: false, last4: null, updated_at: null },
+  github_token: { registered: false, last4: null, updated_at: null, allow_background_check: false },
   storage: {
     used_bytes: 0,
     quota_bytes: 2 * 1024 ** 3,
@@ -52,6 +52,7 @@ export const program: Program = {
   version_count: 0,
   previous_installer_count: 0,
   next_removed_version: null,
+  repository_check: null,
   can_edit: true,
   is_owner: true,
   is_favorite: false,
@@ -73,6 +74,7 @@ export const programItem: ProgramItem = {
   category: null,
   tags: program.tags,
   icon_id: null,
+  alerts: null,
   can_edit: true,
   is_favorite: false,
   stats: null,
@@ -95,6 +97,8 @@ const summaryRequest =
   /^GET \/api\/(programs\?(type=\w+&|owner_id=[\w-]+&|category_id=[\w-]+&)?size=1|admin\/users\?(status=pending&)?size=1|admin\/integrations)$/;
 /** 메뉴의 새 의견 수와, 상세의 의견 패널이 부르는 수와 최근 의견 */
 const feedbackSummaryRequest = /^GET \/api\/feedback\?.*size=[13]$/;
+/** 메뉴의 확인할 일 수 */
+const alertsRequest = "GET /api/me/alerts";
 /** 상세를 열 때마다 보내는 조회 알림 */
 const viewRequest = /^POST \/api\/programs\/[\w-]+\/views$/;
 const noSummary = () =>
@@ -103,6 +107,7 @@ const noSummary = () =>
     total: 0,
     page: 1,
     size: 1,
+    changed_repositories: 0,
     modeldock: { base_url: null, model: null },
   });
 
@@ -112,7 +117,7 @@ type Answer = () => Response | Promise<Response>;
  * `"POST /api/auth/login": [답, 답]`처럼 요청마다 차례로 답한다. 마지막 답은 되풀이한다.
  * `GET /api/me`를 정하지 않으면 방문자이고, 프로그램 목록과 분류는 비어 있다. `calls`에는 `GET /api/me`를 뺀 요청이 쌓인다.
  * 화면 위의 요약과 표의 개수를 세는 조회는 정하지 않으면 0개로 답하고 `calls`에 넣지 않는다. `counts`에는 있다.
- * 메뉴와 상세의 의견 요약도 같다.
+ * 메뉴와 상세의 의견 요약, 메뉴의 확인할 일도 같다.
  * 상세의 조회 알림도 정하지 않으면 `204`로 답하고 `calls`에 넣지 않는다.
  */
 export function stubApi(answers: Record<string, Answer[]> = {}) {
@@ -128,8 +133,9 @@ export function stubApi(answers: Record<string, Answer[]> = {}) {
 
   vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
     const key = `${init?.method} ${path}`;
-    const isSummary = 
-      !all[key] && (summaryRequest.test(key) || feedbackSummaryRequest.test(key));
+    const isSummary =
+      !all[key] &&
+      (summaryRequest.test(key) || feedbackSummaryRequest.test(key) || key === alertsRequest);
     const isView = !all[key] && viewRequest.test(key);
     if (key !== "GET /api/me" && !isSummary && !isView) calls.push([path, init]);
     const count = counts[key] ?? 0;

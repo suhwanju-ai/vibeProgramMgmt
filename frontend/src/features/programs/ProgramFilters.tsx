@@ -5,7 +5,7 @@ import { SelectField } from "../../components/SelectField";
 import { TextField } from "../../components/TextField";
 import { useCategories } from "./category";
 import { CategorySelect } from "./CategorySelect";
-import { addTag, type Conditions } from "./conditions";
+import { addTag, attentionNames, type Conditions } from "./conditions";
 import {
   type ListScope,
   programStatuses,
@@ -218,12 +218,15 @@ export function AppliedConditions({
   onFocusLost,
 }: AppliedConditionsProps) {
   const listRef = useRef<HTMLUListElement>(null);
-  const { type, status, visibility, category_id, owner_id, tags } = conditions;
+  const { type, status, visibility, category_id, owner_id, attention, tags } = conditions;
   const { selectedName } = useCategories(category_id);
 
   const items: { key: string; label: string; name: string; rest: Partial<Conditions> }[] = [];
   const push = (key: string, label: string, name: string, rest: Partial<Conditions>) =>
     items.push({ key, label, name, rest });
+  if (attention) {
+    push("attention", "알림", attentionNames[attention], { attention: "" });
+  }
   if (owner_id) push("owner", "등록자", ownerName, { owner_id: "" });
   if (type) push("type", "종류", typeNames[type], { type: "" });
   if (status) push("status", "상태", statusNames[status], { status: "" });

@@ -23,6 +23,7 @@ EXTRA_FIELDS = (
     "duration_ms",
     "user_id",
     "job_id",
+    "program_id",
     "error_code",
     "check",
 )

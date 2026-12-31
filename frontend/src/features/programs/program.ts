@@ -106,6 +106,25 @@ export interface RemovedVersion {
   size: number;
 }
 
+interface CheckResult {
+  /** 마지막으로 확인한 때 */
+  checked_at: string | null;
+  /** 확인하지 못한 이유. `changed`인 채로 다음 확인이 실패해도 있다. */
+  error_code: string | null;
+  message: string | null;
+}
+
+/** GitHub 저장소가 바뀌었는지 확인한 결과 (6단계 API 계약 5.1) */
+export type RepositoryCheck = CheckResult &
+  (
+    | {
+        state: "changed";
+        /** 포털이 지금의 최신 커밋을 처음 알아차린 때. 넘길 때 그대로 보낸다. */
+        changed_at: string;
+      }
+    | { state: "pending" | "unchanged" | "unavailable" | "off"; changed_at: string | null }
+  );
+
 /** API 계약 3.1. 분류는 ID로 보내고, 이름과 함께 받는다. */
 export interface Program extends Omit<ProgramInput, "category_id"> {
   id: string;
@@ -122,6 +141,8 @@ export interface Program extends Omit<ProgramInput, "category_id"> {
   previous_installer_count: number;
   /** 고칠 수 없는 사람에게는 `null`이다. */
   next_removed_version: RemovedVersion | null;
+  /** GitHub 주소가 없거나 고칠 수 없는 사람에게는 `null`이다. */
+  repository_check: RepositoryCheck | null;
   can_edit: boolean;
   is_owner: boolean;
   /** 방문자에게는 항상 `false`다. */
@@ -137,6 +158,8 @@ export interface ProgramItem
     Pick<Program, "owner" | "category" | "tags" | "can_edit" | "updated_at">,
     Pick<Program, "is_favorite" | "stats"> {
   icon_id: string | null;
+  /** 확인할 일이 있는지. 고칠 수 없는 프로그램이면 `null`이다 (6단계 API 계약 7.2). */
+  alerts: { repository_changed: boolean } | null;
 }
 
 export interface ProgramList {

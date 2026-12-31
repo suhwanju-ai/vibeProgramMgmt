@@ -14,8 +14,14 @@ import { dropFormDraft, dropFormDraftOfOthers } from "./form-draft";
 import { loginPath } from "./next-path";
 
 export type GithubToken =
-  | { registered: true; last4: string; updated_at: string }
-  | { registered: false; last4: null; updated_at: null };
+  | {
+      registered: true;
+      last4: string;
+      updated_at: string;
+      /** 내 프로그램의 저장소가 바뀌었는지 확인할 때도 써도 되는지 (6단계 API 계약 5.3) */
+      allow_background_check: boolean;
+    }
+  | { registered: false; last4: null; updated_at: null; allow_background_check: false };
 
 /** 본인의 용량과, 서버 설정으로 바뀌는 파일 크기 한도 (2단계 API 계약 6) */
 export interface Storage {

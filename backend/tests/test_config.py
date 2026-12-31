@@ -29,6 +29,7 @@ def test_defaults_match_trd(env: pytest.MonkeyPatch) -> None:
     assert settings.max_image_bytes == 10 * 1024 * 1024
     assert settings.max_installer_bytes == 500 * 1024 * 1024
     assert settings.import_workers == 2
+    assert settings.background_checks is True
     assert settings.smtp_host is None
 
 

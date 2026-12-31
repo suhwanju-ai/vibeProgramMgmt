@@ -14,13 +14,19 @@ from sqlalchemy import ColumnElement, SQLColumnExpression, and_, delete, func, o
 from sqlalchemy.dialects.mysql import insert
 from sqlalchemy.orm import Session, load_only
 
-from app.access import find_editable_program, find_import_to_save, lock_member, visible_to
+from app.access import (
+    find_editable_program,
+    find_import_to_save,
+    lock_member,
+    visible_to,
+)
 from app.db import run_transaction
 from app.errors import AppError, ErrorCode
 from app.inputs import NO_CATEGORY, NO_IMPORT
 from app.models import (
     Category,
     DeletedFile,
+    ImportJob,
     Program,
     ProgramFavorite,
     ProgramFile,
@@ -33,8 +39,10 @@ from app.models import (
     Visibility,
     utcnow,
 )
+from app.services.alerts import Alerts, Attention, needs_attention, read_alerts
 from app.services.files import has_installer
 from app.services.github import parse_github_url
+from app.services.repo_checks import apply_import, recheck_with_token
 from app.services.usage import Usage, read_usage
 from app.services.versions import rename_current
 
@@ -67,6 +75,7 @@ class ListedProgram:
     icon_id: uuid.UUID | None
     tags: list[str]
     usage: Usage
+    alerts: Alerts | None  # 볼 수 없는 사람에게는 None
 
 
 def list_programs(
@@ -80,6 +89,8 @@ def list_programs(
     tags: list[str],
     owner_id: uuid.UUID | None,
     visibility: Visibility | None,
+    attention: Attention | None,
+    checks_enabled: bool,
     sort: ProgramSort,
     page: int,
     size: int,
@@ -104,16 +115,20 @@ def list_programs(
         conditions.append(Program.owner_id == owner_id)
     if visibility:
         conditions.append(Program.visibility == visibility)
+    if attention:
+        conditions.append(needs_attention(viewer, attention, checks_enabled=checks_enabled))
     # 태그마다 따로 확인한다. 맞는 태그의 수를 세면 DB가 같다고 보는 두 이름에서 틀린다.
     for name in tags:
         tagged = select(ProgramTag.program_id).join(Tag, Tag.id == ProgramTag.tag_id)
         conditions.append(Program.id.in_(tagged.where(Tag.name == name)))
     order = Program.name if sort == "name" else Program.updated_at.desc()
-    return _read_page(session, viewer, conditions, order, page=page, size=size)
+    return _read_page(
+        session, viewer, conditions, order, checks_enabled=checks_enabled, page=page, size=size
+    )
 
 
 def list_favorites(
-    session: Session, member: User, *, page: int, size: int
+    session: Session, member: User, *, checks_enabled: bool, page: int, size: int
 ) -> tuple[list[ListedProgram], int]:
     """`member`가 즐겨찾기한 것 중 지금 볼 수 있는 것. 최근에 추가한 순서다."""
     mine = ProgramFavorite.user_id == member.id
@@ -126,7 +141,10 @@ def list_favorites(
         .where(mine, ProgramFavorite.program_id == Program.id)
         .scalar_subquery()
     )
-    return _read_page(session, member, conditions, added_at.desc(), page=page, size=size)
+    order = added_at.desc()
+    return _read_page(
+        session, member, conditions, order, checks_enabled=checks_enabled, page=page, size=size
+    )
 
 
 def _read_page(
@@ -135,6 +153,7 @@ def _read_page(
     conditions: list[ColumnElement[bool]],
     order: SQLColumnExpression[Any],
     *,
+    checks_enabled: bool,
     page: int,
     size: int,
 ) -> tuple[list[ListedProgram], int]:
@@ -178,7 +197,9 @@ def _read_page(
         .order_by(Tag.name)
     ):
         names[program_id].append(name)
-    usage = read_usage(session, viewer, [program for program, *_ in rows])
+    programs = [program for program, *_ in rows]
+    usage = read_usage(session, viewer, programs)
+    alerts = read_alerts(session, viewer, programs, checks_enabled=checks_enabled)
     items = [
         ListedProgram(
             program,
@@ -188,6 +209,7 @@ def _read_page(
             icon_id,
             names[program.id],
             usage[program.id],
+            alerts.get(program.id),
         )
         for program, owner_name, owner_status, category_name, icon_id in rows
     ]
@@ -208,9 +230,11 @@ def create_program(
 
     def create(session: Session) -> Program:
         owner = lock_member(session, owner_id)
-        from_private = _is_from_private(session, owner, import_job_id, None)
+        job = _find_import(session, owner, import_job_id, None)
+        from_private = _is_from_private(job)
         resolved = _resolve(session, values, None)
         resolved["source_private"] = from_private
+        resolved["github_url_saved_by"] = owner_id if resolved.get("github_url") else None
         if not confirm_duplicate:
             _check_duplicate(session, owner, resolved.get("github_url"), None)
         if not confirm_private_source:
@@ -220,6 +244,8 @@ def create_program(
         session.add(program)
         session.flush()
         _save_tags(session, program.id, tags)
+        if job:
+            apply_import(session, program, job)
         return program
 
     return run_transaction(session, create)
@@ -245,7 +271,8 @@ def update_program(
             # 분류 삭제는 분류, 그 분류의 프로그램 순으로 잠근다. 프로그램을 먼저 잠그면 엇갈린다.
             _lock_category(session, category_id)
         program = find_editable_program(session, actor, program_id, for_update=True)
-        from_private = _is_from_private(session, actor, import_job_id, program)
+        job = _find_import(session, actor, import_job_id, program)
+        from_private = _is_from_private(job)
         resolved = _resolve(session, values, program)
         if from_private:
             # 공개 저장소를 다시 정리해도 되돌리지 않는다. 앞서 넣은 비공개 내용이 남을 수 있다.
@@ -261,17 +288,40 @@ def update_program(
             visibility = resolved.get("visibility", program.visibility)
             _check_private_source(actor, visibility, program, from_private)
 
+        saved_by = _url_saver(actor, program, resolved)
         changed = tags is not None and _save_tags(session, program.id, tags)
         for name, value in resolved.items():
             if getattr(program, name) != value:
                 setattr(program, name, value)
                 changed = True
+        is_confirmed = saved_by == program.owner_id != program.github_url_saved_by
+        program.github_url_saved_by = saved_by  # 내용이 아니므로 `updated_at`은 그대로 둔다.
         if changed:
             # 같은 밀리초에 두 번 고치거나 시계가 뒤로 가도 값이 달라져야 충돌을 알 수 있다 [K-18].
             program.updated_at = max(utcnow(), program.updated_at + timedelta(milliseconds=1))
+        if job:  # 바뀐 항목이 없어도 저장소의 변경을 확인한 것이다.
+            apply_import(session, program, job)
+        if is_confirmed:
+            recheck_with_token(session, program)
         return program
 
     return run_transaction(session, update)
+
+
+def _url_saver(actor: User, program: Program, values: Mapping[str, Any]) -> uuid.UUID | None:
+    """저장한 뒤의 `github_url_saved_by`. `values`를 `program`에 적기 전에 부른다 (계약 5.4).
+
+    소유자는 같은 주소를 보내도 확인한 것이다. 관리자는 다른 저장소로 바꿀 때만 기록한다.
+    """
+    if "github_url" not in values:
+        return program.github_url_saved_by
+    url = values["github_url"]
+    if not url:
+        return None
+    is_same = url.lower() == (program.github_url or "").lower()
+    if is_same and actor.id != program.owner_id:
+        return program.github_url_saved_by
+    return actor.id
 
 
 def delete_program(session: Session, *, actor_id: uuid.UUID, program_id: uuid.UUID) -> None:
@@ -316,16 +366,21 @@ def _resolve(
     return result | CLEARED_BY_TYPE[program_type]
 
 
-def _is_from_private(
+def _find_import(
     session: Session, member: User, import_job_id: uuid.UUID | None, program: Program | None
-) -> bool:
-    """이 저장에 비공개 저장소의 초안을 썼는지. 쓸 수 없는 작업이면 422다."""
+) -> ImportJob | None:
+    """이 저장에 쓴 자동 정리 작업. 쓸 수 없는 작업이면 422다."""
     if not import_job_id:
-        return False
+        return None
     job = find_import_to_save(session, member, import_job_id, program)
     if not job:
         raise AppError(ErrorCode.VALIDATION_ERROR, fields={"import_job_id": NO_IMPORT})
-    return job.is_private is not False  # 모르면 공개로 보지 않는다.
+    return job
+
+
+def _is_from_private(job: ImportJob | None) -> bool:
+    """이 저장에 비공개 저장소의 초안을 썼는지."""
+    return job is not None and job.is_private is not False  # 모르면 공개로 보지 않는다.
 
 
 SHOWN_TO_OWNER = (
