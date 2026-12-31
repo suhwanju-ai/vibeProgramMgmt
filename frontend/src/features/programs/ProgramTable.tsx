@@ -19,7 +19,7 @@ interface ProgramTableProps {
  */
 export function ProgramTable({ programs, onDelete, ref }: ProgramTableProps) {
   return (
-    <div className="rounded-panel border border-line bg-surface px-4 lg:pt-4">
+    <div className="rounded-panel border border-line bg-surface px-4 lg:px-0">
       <table
         ref={ref}
         role="table"
@@ -27,23 +27,23 @@ export function ProgramTable({ programs, onDelete, ref }: ProgramTableProps) {
         className="block w-full lg:table lg:table-fixed"
       >
         <thead role="rowgroup" className="sr-only lg:not-sr-only">
-          <tr role="row" className="text-left text-label text-muted">
-            <th role="columnheader" scope="col" className="pb-2">
+          <tr role="row" className="text-left text-caption text-muted lg:bg-table-head">
+            <th role="columnheader" scope="col" className="rounded-tl-panel p-3 lg:pl-4">
               프로그램
             </th>
-            <th role="columnheader" scope="col" className="pb-2 lg:w-22">
+            <th role="columnheader" scope="col" className="p-3 lg:w-24">
               등록자
             </th>
-            <th role="columnheader" scope="col" className="pb-2 lg:w-24">
+            <th role="columnheader" scope="col" className="p-3 lg:w-24">
               상태
             </th>
-            <th role="columnheader" scope="col" className="pb-2 lg:w-36">
+            <th role="columnheader" scope="col" className="p-3 lg:w-36">
               공개 범위
             </th>
-            <th role="columnheader" scope="col" className="pb-2 lg:w-25">
+            <th role="columnheader" scope="col" className="p-3 lg:w-26">
               수정일
             </th>
-            <th role="columnheader" scope="col" className="pb-2 lg:w-32">
+            <th role="columnheader" scope="col" className="rounded-tr-panel p-3 lg:w-39">
               관리
             </th>
           </tr>
@@ -62,8 +62,7 @@ export function ProgramTable({ programs, onDelete, ref }: ProgramTableProps) {
   );
 }
 
-const cellClass = "block lg:table-cell lg:py-3 lg:align-middle";
-const textCellClass = `${cellClass} lg:pr-3`;
+const cellClass = "block lg:table-cell lg:p-3 lg:align-middle lg:first:pl-4";
 
 function ProgramRow({ program, onDelete }: { program: ProgramItem; onDelete: () => void }) {
   const { id, name, type, status, visibility, owner, updated_at } = program;
@@ -73,7 +72,7 @@ function ProgramRow({ program, onDelete }: { program: ProgramItem; onDelete: () 
       role="row"
       className="flex flex-wrap items-start gap-x-2 border-t border-line py-4 first:border-t-0 lg:table-row lg:first:border-t"
     >
-      <td role="cell" className={`order-1 min-w-0 basis-full ${textCellClass}`}>
+      <td role="cell" className={`order-1 min-w-0 basis-full ${cellClass}`}>
         <div className="flex items-center gap-3">
           <ProgramIcon iconId={program.icon_id} name={name} />
           <div className="min-w-0">
@@ -87,7 +86,7 @@ function ProgramRow({ program, onDelete }: { program: ProgramItem; onDelete: () 
           </div>
         </div>
       </td>
-      <td role="cell" className={`order-4 mt-2 min-w-0 lg:mt-0 ${textCellClass}`}>
+      <td role="cell" className={`order-4 mt-2 min-w-0 lg:mt-0 ${cellClass}`}>
         <span aria-hidden="true" className="text-muted lg:hidden">
           등록자{" "}
         </span>
@@ -97,7 +96,7 @@ function ProgramRow({ program, onDelete }: { program: ProgramItem; onDelete: () 
           ·
         </span>
       </td>
-      <td role="cell" className={`order-2 mt-3 lg:mt-0 ${textCellClass}`}>
+      <td role="cell" className={`order-2 mt-3 lg:mt-0 ${cellClass}`}>
         <span className="inline-block">
           <StatusBadge status={status} />
         </span>
@@ -105,14 +104,14 @@ function ProgramRow({ program, onDelete }: { program: ProgramItem; onDelete: () 
       {/* 너비를 차지해 등록자가 다음 줄에서 시작하게 한다. */}
       <td
         role="cell"
-        className={`order-3 mt-3 min-w-0 flex-1 basis-[calc(100%-7rem)] lg:mt-0 ${textCellClass}`}
+        className={`order-3 mt-3 min-w-0 flex-1 basis-[calc(100%-7rem)] lg:mt-0 ${cellClass}`}
       >
         <div className="flex flex-wrap gap-2">
           <VisibilityBadge visibility={visibility} />
           {owner.suspended && <SuspendedOwnerBadge />}
         </div>
       </td>
-      <td role="cell" className={`order-5 mt-2 text-muted lg:mt-0 lg:text-ink ${textCellClass}`}>
+      <td role="cell" className={`order-5 mt-2 text-muted lg:mt-0 lg:text-ink ${cellClass}`}>
         {formatDate(updated_at)}
         <span className="lg:hidden"> 수정</span>
       </td>

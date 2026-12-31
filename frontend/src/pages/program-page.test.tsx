@@ -87,7 +87,8 @@ describe("상세의 패널", () => {
     await open({ features: ["**굵게** <b>x</b>"], summary: "# 소개", version: "_1_" });
     expect(screen.getByText("**굵게** <b>x</b>")).toBeInTheDocument();
     expect(screen.getByText("# 소개")).toBeInTheDocument();
-    expect(screen.getByText("_1_")).toBeInTheDocument();
+    // 제목 아래와 프로그램 정보에 한 번씩 있다.
+    expect(screen.getAllByText("_1_")).toHaveLength(2);
   });
 
   it("프로그램 정보는 분류 말고 빈 값을 뺀다", async () => {

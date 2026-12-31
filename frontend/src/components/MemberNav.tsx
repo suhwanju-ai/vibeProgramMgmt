@@ -1,33 +1,39 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { matchPath, NavLink, useLocation } from "react-router";
+import { Link, matchPath, NavLink, useLocation } from "react-router";
 
+import { PORTAL_NAME } from "../brand";
 import { type Me, roleNames } from "../features/auth/session";
+import { formatBytes } from "../features/programs/file-rules";
+import { Avatar } from "./Avatar";
 import { Brand } from "./Brand";
+import { Icon, type IconName } from "./Icon";
 
-const memberMenu = [
-  {
-    to: "/",
-    label: "프로그램",
-    icon: <path d="M4 4h6v6H4ZM14 4h6v6h-6ZM4 14h6v6H4ZM14 14h6v6h-6Z" />,
-  },
-  {
-    to: "/my/programs",
-    label: "내 프로그램",
-    icon: <path d="M3 6h6l2 2h10v11H3Z" />,
-  },
-  {
-    to: "/my/settings",
-    label: "내 설정",
-    icon: <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 20c.8-3.6 4-5.5 8-5.5s7.2 1.9 8 5.5" />,
-  },
+interface MenuItem {
+  to: string;
+  label: string;
+  icon: IconName;
+}
+
+const memberMenu: MenuItem[] = [
+  { to: "/", label: "프로그램", icon: "grid" },
+  { to: "/my/programs", label: "내 프로그램", icon: "folder" },
+  { to: "/my/settings", label: "내 설정", icon: "person" },
 ];
 
 /** 사이드바에는 그대로, 아래쪽 탭에는 `관리` 하나로 묶어 둔다(3단계 UX 스펙 2장). */
-const adminMenu = [
-  { to: "/admin/members", label: "회원 관리" },
-  { to: "/admin/programs", label: "프로그램 관리" },
-  { to: "/admin/categories", label: "분류 관리" },
-  { to: "/admin/integrations", label: "연동과 한도" },
+const adminMenu: MenuItem[] = [
+  { to: "/admin/members", label: "회원 관리", icon: "people" },
+  { to: "/admin/programs", label: "프로그램 관리", icon: "desktop" },
+  { to: "/admin/categories", label: "분류 관리", icon: "tag" },
+  { to: "/admin/integrations", label: "연동과 한도", icon: "sliders" },
+];
+
+/** 메뉴에 없는 화면의 이름. 위쪽 막대의 현재 위치에 쓴다. */
+const otherScreens: [path: string, label: string][] = [
+  ["/programs/new", "프로그램 등록"],
+  ["/programs/:id/edit", "프로그램 수정"],
+  ["/programs/:id/reimport", "다시 정리"],
+  ["/programs/:id", "프로그램 상세"],
 ];
 
 interface LogoutProps {
@@ -40,7 +46,7 @@ function LogoutButton({ loggingOut, onLogout, className }: LogoutProps & { class
     <button
       type="button"
       aria-disabled={loggingOut}
-      className={`min-h-11 shrink-0 cursor-pointer rounded-control px-3 text-label transition-colors aria-disabled:cursor-default aria-disabled:opacity-70 ${className}`}
+      className={`min-h-11 shrink-0 cursor-pointer rounded-control px-2 text-caption font-semibold transition-colors aria-disabled:cursor-default aria-disabled:opacity-70 ${className}`}
       onClick={() => {
         if (!loggingOut) onLogout();
       }}
@@ -50,78 +56,150 @@ function LogoutButton({ loggingOut, onLogout, className }: LogoutProps & { class
   );
 }
 
-/** 768px 이상 */
-export function Sidebar({ me, ...logout }: { me: Me } & LogoutProps) {
-  const link = ({ to, label }: { to: string; label: string }) => (
-    <NavLink
-      to={to}
-      end={to === "/"}
-      className="flex min-h-11 items-center rounded-control px-3 text-label transition-colors hover:text-white aria-[current=page]:bg-side-active aria-[current=page]:text-white"
-    >
-      {label}
-    </NavLink>
-  );
+function Meter({ used, limit }: { used: number; limit: number }) {
+  const percent = limit > 0 ? Math.min(100, (used / limit) * 100) : 100;
   return (
-    <header className="sticky top-0 hidden h-dvh w-62 shrink-0 flex-col gap-6 overflow-y-auto bg-side p-4 text-side-text md:flex">
-      <Brand inverted />
-      <nav aria-label="주 메뉴">
-        <ul className="flex flex-col gap-1">
-          {memberMenu.map((item) => (
-            <li key={item.to}>{link(item)}</li>
-          ))}
-          {me.role === "admin" &&
-            adminMenu.map((item, index) => (
-              <li
-                key={item.to}
-                className={index === 0 ? "mt-2 border-t border-side-active pt-3" : undefined}
-              >
-                {link(item)}
-              </li>
-            ))}
-        </ul>
-      </nav>
-      <div className="mt-auto flex flex-col gap-3">
-        <div className="px-3">
-          <p className="truncate text-label text-white">{me.name}</p>
-          <p className="text-caption">{roleNames[me.role]}</p>
-        </div>
-        <LogoutButton
-          {...logout}
-          className="border border-side-text text-left text-white hover:bg-side-active"
-        />
-      </div>
-    </header>
+    <div aria-hidden="true" className="h-1 overflow-hidden rounded-control bg-side-line">
+      <div className="h-full bg-accent" style={{ width: `${percent}%` }} />
+    </div>
   );
 }
 
-/** 768px 미만의 위쪽 막대 */
-export function MobileBar(logout: LogoutProps) {
+function UsageRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <header className="border-b border-line bg-surface md:hidden">
-      <div className="flex min-h-14 items-center justify-between gap-4 px-4">
-        <Brand />
-        <LogoutButton {...logout} className="text-primary hover:bg-paper" />
+    <p className="flex flex-wrap justify-between gap-x-2">
+      {label}
+      <b className="font-mono font-normal text-accent">{children}</b>
+    </p>
+  );
+}
+
+/** 본인의 오늘 자동 정리 횟수와 파일 용량. 관리자는 횟수 제한이 없다. */
+function UsageBox({ me: { imports, storage } }: { me: Me }) {
+  return (
+    <section
+      aria-label="내 사용량"
+      className="mx-1 flex flex-col gap-2 rounded-panel border border-side-line p-3.5 text-caption"
+    >
+      {imports.daily_limit === null ? (
+        <p className="flex justify-between gap-2">
+          오늘 자동 정리 <span className="text-accent">제한 없음</span>
+        </p>
+      ) : (
+        <>
+          <UsageRow label="오늘 자동 정리">
+            {imports.daily_limit - imports.remaining_today} / {imports.daily_limit}
+          </UsageRow>
+          <Meter
+            used={imports.daily_limit - imports.remaining_today}
+            limit={imports.daily_limit}
+          />
+        </>
+      )}
+      <UsageRow label="파일 용량">
+        {formatBytes(storage.used_bytes)} / {formatBytes(storage.quota_bytes)}
+      </UsageRow>
+      <Meter used={storage.used_bytes} limit={storage.quota_bytes} />
+    </section>
+  );
+}
+
+function MenuGroup({ title, label, items }: { title: string; label: string; items: MenuItem[] }) {
+  return (
+    <div>
+      <p
+        aria-hidden="true"
+        className="mb-2 px-3 font-mono text-caption tracking-widest text-side-label"
+      >
+        {title}
+      </p>
+      <ul aria-label={label} className="flex flex-col gap-1">
+        {items.map(({ to, label, icon }) => (
+          <li key={to}>
+            <NavLink
+              to={to}
+              end={to === "/"}
+              className="group flex min-h-11 items-center gap-3 rounded-control px-3 text-label transition-colors hover:bg-side-active hover:text-white aria-[current=page]:bg-side-active aria-[current=page]:text-white"
+            >
+              <Icon name={icon} />
+              {label}
+              <span
+                aria-hidden="true"
+                className="ml-auto hidden size-1.5 rounded-full bg-accent group-aria-[current=page]:block"
+              />
+            </NavLink>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** 768px 이상 */
+export function Sidebar({ me, ...logout }: { me: Me } & LogoutProps) {
+  return (
+    <aside
+      aria-label="메뉴와 내 계정"
+      className="sticky top-0 hidden h-dvh w-62 shrink-0 flex-col gap-6 overflow-y-auto bg-side px-4 py-6 text-side-text md:flex"
+    >
+      <div className="px-2">
+        <Brand inverted />
+      </div>
+      <nav aria-label="주 메뉴" className="flex flex-1 flex-col justify-between gap-6">
+        <MenuGroup title="WORKSPACE" label="작업 공간" items={memberMenu} />
+        {me.role === "admin" && (
+          <MenuGroup title="MANAGE" label="운영 관리" items={adminMenu} />
+        )}
+      </nav>
+      <div className="flex flex-col gap-4">
+        <UsageBox me={me} />
+        <div className="flex items-center gap-2.5 border-t border-side-line px-2 pt-4">
+          <Avatar name={me.name} />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-label text-white">{me.name}</p>
+            <p className="text-caption">{roleNames[me.role]}</p>
+          </div>
+          <LogoutButton {...logout} className="hover:bg-side-active hover:text-white" />
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+function findScreenName(pathname: string): string | undefined {
+  const item = [...memberMenu, ...adminMenu].find(({ to }) => matchPath(to, pathname));
+  return item?.label ?? otherScreens.find(([path]) => matchPath(path, pathname))?.[1];
+}
+
+/** 현재 위치. 768px 미만에서는 사이드바 대신 로그아웃도 여기에 둔다. */
+export function TopBar({ me, ...logout }: { me: Me } & LogoutProps) {
+  const { pathname } = useLocation();
+  const screenName = findScreenName(pathname);
+  return (
+    <header className="border-b border-line bg-topbar">
+      <div className="flex min-h-14 items-center justify-between gap-3 px-4 md:min-h-17.5 md:px-7 xl:px-10.5">
+        <div className="flex min-w-0 items-center gap-2 text-caption text-muted">
+          <Link to="/" className="inline-flex min-h-11 shrink-0 items-center hover:text-primary">
+            {PORTAL_NAME}
+          </Link>
+          {/* 바로 아래의 제목과 메뉴의 현재 표시가 같은 말을 한다. */}
+          {screenName && (
+            <p aria-hidden="true" className="flex min-w-0 gap-2">
+              /<b className="truncate text-ink">{screenName}</b>
+            </p>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <LogoutButton {...logout} className="text-primary hover:bg-surface md:hidden" />
+          <Avatar name={me.name} />
+        </div>
       </div>
     </header>
   );
 }
 
 const tabClass =
-  "flex h-full w-full flex-col items-center justify-center gap-1 text-caption -outline-offset-2";
-
-function TabIcon({ children }: { children: ReactNode }) {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      className="size-6 fill-none stroke-current stroke-2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      {children}
-    </svg>
-  );
-}
+  "flex h-full w-full flex-col items-center justify-center gap-0.5 rounded-control text-caption -outline-offset-2 transition-colors";
 
 /** 관리자 메뉴를 탭 바로 위에 펼치는 버튼 */
 function AdminTab() {
@@ -157,19 +235,17 @@ function AdminTab() {
         aria-expanded={open}
         aria-controls={listId}
         className={`${tabClass} cursor-pointer ${
-          matchPath("/admin/*", pathname) ? "font-bold text-primary" : "text-muted"
+          matchPath("/admin/*", pathname) ? "bg-side-active font-bold text-white" : ""
         }`}
         onClick={() => setOpen(!open)}
       >
-        <TabIcon>
-          <path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4" />
-        </TabIcon>
+        <Icon name="sliders" />
         관리
       </button>
       <ul
         id={listId}
         hidden={!open}
-        className="absolute right-2 bottom-full mb-2 w-48 rounded-panel border border-line-strong bg-surface p-2 shadow-dialog"
+        className="absolute right-2 bottom-full mb-2 w-48 rounded-panel border border-line-strong bg-surface p-2 text-ink shadow-dialog"
       >
         {adminMenu.map(({ to, label }) => (
           <li key={to}>
@@ -196,17 +272,17 @@ export function MobileTabs({ me }: { me: Me }) {
   return (
     <nav
       aria-label="주 메뉴"
-      className="fixed inset-x-0 bottom-0 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
+      className="fixed inset-x-0 bottom-0 z-1 border-t border-side-line bg-side pb-[env(safe-area-inset-bottom)] text-side-text md:hidden"
     >
-      <ul className="flex h-16">
+      <ul className="flex h-16 gap-1 p-1.5">
         {memberMenu.map(({ to, label, icon }) => (
           <li key={to} className="flex-1">
             <NavLink
               to={to}
               end={to === "/"}
-              className={`${tabClass} text-muted aria-[current=page]:font-bold aria-[current=page]:text-primary`}
+              className={`${tabClass} aria-[current=page]:bg-side-active aria-[current=page]:font-bold aria-[current=page]:text-white`}
             >
-              <TabIcon>{icon}</TabIcon>
+              <Icon name={icon} />
               {label}
             </NavLink>
           </li>

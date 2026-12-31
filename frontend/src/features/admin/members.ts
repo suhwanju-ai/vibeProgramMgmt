@@ -76,6 +76,12 @@ export const pendingCountQuery = queryOptions({
   select: ({ total }) => total,
 });
 
+export const memberCountQuery = queryOptions({
+  queryKey: [...membersKey, "count"],
+  queryFn: ({ signal }) => api.get<MemberPage>(`${USERS}?size=1`, signal),
+  select: ({ total }) => total,
+});
+
 /** 바뀐 상태를 받아 둔 목록에 바로 반영한다. 목록을 다시 부르는 일은 따로 한다. */
 export function storeMember(queryClient: QueryClient, member: Member) {
   queryClient.setQueriesData<MemberPage>(

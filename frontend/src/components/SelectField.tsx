@@ -8,6 +8,7 @@ interface SelectFieldProps
 /** 선택 상자. `children`은 `<option>`이다. */
 export function SelectField({
   label,
+  hideLabel,
   help,
   error,
   required,
@@ -18,6 +19,7 @@ export function SelectField({
   return (
     <Field
       label={label}
+      hideLabel={hideLabel}
       help={help}
       error={error}
       required={required}

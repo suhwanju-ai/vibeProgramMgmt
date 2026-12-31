@@ -12,6 +12,7 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { focusFirstError } from "../../components/Field";
 import { FormAlert } from "../../components/FormAlert";
 import { MarkdownField } from "../../components/MarkdownField";
+import { PageHeader } from "../../components/PageHeader";
 import { PageHeading } from "../../components/PageHeading";
 import { Panel } from "../../components/Panel";
 import { SelectField } from "../../components/SelectField";
@@ -37,7 +38,8 @@ import { categoriesQuery } from "./category";
 import { CategorySelect } from "./CategorySelect";
 import { ConflictAlert } from "./ConflictAlert";
 import { DuplicateAlert } from "./DuplicateAlert";
-import { checkFiles, type PickedFile } from "./file-rules";
+import { checkFiles, formatBytes, type PickedFile } from "./file-rules";
+import { FormChecklist } from "./FormChecklist";
 import { FileManager } from "./FileManager";
 import { FilePicker } from "./FilePicker";
 import { ItemsField } from "./ItemsField";
@@ -638,21 +640,25 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
   const title = base ? "프로그램 수정" : "프로그램 등록";
 
   return (
-    <div className="flex max-w-settings flex-col gap-6">
+    <div className="flex flex-col gap-6">
       <KeepFocusInPlace
         revision={JSON.stringify([importer.view, importer.readme.view, importer.quota])}
       />
       <div className="flex flex-col gap-2">
-        <PageHeading ref={headingRef} screenName={title}>
-          {title}
-        </PageHeading>
-        <p className="text-muted">
-          {base ? (
-            <bdi>{base.name}</bdi>
-          ) : (
-            "'필수' 표시가 있는 항목만 채워도 등록할 수 있습니다."
-          )}
-        </p>
+        <PageHeader
+          eyebrow={base ? "EDIT LISTING" : "NEW LISTING"}
+          description={
+            base ? (
+              <bdi>{base.name}</bdi>
+            ) : (
+              "GitHub 주소나 README.md로 초안을 만들거나 직접 채워 주세요. '필수' 표시가 있는 항목만 채워도 등록할 수 있습니다."
+            )
+          }
+        >
+          <PageHeading ref={headingRef} screenName={title}>
+            {title}
+          </PageHeading>
+        </PageHeader>
         {base && <div>{filesLink}</div>}
       </div>
       {notice && (
@@ -729,264 +735,280 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
           </FormAlert>
         )}
 
-        {!base && <ImportPanel importer={importer}>{githubField}</ImportPanel>}
-        {!base && <ReadmePanel importer={importer} />}
+        <div className="grid items-start gap-4.5 lg:grid-cols-[minmax(0,1fr)_18.75rem]">
+          <div className="flex min-w-0 flex-col gap-4">
+            {!base && <ImportPanel importer={importer}>{githubField}</ImportPanel>}
+            {!base && <ReadmePanel importer={importer} />}
 
-        <Panel title="기본 정보">
-          <div className="flex flex-col gap-2">
-            <FieldGroup
-              legend="종류"
-              required
-              radio
-              autoFilled={isAutoFilled("type")}
-              error={
-                mustDeleteInstallers ? "설치 파일을 먼저 삭제해 주세요." : errors.type?.message
-              }
-            >
-              {programTypes.map((value) => (
-                <Choice
-                  key={value}
-                  type="radio"
-                  value={value}
-                  label={typeNames[value]}
-                  help={typeHelp[value]}
-                  {...register("type")}
+            <Panel title="기본 정보" description="목록과 검색에 표시되는 정보입니다.">
+              <div className="flex flex-col gap-2">
+                <FieldGroup
+                  legend="종류"
+                  required
+                  radio
+                  row
+                  autoFilled={isAutoFilled("type")}
+                  error={
+                    mustDeleteInstallers ? "설치 파일을 먼저 삭제해 주세요." : errors.type?.message
+                  }
+                >
+                  {programTypes.map((value) => (
+                    <Choice
+                      key={value}
+                      type="radio"
+                      value={value}
+                      label={typeNames[value]}
+                      help={typeHelp[value]}
+                      {...register("type")}
+                    />
+                  ))}
+                </FieldGroup>
+                {mustDeleteInstallers && <div>{filesLink}</div>}
+                <DroppedFields
+                  control={control}
+                  base={base}
+                  getValues={getValues}
+                  picksInstallers={picksInstallers}
                 />
-              ))}
-            </FieldGroup>
-            {mustDeleteInstallers && <div>{filesLink}</div>}
-            <DroppedFields
-              control={control}
-              base={base}
-              getValues={getValues}
-              picksInstallers={picksInstallers}
-            />
-          </div>
-          <TextField
-            label="이름"
-            required
-            error={errors.name?.message}
-            autoFilled={isAutoFilled("name")}
-            {...register("name")}
-          />
-          <TextField
-            label="한 줄 소개"
-            required
-            help="목록과 검색에 표시됩니다."
-            error={errors.summary?.message}
-            autoFilled={isAutoFilled("summary")}
-            counter={<CharacterCount control={control} name="summary" limit={limits.summary} />}
-            {...register("summary")}
-          />
-          <SelectField
-            label="상태"
-            required
-            error={errors.status?.message}
-            {...register("status")}
-          >
-            <option value="">선택해 주세요</option>
-            {programStatuses.map((value) => (
-              <option key={value} value={value}>
-                {statusNames[value]}
-              </option>
-            ))}
-          </SelectField>
-        </Panel>
-
-        <Panel title="공개 범위">
-          <FieldGroup
-            legend="공개 범위"
-            required
-            radio
-            help="관리자는 운영을 위해 비공개 프로그램도 볼 수 있습니다."
-            error={errors.visibility?.message}
-            note={
-              importer.readSourceJob()?.isPrivate
-                ? "비공개 저장소에서 정리한 내용이 들어 있습니다. 공개하기 전에 확인해 주세요."
-                : undefined
-            }
-          >
-            {visibilities.map((value) => (
-              <Choice
-                key={value}
-                type="radio"
-                value={value}
-                label={visibilityNames[value]}
-                help={visibilityHelp[value]}
-                {...register("visibility")}
-                // 보낸 뒤에 바꾼 선택은 저장되지 않으므로 막는다.
-                disabled={pending}
-              />
-            ))}
-          </FieldGroup>
-        </Panel>
-
-        {type === "" ? (
-          <p className="text-muted">종류를 고르면 필요한 항목이 나타납니다.</p>
-        ) : (
-          <Panel title={typePanelTitles[type]}>
-            {type === "website" ? (
+              </div>
               <TextField
-                key="website_url"
-                label="접속 주소"
+                label="이름"
                 required
-                error={errors.website_url?.message}
-                autoFilled={isAutoFilled("website_url")}
-                {...urlInput}
-                {...register("website_url")}
+                error={errors.name?.message}
+                autoFilled={isAutoFilled("name")}
+                {...register("name")}
               />
-            ) : (
-              <FieldGroup legend="지원 OS" error={errors.supported_os?.message}>
-                {operatingSystems.map((os) => (
+              <TextField
+                label="한 줄 소개"
+                required
+                help="목록과 검색에 표시됩니다."
+                error={errors.summary?.message}
+                autoFilled={isAutoFilled("summary")}
+                counter={<CharacterCount control={control} name="summary" limit={limits.summary} />}
+                {...register("summary")}
+              />
+              <div className="grid gap-5 md:grid-cols-2">
+                <SelectField
+                  label="상태"
+                  required
+                  error={errors.status?.message}
+                  {...register("status")}
+                >
+                  <option value="">선택해 주세요</option>
+                  {programStatuses.map((value) => (
+                    <option key={value} value={value}>
+                      {statusNames[value]}
+                    </option>
+                  ))}
+                </SelectField>
+                {/* 목록이 양식보다 늦게 와도 고른 값이 보이게 값을 직접 넘긴다. */}
+                <Controller
+                  control={control}
+                  name="category_id"
+                  render={({ field, fieldState }) => (
+                    <CategorySelect
+                      ref={field.ref}
+                      value={field.value}
+                      emptyLabel="분류 없음"
+                      error={fieldState.error?.message}
+                      onChange={field.onChange}
+                    />
+                  )}
+                />
+              </div>
+              <FieldGroup
+                legend="공개 범위"
+                required
+                radio
+                row
+                help="관리자는 운영을 위해 비공개 프로그램도 볼 수 있습니다."
+                error={errors.visibility?.message}
+                note={
+                  importer.readSourceJob()?.isPrivate
+                    ? "비공개 저장소에서 정리한 내용이 들어 있습니다. 공개하기 전에 확인해 주세요."
+                    : undefined
+                }
+              >
+                {visibilities.map((value) => (
                   <Choice
-                    key={os}
-                    type="checkbox"
-                    name="supported_os"
-                    value={os}
-                    label={osNames[os]}
-                    checked={supportedOs.includes(os)}
-                    onChange={() =>
-                      setValue(
-                        "supported_os",
-                        operatingSystems.filter(
-                          (other) => supportedOs.includes(other) !== (other === os),
-                        ),
-                      )
-                    }
+                    key={value}
+                    type="radio"
+                    value={value}
+                    label={visibilityNames[value]}
+                    help={visibilityHelp[value]}
+                    {...register("visibility")}
+                    // 보낸 뒤에 바꾼 선택은 저장되지 않으므로 막는다.
+                    disabled={pending}
                   />
                 ))}
               </FieldGroup>
-            )}
-            {type === "local" && (
-              <>
-                <TextField
-                  key="download_url"
-                  label="다운로드 주소"
-                  help="설치 파일을 올리는 대신 받을 수 있는 페이지를 적을 수 있습니다."
-                  error={errors.download_url?.message}
-                  {...urlInput}
-                  {...register("download_url")}
-                />
-                {markdownField("install_guide", "설치와 실행 방법")}
-              </>
-            )}
-            {type === "app" && (
-              <FieldGroup legend="스토어 주소" error={errors.store_urls?.message}>
-                <div className="flex flex-col gap-6">
-                  {stores.map((store) => (
+            </Panel>
+
+            {type === "" ? (
+              <p className="text-muted">종류를 고르면 필요한 항목이 나타납니다.</p>
+            ) : (
+              <Panel title={typePanelTitles[type]}>
+                {type === "website" ? (
+                  <TextField
+                    key="website_url"
+                    label="접속 주소"
+                    required
+                    error={errors.website_url?.message}
+                    autoFilled={isAutoFilled("website_url")}
+                    {...urlInput}
+                    {...register("website_url")}
+                  />
+                ) : (
+                  <FieldGroup legend="지원 OS" error={errors.supported_os?.message}>
+                    {operatingSystems.map((os) => (
+                      <Choice
+                        key={os}
+                        type="checkbox"
+                        name="supported_os"
+                        value={os}
+                        label={osNames[os]}
+                        checked={supportedOs.includes(os)}
+                        onChange={() =>
+                          setValue(
+                            "supported_os",
+                            operatingSystems.filter(
+                              (other) => supportedOs.includes(other) !== (other === os),
+                            ),
+                          )
+                        }
+                      />
+                    ))}
+                  </FieldGroup>
+                )}
+                {type === "local" && (
+                  <>
                     <TextField
-                      key={store}
-                      label={`${storeNames[store]} 주소`}
-                      error={errors.store_urls?.[store]?.message}
+                      key="download_url"
+                      label="다운로드 주소"
+                      help="설치 파일을 올리는 대신 받을 수 있는 페이지를 적을 수 있습니다."
+                      error={errors.download_url?.message}
                       {...urlInput}
-                      {...register(`store_urls.${store}`, {
-                        // 서버 오류는 묶음에 하나로 온다. 어느 것이든 고치면 지운다.
-                        onChange: () => {
-                          if (errors.store_urls?.message) clearErrors("store_urls");
-                        },
-                      })}
+                      {...register("download_url")}
                     />
-                  ))}
-                </div>
-              </FieldGroup>
+                    {markdownField("install_guide", "설치와 실행 방법")}
+                  </>
+                )}
+                {type === "app" && (
+                  <FieldGroup legend="스토어 주소" error={errors.store_urls?.message}>
+                    <div className="flex flex-col gap-6">
+                      {stores.map((store) => (
+                        <TextField
+                          key={store}
+                          label={`${storeNames[store]} 주소`}
+                          error={errors.store_urls?.[store]?.message}
+                          {...urlInput}
+                          {...register(`store_urls.${store}`, {
+                            // 서버 오류는 묶음에 하나로 온다. 어느 것이든 고치면 지운다.
+                            onChange: () => {
+                              if (errors.store_urls?.message) clearErrors("store_urls");
+                            },
+                          })}
+                        />
+                      ))}
+                    </div>
+                  </FieldGroup>
+                )}
+              </Panel>
             )}
-          </Panel>
-        )}
 
-        <Panel title="소개와 사용 정보">
-          {markdownField("description", "상세 소개")}
-          <TextAreaField
-            label="주요 기능"
-            help="한 줄에 하나씩, 20개까지 적어 주세요."
-            error={errors.features?.message}
-            autoFilled={isAutoFilled("features")}
-            {...register("features")}
-          />
-          {markdownField("usage_guide", "사용법")}
-        </Panel>
+            <Panel title="소개와 사용 정보" description="상세 화면에 표시되는 내용입니다.">
+              {markdownField("description", "상세 소개")}
+              <TextAreaField
+                label="주요 기능"
+                help="한 줄에 하나씩, 20개까지 적어 주세요."
+                error={errors.features?.message}
+                autoFilled={isAutoFilled("features")}
+                {...register("features")}
+              />
+              {markdownField("usage_guide", "사용법")}
+              <div className="grid items-start gap-5 md:grid-cols-2">
+                <ItemsField
+                  form={form}
+                  name="tags"
+                  help="10개까지. 대소문자만 다르면 같은 태그입니다."
+                  autoFilled={isAutoFilled("tags")}
+                />
+                <ItemsField
+                  form={form}
+                  name="tech_stack"
+                  help="30개까지. 예: React"
+                  autoFilled={isAutoFilled("tech_stack")}
+                />
+              </div>
+              <div className="grid items-start gap-5 md:grid-cols-2">
+                <TextField
+                  label="버전"
+                  help="예: 1.2.0"
+                  error={errors.version?.message}
+                  autoFilled={isAutoFilled("version")}
+                  {...register("version")}
+                />
+                {base && githubField}
+              </div>
+            </Panel>
+          </div>
 
-        <Panel title="분류와 추가 정보">
-          {/* 목록이 양식보다 늦게 와도 고른 값이 보이게 값을 직접 넘긴다. */}
-          <Controller
-            control={control}
-            name="category_id"
-            render={({ field, fieldState }) => (
-              <CategorySelect
-                ref={field.ref}
-                value={field.value}
-                emptyLabel="분류 없음"
-                error={fieldState.error?.message}
-                onChange={field.onChange}
+          <aside
+            aria-label={base ? "저장 전 확인과 파일" : "등록 전 확인과 파일"}
+            className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-5"
+          >
+            <FormChecklist control={control} editing={base !== undefined}>
+              {!base && (
+                <p className="rounded-control border-l-3 border-dot-developing bg-warning-bg px-3 py-2 text-caption text-warning">
+                  회원 용량 한도 {formatBytes(storage.quota_bytes)} 중{" "}
+                  {formatBytes(storage.used_bytes)} 사용 중
+                </p>
+              )}
+            </FormChecklist>
+            {base && program ? (
+              <FileManager
+                memberId={memberId}
+                storage={storage}
+                isOwner={program.is_owner}
+                savedType={base.type}
+                selectedType={type}
+                control={fileControl}
+                onInstallersCleared={() => clearErrors("type")}
+                headingRef={filesHeadingRef}
+              />
+            ) : (
+              <FilePicker
+                storage={storage}
+                picks={checkedPicks}
+                allowsInstallers={allowsInstallers}
+                onPick={pickFiles}
+                onRemove={(key) => setPicks(picks.filter((pick) => pick.key !== key))}
               />
             )}
-          />
-          <ItemsField
-            form={form}
-            name="tags"
-            help="10개까지. 대소문자만 다르면 같은 태그입니다."
-            autoFilled={isAutoFilled("tags")}
-          />
-          <ItemsField
-            form={form}
-            name="tech_stack"
-            help="30개까지. 예: React"
-            autoFilled={isAutoFilled("tech_stack")}
-          />
-          <TextField
-            label="버전"
-            help="예: 1.2.0"
-            error={errors.version?.message}
-            autoFilled={isAutoFilled("version")}
-            {...register("version")}
-          />
-          {base && githubField}
-        </Panel>
-
-        {!base && (
-          <FilePicker
-            storage={storage}
-            picks={checkedPicks}
-            allowsInstallers={allowsInstallers}
-            onPick={pickFiles}
-            onRemove={(key) => setPicks(picks.filter((pick) => pick.key !== key))}
-          />
-        )}
-
-        {!base && <ImportStatusLine importer={importer} />}
-        {!base && <ReadmeStatusLine importer={importer} />}
-        <div className="flex flex-col gap-3 md:flex-row md:items-center">
-          <SubmitButton
-            pending={pending}
-            label={base ? "저장" : "프로그램 등록"}
-            pendingLabel={base ? "저장 중…" : "프로그램 등록 중…"}
-          />
-          {base ? (
-            <Link to={`/programs/${base.id}`} replace className={buttonClass("secondary")}>
-              취소
-            </Link>
-          ) : (
-            <button type="button" className={buttonClass("secondary")} onClick={cancelNew}>
-              취소
-            </button>
-          )}
-          <p role="status" className="text-muted">
-            {unchanged && "바뀐 내용이 없습니다."}
-          </p>
+            {!base && <ImportStatusLine importer={importer} />}
+            {!base && <ReadmeStatusLine importer={importer} />}
+            <div className="flex flex-col gap-3 md:flex-row md:items-center lg:flex-col lg:items-stretch lg:[&>:is(a,button)]:w-full">
+              <SubmitButton
+                pending={pending}
+                label={base ? "저장" : "프로그램 등록"}
+                pendingLabel={base ? "저장 중…" : "프로그램 등록 중…"}
+              />
+              {base ? (
+                <Link to={`/programs/${base.id}`} replace className={buttonClass("secondary")}>
+                  취소
+                </Link>
+              ) : (
+                <button type="button" className={buttonClass("secondary")} onClick={cancelNew}>
+                  취소
+                </button>
+              )}
+              <p role="status" className="text-muted">
+                {unchanged && "바뀐 내용이 없습니다."}
+              </p>
+            </div>
+          </aside>
         </div>
       </form>
-
-      {base && program && (
-        <FileManager
-          memberId={memberId}
-          storage={storage}
-          isOwner={program.is_owner}
-          savedType={base.type}
-          selectedType={type}
-          control={fileControl}
-          onInstallersCleared={() => clearErrors("type")}
-          headingRef={filesHeadingRef}
-        />
-      )}
 
       {typeQuestion && (
         <ConfirmDialog

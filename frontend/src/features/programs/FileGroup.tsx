@@ -51,7 +51,7 @@ export function FileGroup({
   const label = kind !== "icon" ? `${titles[kind]} 추가` : count > 0 ? "아이콘 바꾸기" : "아이콘 고르기";
 
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-3">
+    <section aria-labelledby={id} className="@container flex flex-col gap-3">
       <h3 id={id} ref={headingRef} tabIndex={-1} className="text-label">
         {titles[kind]}
       </h3>
@@ -95,7 +95,7 @@ export function FileGroup({
 
 export const fileListClass = "flex flex-col gap-2";
 export const fileRowClass =
-  "flex flex-col gap-3 rounded-control border border-line p-3 md:flex-row md:items-center";
+  "flex flex-col gap-3 rounded-control border border-line p-3 @min-[26rem]:flex-row @min-[26rem]:items-center";
 
 const thumbnailClass = "size-16 shrink-0 rounded-control bg-paper object-contain";
 

@@ -154,6 +154,15 @@ export const programsQuery = (scope: ListScope, search: string) =>
     queryFn: ({ signal }) => api.get<ProgramList>(`${listEndpoints[scope]}${search}`, signal),
   });
 
+/** 조건에 맞는 프로그램 수. 목록 API의 `total`만 쓴다. `search`는 `toSearch`가 만든 쿼리다. */
+export const programCountQuery = (search = "") =>
+  queryOptions({
+    queryKey: [...programsKey, "count", search],
+    queryFn: ({ signal }) =>
+      api.get<ProgramList>(`/api/programs${search ? `${search}&` : "?"}size=1`, signal),
+    select: ({ total }) => total,
+  });
+
 /**
  * 수정 양식의 기준값. 상세의 캐시와 따로 두고, 양식을 연 뒤에는 다시 부르지 않는다.
  * 저절로 바뀌면 남의 수정을 말없이 덮어쓰게 된다.

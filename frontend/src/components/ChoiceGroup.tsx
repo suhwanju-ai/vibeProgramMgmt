@@ -12,6 +12,8 @@ interface GroupProps {
   radio?: boolean;
   /** 자동 정리가 채운 뒤 고치지 않은 값이면 이름 옆에 `자동 작성`을 붙인다. */
   autoFilled?: boolean;
+  /** 자리가 있으면(544px 이상) 세 칸으로 나란히 놓는다. */
+  row?: boolean;
   /** 묶음에 관해 미리 알릴 것. 설명으로도 읽힌다. */
   note?: string;
   children: ReactNode;
@@ -26,6 +28,7 @@ export function FieldGroup({
   radio,
   autoFilled,
   note,
+  row,
   children,
 }: GroupProps) {
   const id = useId();
@@ -66,7 +69,9 @@ export function FieldGroup({
           오류: {error}
         </p>
       )}
-      <div className="mt-2 flex flex-col gap-2">{children}</div>
+      <div className="@container mt-2">
+        <div className={`grid gap-2 ${row ? "@min-[34rem]:grid-cols-3" : ""}`}>{children}</div>
+      </div>
       {help && (
         <p id={helpId} className="mt-2 text-caption text-muted">
           {help}
@@ -91,7 +96,7 @@ interface ChoiceProps extends Omit<ComponentProps<"input">, "id" | "className"> 
 export function Choice({ label, help, ...input }: ChoiceProps) {
   const helpId = useId();
   return (
-    <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-control border border-line-strong px-3 py-2 transition-colors hover:bg-paper has-checked:border-primary has-checked:bg-success-bg has-disabled:cursor-default has-disabled:opacity-70">
+    <label className="flex min-h-11 min-w-0 cursor-pointer items-center gap-3 rounded-control border border-line-strong px-3 py-2 transition-colors hover:bg-paper has-checked:border-primary has-checked:bg-success-bg has-disabled:cursor-default has-disabled:opacity-70">
       <input
         {...input}
         aria-describedby={help ? helpId : undefined}

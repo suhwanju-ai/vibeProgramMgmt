@@ -1,6 +1,8 @@
 import { Link, useLocation } from "react-router";
 
 import { buttonClass } from "../components/button-class";
+import { Icon } from "../components/Icon";
+import { PageHeader } from "../components/PageHeader";
 import { PageHeading } from "../components/PageHeading";
 import { StatusNotice } from "../components/StatusNotice";
 import { useRecheckMember, useSession } from "../features/auth/session";
@@ -20,12 +22,18 @@ export function MyProgramsPage() {
   if (session.status !== "member") return null;
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-4 md:flex-row md:flex-wrap md:items-center md:justify-between">
+      <PageHeader
+        eyebrow="YOUR WORKSPACE"
+        description="공개 범위와 상관없이 내가 등록한 프로그램을 관리합니다."
+        action={
+          <Link to="/programs/new" className={buttonClass("primary")}>
+            <Icon name="plus" className="size-4.5" />
+            프로그램 등록
+          </Link>
+        }
+      >
         <PageHeading screenName="내 프로그램">내 프로그램</PageHeading>
-        <Link to="/programs/new" className={buttonClass("primary")}>
-          프로그램 등록
-        </Link>
-      </div>
+      </PageHeader>
       {notice && <StatusNotice tone={notice.tone}>{notice.message}</StatusNotice>}
       <div className="rounded-panel border border-line bg-surface p-4">
         <StorageUsage storage={session.me.storage} />

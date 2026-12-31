@@ -7,9 +7,12 @@ import { ExternalLink } from "../components/ExternalLink";
 import { ErrorScreen } from "../components/ErrorScreen";
 import { useExpectHeading } from "../components/heading-focus";
 import { LoadingScreen } from "../components/LoadingScreen";
+import { Icon } from "../components/Icon";
 import { MessageScreen } from "../components/MessageScreen";
+import { Eyebrow } from "../components/PageHeader";
 import { PageHeading } from "../components/PageHeading";
 import { StatusNotice } from "../components/StatusNotice";
+import { formatDate } from "../datetime";
 import { loginPath } from "../features/auth/next-path";
 import { useRecheckMember, useSession } from "../features/auth/session";
 import { StatusBadge, SuspendedOwnerBadge, VisibilityBadge } from "../features/programs/badges";
@@ -18,8 +21,14 @@ import { ProgramAbout } from "../features/programs/ProgramAbout";
 import { ProgramDownloads } from "../features/programs/ProgramDownloads";
 import { ProgramIcon } from "../features/programs/ProgramIcon";
 import { ProgramInfo } from "../features/programs/ProgramInfo";
-import { programQuery, typeNames } from "../features/programs/program";
+import { programQuery, type ProgramType, typeNames } from "../features/programs/program";
 import { usePageNotice } from "../page-notice";
+
+const typeEyebrows: Record<ProgramType, string> = {
+  website: "WEBSITE",
+  local: "LOCAL PROGRAM",
+  app: "APP",
+};
 
 /** 없는 프로그램과 볼 수 없는 프로그램에 똑같이 보여 준다. */
 function ProgramNotFound({ focusOnMount }: { focusOnMount: boolean }) {
@@ -80,49 +89,69 @@ function ProgramDetail({ id }: { id: string }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-start gap-4">
-        <ProgramIcon iconId={program.icon?.id ?? null} name={program.name} size="detail" />
-        <div className="min-w-0">
-          <p className="text-label text-muted">{typeNames[program.type]}</p>
-          <PageHeading screenName={program.name}>
-            <bdi>{program.name}</bdi>
-          </PageHeading>
-        </div>
-      </div>
+      <Eyebrow>{`PROGRAM DETAIL · ${typeEyebrows[program.type]}`}</Eyebrow>
       {notice && <StatusNotice tone={notice.tone}>{notice.message}</StatusNotice>}
-      <p>
-        <bdi>{program.summary}</bdi>
-      </p>
-      <p className="flex flex-wrap gap-2">
-        <StatusBadge status={program.status} />
-        {session.status === "member" && <VisibilityBadge visibility={program.visibility} />}
-        {program.owner.suspended && <SuspendedOwnerBadge />}
-      </p>
-      {(program.website_url !== null || member) && (
-        <div className="mt-2 flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center md:gap-6">
-          <ExternalLink url={program.website_url} className={buttonClass("primary")} showHost>
-            바로 가기
-          </ExternalLink>
-          {member && (
-            <>
-              <Link to={editPath} className={buttonClass("secondary")}>
-                수정
-              </Link>
-              {program.github_url !== null && (
-                <Link to={`/programs/${program.id}/reimport`} className={buttonClass("secondary")}>
-                  다시 정리
-                </Link>
-              )}
-              {/* 잘못 누르지 않게 떨어뜨린다. */}
-              <div className="mt-3 md:mt-0">
-                <DeleteProgram memberId={member.id} program={program} />
-              </div>
-            </>
-          )}
+      <div className="hero-rings flex flex-col gap-4 rounded-panel bg-hero p-5 text-white md:p-6.5">
+        <p className="flex flex-wrap gap-2">
+          <StatusBadge status={program.status} />
+          {session.status === "member" && <VisibilityBadge visibility={program.visibility} />}
+          {program.owner.suspended && <SuspendedOwnerBadge />}
+        </p>
+        <div className="flex items-start gap-4">
+          <ProgramIcon iconId={program.icon?.id ?? null} name={program.name} size="detail" />
+          <div className="min-w-0">
+            <p className="text-caption text-hero-text">{typeNames[program.type]}</p>
+            <PageHeading screenName={program.name}>
+              <bdi>{program.name}</bdi>
+            </PageHeading>
+          </div>
         </div>
-      )}
-      <div className="mt-2 grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="flex min-w-0 flex-col gap-6">
+        <p className="text-hero-text">
+          <bdi>{program.summary}</bdi>
+        </p>
+        {(program.website_url !== null || member) && (
+          <div className="mt-1 flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center">
+            <ExternalLink
+              url={program.website_url}
+              className={buttonClass("accent")}
+              showHost
+              hostClass="text-hero-text"
+            >
+              <Icon name="outward" className="size-4" />
+              바로 가기
+            </ExternalLink>
+            {member && (
+              <>
+                <Link to={editPath} className={buttonClass("secondary")}>
+                  수정
+                </Link>
+                {program.github_url !== null && (
+                  <Link to={`/programs/${program.id}/reimport`} className={buttonClass("secondary")}>
+                    다시 정리
+                  </Link>
+                )}
+                {/* 잘못 누르지 않게 떨어뜨린다. */}
+                <div className="mt-3 md:mt-0 md:ml-6">
+                  <DeleteProgram memberId={member.id} program={program} />
+                </div>
+              </>
+            )}
+          </div>
+        )}
+        <ul className="flex flex-wrap gap-x-6 gap-y-1 text-caption text-hero-text">
+          <li>
+            등록자 <bdi>{program.owner.name}</bdi>
+          </li>
+          <li>{formatDate(program.updated_at)} 수정</li>
+          {program.version && (
+            <li>
+              버전 <bdi>{program.version}</bdi>
+            </li>
+          )}
+        </ul>
+      </div>
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_17.5rem]">
+        <div className="flex min-w-0 flex-col gap-4">
           <ProgramDownloads program={program} />
           <ProgramAbout program={program} editPath={member && editPath} />
         </div>

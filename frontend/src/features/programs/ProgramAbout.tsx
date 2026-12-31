@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 
 import { buttonClass } from "../../components/button-class";
+import { Icon } from "../../components/Icon";
 import { Panel } from "../../components/Panel";
 import { useSafeMarkdown } from "../../components/SafeMarkdown";
 import { filePath, type Program } from "./program";
@@ -65,17 +66,18 @@ export function ProgramAbout({ program, editPath }: ProgramAboutProps) {
       {description && <Panel title="소개">{description}</Panel>}
       {features.length > 0 && (
         <Panel title="주요 기능">
-          <ul className="flex list-disc flex-col gap-1 pl-6">
+          <ul className="flex flex-col divide-y divide-line">
             {features.map((feature, index) => (
-              <li key={index}>
-                <bdi>{feature}</bdi>
+              <li key={index} className="flex gap-2.5 py-2">
+                <Icon name="outward" className="mt-1 size-4 text-primary" />
+                <bdi className="min-w-0">{feature}</bdi>
               </li>
             ))}
           </ul>
         </Panel>
       )}
       {screenshots.length > 0 && (
-        <Panel title="스크린샷">
+        <Panel title="스크린샷" description={`스크린샷 ${screenshots.length}장`}>
           <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {screenshots.map(({ id }, index) => (
               <li key={id}>

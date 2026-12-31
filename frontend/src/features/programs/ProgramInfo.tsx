@@ -13,7 +13,7 @@ import { osNames, type Program } from "./program";
 function Items({ children }: { children: ReactNode }) {
   return <ul className="flex flex-wrap items-center gap-x-2">{children}</ul>;
 }
-const itemClass = "min-w-0 rounded-control bg-paper px-2 py-1 text-caption";
+const itemClass = "min-w-0 rounded-control bg-tile px-2 py-1 font-mono text-caption";
 
 /** 분류 말고는 값이 없으면 줄을 뺀다 (UX 스펙 5.3). */
 export function ProgramInfo({ program }: { program: Program }) {
@@ -66,11 +66,11 @@ export function ProgramInfo({ program }: { program: Program }) {
 
   return (
     <Panel title="프로그램 정보">
-      <dl className="flex flex-col gap-4">
+      <dl className="flex flex-col divide-y divide-line">
         {rows.map(
           ([name, value]) =>
             value && (
-              <div key={name}>
+              <div key={name} className="py-2.5 first:pt-0 last:pb-0">
                 <dt className="text-caption text-muted">{name}</dt>
                 <dd>{value}</dd>
               </div>

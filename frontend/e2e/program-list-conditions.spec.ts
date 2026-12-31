@@ -26,11 +26,13 @@ async function expectNoHorizontalScroll(page: Page) {
 }
 
 /** 화면이 보낸 목록 요청의 쿼리. 이름과 값이 있는 그대로다. */
+/** 목록 조회의 조건. 화면 위의 종류별 개수(`size=1`)는 목록의 조건과 상관없어 뺀다. */
 function recordQueries(page: Page) {
   const queries: [string, string][][] = [];
   page.on("request", (request) => {
     const url = new URL(request.url());
-    if (url.pathname === "/api/programs") queries.push([...url.searchParams]);
+    if (url.pathname !== "/api/programs" || url.searchParams.get("size") === "1") return;
+    queries.push([...url.searchParams]);
   });
   return queries;
 }

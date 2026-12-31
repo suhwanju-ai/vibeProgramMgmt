@@ -12,7 +12,7 @@ import {
 import { Brand } from "./Brand";
 import { createHeadingFocus, HeadingFocusContext } from "./heading-focus";
 import { LoadingScreen } from "./LoadingScreen";
-import { MobileBar, MobileTabs, Sidebar } from "./MemberNav";
+import { MobileTabs, Sidebar, TopBar } from "./MemberNav";
 
 const visitorLinks = [
   { to: "/login", label: "로그인" },
@@ -87,54 +87,54 @@ export function AppShell() {
         >
           본문으로 건너뛰기
         </a>
-        {showMemberNav ? (
-          <>
-            <Sidebar me={session.me} {...logoutProps} />
-            <MobileBar {...logoutProps} />
-          </>
-        ) : (
-          <header className="border-b border-line bg-surface">
-            <div className="mx-auto flex min-h-14 max-w-page flex-wrap items-center justify-between gap-x-4 px-4 md:min-h-16 md:px-8">
-              <Brand />
-              {barLinks.length > 0 && (
-                <div className="flex shrink-0">
-                  {barLinks
-                    .filter(({ to }) => to !== pathname)
-                    .map(({ to, label }) => (
-                      <Link
-                        key={to}
-                        to={to}
-                        className="inline-flex min-h-11 items-center rounded-control px-3 text-label text-primary transition-colors hover:bg-paper"
-                      >
-                        {label}
-                      </Link>
-                    ))}
-                </div>
-              )}
-            </div>
-          </header>
-        )}
-        <main
-          id="main"
-          ref={mainRef}
-          tabIndex={-1}
-          className={`mx-auto w-full max-w-page min-w-0 flex-1 px-4 pt-8 md:px-8 md:pb-8 ${
-            // 아래쪽 탭 높이와 24px만큼 비운다.
-            showMemberNav ? "pb-[calc(5.5rem+env(safe-area-inset-bottom))]" : "pb-8"
-          }`}
-        >
-          {logout.isError && (
-            <p
-              role="alert"
-              className="mb-6 rounded-control border border-danger bg-danger-bg p-4 text-danger"
-            >
-              로그아웃하지 못했습니다. 다시 시도해 주세요.
-            </p>
+        {showMemberNav && <Sidebar me={session.me} {...logoutProps} />}
+        <div className="flex min-w-0 flex-1 flex-col">
+          {showMemberNav ? (
+            <TopBar me={session.me} {...logoutProps} />
+          ) : (
+            <header className="border-b border-line bg-topbar">
+              <div className="mx-auto flex min-h-14 max-w-page flex-wrap items-center justify-between gap-x-4 px-4 md:min-h-17.5 md:px-7 xl:px-10.5">
+                <Brand />
+                {barLinks.length > 0 && (
+                  <div className="flex shrink-0">
+                    {barLinks
+                      .filter(({ to }) => to !== pathname)
+                      .map(({ to, label }) => (
+                        <Link
+                          key={to}
+                          to={to}
+                          className="inline-flex min-h-11 items-center rounded-control px-3 text-label text-primary transition-colors hover:bg-surface"
+                        >
+                          {label}
+                        </Link>
+                      ))}
+                  </div>
+                )}
+              </div>
+            </header>
           )}
-          <HeadingFocusContext value={headingFocus}>
-            {session.status === "loading" ? <LoadingScreen /> : <Outlet />}
-          </HeadingFocusContext>
-        </main>
+          <main
+            id="main"
+            ref={mainRef}
+            tabIndex={-1}
+            className={`mx-auto w-full max-w-page min-w-0 flex-1 px-4 pt-6 md:px-7 md:pt-9 md:pb-16 xl:px-10.5 ${
+              // 아래쪽 탭 높이와 24px만큼 비운다.
+              showMemberNav ? "pb-[calc(5.5rem+env(safe-area-inset-bottom))]" : "pb-8"
+            }`}
+          >
+            {logout.isError && (
+              <p
+                role="alert"
+                className="mb-6 rounded-control border border-danger bg-danger-bg p-4 text-danger"
+              >
+                로그아웃하지 못했습니다. 다시 시도해 주세요.
+              </p>
+            )}
+            <HeadingFocusContext value={headingFocus}>
+              {session.status === "loading" ? <LoadingScreen /> : <Outlet />}
+            </HeadingFocusContext>
+          </main>
+        </div>
         {showMemberNav && <MobileTabs me={session.me} />}
         <ScrollRestoration />
       </div>

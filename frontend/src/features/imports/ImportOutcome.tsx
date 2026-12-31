@@ -2,6 +2,7 @@ import { type ReactNode, useId } from "react";
 
 import { describeError, describeRetryTime, isOutcomeUnknown } from "../../api/errors";
 import { buttonClass } from "../../components/button-class";
+import { Icon } from "../../components/Icon";
 import { useSession } from "../auth/session";
 import { ImportFailure } from "./ImportFailure";
 import type { ActiveStatus, ImportJob } from "./import-job";
@@ -349,12 +350,16 @@ export function PendingOutcome({
   }
 }
 
+/** 초안을 만드는 입력과 버튼을 묶는 상자 */
+export const draftBoxClass = "rounded-control border border-draft-line bg-draft p-3.5";
+
 /** 시작 버튼과 남은 횟수 (UX 스펙 4.2). 0회여도 0시가 지났을 수 있어 버튼을 막지 않는다. */
 export function StartRow({
   importer: { view, quota, unavailable, locked },
   texts,
   onStart,
   blocked,
+  children,
 }: {
   importer: Pick<ImportJobControl, "quota" | "unavailable" | "locked"> & {
     view: { kind: string };
@@ -363,37 +368,47 @@ export function StartRow({
   onStart: () => void;
   /** 다른 정리가 진행 중이라 지금 시작할 수 없는 까닭 */
   blocked?: string;
+  /** 버튼과 한 줄에 놓을 입력란 */
+  children?: ReactNode;
 }) {
   const quotaId = useId();
   const blockedId = useId();
-  if (unavailable) {
-    return <p>{texts.unavailable}</p>;
-  }
   // 진행 중이거나 동의를 기다리는 정리는 이미 횟수를 썼고, 거절된 뒤에는 서버의 문구가 같은 말을 한다.
   const isUsedUp =
     quota?.remaining === 0 && !locked && !["limit", "consent"].includes(view.kind);
+  const quotaText = quota && !unavailable && (
+    <p id={quotaId}>
+      오늘 {quota.limit}회 중 {quota.remaining}회 남음
+    </p>
+  );
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-col gap-2 md:flex-row md:items-center md:gap-3">
-        <button
-          type="button"
-          aria-disabled={locked || blocked !== undefined}
-          aria-describedby={
-            [quota && quotaId, blocked && blockedId].filter(Boolean).join(" ") || undefined
-          }
-          className={`${buttonClass("secondary")} aria-disabled:cursor-default aria-disabled:opacity-70`}
-          onClick={onStart}
-        >
-          {locked ? texts.starting : texts.start}
-        </button>
-        {quota && (
-          <p id={quotaId}>
-            오늘 {quota.limit}회 중 {quota.remaining}회 남음
-          </p>
+      {/* 쓸 수 없게 되어도 입력란을 새로 만들지 않아 초점이 남는다. */}
+      <div
+        className={`flex flex-col gap-2 md:flex-row md:gap-3 ${children ? "md:items-start" : "md:items-center"}`}
+      >
+        {children && <div className="min-w-0 flex-1">{children}</div>}
+        {!unavailable && (
+          <button
+            type="button"
+            aria-disabled={locked || blocked !== undefined}
+            aria-describedby={
+              [quota && quotaId, blocked && blockedId].filter(Boolean).join(" ") || undefined
+            }
+            // 이름 줄(20px)과 간격(4px)만큼 내려 입력란과 나란히 둔다.
+            className={`${buttonClass("draft")} shrink-0 aria-disabled:cursor-default aria-disabled:opacity-70 ${children ? "md:mt-6" : ""}`}
+            onClick={onStart}
+          >
+            <Icon name="spark" className="size-4" />
+            {locked ? texts.starting : texts.start}
+          </button>
         )}
+        {!children && quotaText}
       </div>
-      {blocked && <p id={blockedId}>{blocked}</p>}
-      {isUsedUp && <p>{texts.usedUp}</p>}
+      {children && quotaText}
+      {unavailable && <p>{texts.unavailable}</p>}
+      {!unavailable && blocked && <p id={blockedId}>{blocked}</p>}
+      {!unavailable && isUsedUp && <p>{texts.usedUp}</p>}
     </div>
   );
 }

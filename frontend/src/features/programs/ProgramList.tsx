@@ -7,7 +7,7 @@ import { buttonClass } from "../../components/button-class";
 import { isPlainClick, Pagination } from "../../components/Pagination";
 import { RegionError } from "../../components/RegionError";
 import { type Notice, NoticeRegion } from "../../components/StatusNotice";
-import { TextField } from "../../components/TextField";
+import { SearchField } from "../../components/SearchField";
 import { useLastPage } from "../../components/use-last-page";
 import { useListNotice } from "../../components/use-list-notice";
 import { useSlow } from "../../components/use-slow";
@@ -196,34 +196,20 @@ export function ProgramList({ scope, isMember, adminId, initialNotice }: Program
 
   return (
     <div className="flex flex-col gap-4">
-      <form
-        role="search"
-        noValidate
-        className="md:max-w-settings"
-        onSubmit={(event) => {
-          event.preventDefault();
-          search.search();
-        }}
-      >
-        <TextField
-          type="search"
-          label="이름 또는 한 줄 소개 검색"
-          enterKeyHint="search"
-          autoComplete="off"
-          {...search.inputProps}
-        />
-        {scope === "admin" && (
-          <p className="mt-1 text-caption text-muted">
-            등록자로 찾으려면{" "}
-            <Link to="/admin/members" className="text-primary underline underline-offset-4">
-              회원 관리
-            </Link>
-            에서 '프로그램 보기'를 누르세요.
-          </p>
-        )}
-      </form>
       <ProgramFilters
         scope={scope}
+        search={
+          <form
+            role="search"
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              search.search();
+            }}
+          >
+            <SearchField label="이름 또는 한 줄 소개 검색" {...search.inputProps} />
+          </form>
+        }
         conditions={conditions}
         open={filtersOpen}
         onOpenChange={setFiltersOpen}
@@ -232,6 +218,15 @@ export function ProgramList({ scope, isMember, adminId, initialNotice }: Program
         onProblem={setTagProblem}
         tagInputRef={tagInputRef}
       />
+      {scope === "admin" && (
+        <p className="text-caption text-muted">
+          등록자로 찾으려면{" "}
+          <Link to="/admin/members" className="text-primary underline underline-offset-4">
+            회원 관리
+          </Link>
+          에서 '프로그램 보기'를 누르세요.
+        </p>
+      )}
       <AppliedConditions
         conditions={conditions}
         // 이전 조건의 결과에는 다른 회원의 이름이 있을 수 있다.
@@ -262,9 +257,9 @@ export function ProgramList({ scope, isMember, adminId, initialNotice }: Program
         </div>
       )}
       {isPending && scope !== "admin" && (
-        <div aria-hidden="true" className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        <div aria-hidden="true" className="grid gap-3.5 md:grid-cols-2 lg:grid-cols-3">
           {Array.from({ length: 6 }, (_, index) => (
-            <div key={index} className="h-60 rounded-panel border border-line bg-surface" />
+            <div key={index} className="h-72 rounded-panel border border-line bg-surface" />
           ))}
         </div>
       )}
@@ -291,7 +286,7 @@ export function ProgramList({ scope, isMember, adminId, initialNotice }: Program
             />
           )}
           {data.items.length > 0 && scope !== "admin" && (
-            <ul aria-label="프로그램" className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <ul aria-label="프로그램" className="grid gap-3.5 md:grid-cols-2 lg:grid-cols-3">
               {data.items.map((program) => (
                 <ProgramCard
                   key={program.id}

@@ -8,6 +8,8 @@ import { Panel } from "../../components/Panel";
 import { RegionError } from "../../components/RegionError";
 import { useSlow } from "../../components/use-slow";
 import { categoriesQuery, type Category } from "../programs/category";
+import { toSearch } from "../programs/conditions";
+import { programCountQuery } from "../programs/program";
 import { goneNotice, type Notice } from "./category-admin";
 import { DeleteCategoryDialog } from "./DeleteCategoryDialog";
 import { EditCategoryForm, type EditState } from "./EditCategoryForm";
@@ -100,14 +102,17 @@ export function CategoryList({ memberId, onNotice }: CategoryListProps) {
         // 좁은 화면에서는 줄을 쌓는다. display를 바꾸면 표의 의미를 잃는 브라우저가 있어 역할을 적는다.
         <table ref={tableRef} role="table" className="block w-full md:table md:table-fixed">
           <thead role="rowgroup" className="sr-only md:not-sr-only">
-            <tr role="row" className="text-left text-label text-muted">
-              <th role="columnheader" scope="col" className="pb-2">
+            <tr role="row" className="text-left text-caption text-muted md:bg-table-head">
+              <th role="columnheader" scope="col" className="rounded-l-control p-3">
                 이름
               </th>
-              <th role="columnheader" scope="col" className="pb-2 md:w-24">
+              <th role="columnheader" scope="col" className="p-3 md:w-28">
+                등록 프로그램
+              </th>
+              <th role="columnheader" scope="col" className="p-3 md:w-20">
                 순서
               </th>
-              <th role="columnheader" scope="col" className="pb-2 md:w-40">
+              <th role="columnheader" scope="col" className="rounded-r-control p-3 md:w-40">
                 관리
               </th>
             </tr>
@@ -120,7 +125,7 @@ export function CategoryList({ memberId, onNotice }: CategoryListProps) {
                   role="row"
                   className="block border-t border-line md:table-row"
                 >
-                  <td role="cell" colSpan={3} className="block py-4 md:table-cell">
+                  <td role="cell" colSpan={4} className="block py-4 md:table-cell">
                     <EditCategoryForm
                       memberId={memberId}
                       category={editing}
@@ -187,18 +192,29 @@ interface CategoryRowProps {
 }
 
 function CategoryRow({ category: { id, name, sort_order }, onEdit, onDelete }: CategoryRowProps) {
+  const { data: count } = useQuery(programCountQuery(toSearch({ category_id: id })));
   return (
     <tr role="row" className="block border-t border-line py-4 md:table-row">
-      <td role="cell" className="block md:table-cell md:py-3 md:pr-4">
+      <td role="cell" className="block md:table-cell md:p-3">
         <bdi>{name}</bdi>
       </td>
-      <td role="cell" className="block text-muted md:table-cell md:py-3 md:text-ink">
+      <td role="cell" className="block text-muted empty:hidden md:table-cell md:p-3 md:text-ink">
+        {count !== undefined && (
+          <>
+            <span aria-hidden="true" className="md:hidden">
+              프로그램{" "}
+            </span>
+            {count.toLocaleString("ko-KR")}개
+          </>
+        )}
+      </td>
+      <td role="cell" className="block text-muted md:table-cell md:p-3 md:text-ink">
         <span aria-hidden="true" className="md:hidden">
           순서{" "}
         </span>
         {sort_order}
       </td>
-      <td role="cell" className="mt-3 block md:table-cell md:py-3">
+      <td role="cell" className="mt-3 block md:table-cell md:p-3">
         <div className="flex gap-3">
           <button
             type="button"
