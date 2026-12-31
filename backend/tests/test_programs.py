@@ -139,6 +139,8 @@ def test_minimal_program(client: TestClient, session_factory: SessionFactory) ->
         "installers": [],
         "can_edit": True,
         "is_owner": True,
+        "is_favorite": False,
+        "stats": {"view_count": 0, "download_count": 0, "favorite_count": 0},
         "created_at": body["created_at"],
         "updated_at": body["created_at"],
     }

@@ -175,6 +175,8 @@ def test_item_shape(
         "tags": ["사진", "정리"],
         "icon_id": detail["icon"]["id"],
         "can_edit": True,
+        "is_favorite": False,
+        "stats": {"view_count": 0, "download_count": 0, "favorite_count": 0},
         "updated_at": "2026-12-25T10:00:00.000Z",
     }
     assert (second["category"], second["tags"], second["icon_id"]) == (None, [], None)

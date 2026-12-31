@@ -95,6 +95,7 @@ test("소개를 안전하게 보여 주고 설치 파일을 내려받는다", as
     "스크린샷",
     "설치와 실행 방법",
     "사용법",
+    "이용 통계",
     "프로그램 정보",
   ]);
   await expectNoHorizontalScroll(page);

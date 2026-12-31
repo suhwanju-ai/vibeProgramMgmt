@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import ColumnElement, SQLColumnExpression, and_, delete, func, or_, select
 from sqlalchemy.dialects.mysql import insert
 from sqlalchemy.orm import Session, load_only
 
@@ -22,6 +22,7 @@ from app.models import (
     Category,
     DeletedFile,
     Program,
+    ProgramFavorite,
     ProgramFile,
     ProgramStatus,
     ProgramTag,
@@ -33,6 +34,7 @@ from app.models import (
     utcnow,
 )
 from app.services.github import parse_github_url
+from app.services.usage import Usage, read_usage
 
 ProgramSort = Literal["updated", "name"]
 
@@ -62,6 +64,7 @@ class ListedProgram:
     category_name: str | None
     icon_id: uuid.UUID | None
     tags: list[str]
+    usage: Usage
 
 
 def list_programs(
@@ -103,7 +106,37 @@ def list_programs(
     for name in tags:
         tagged = select(ProgramTag.program_id).join(Tag, Tag.id == ProgramTag.tag_id)
         conditions.append(Program.id.in_(tagged.where(Tag.name == name)))
+    order = Program.name if sort == "name" else Program.updated_at.desc()
+    return _read_page(session, viewer, conditions, order, page=page, size=size)
 
+
+def list_favorites(
+    session: Session, member: User, *, page: int, size: int
+) -> tuple[list[ListedProgram], int]:
+    """`member`가 즐겨찾기한 것 중 지금 볼 수 있는 것. 최근에 추가한 순서다."""
+    mine = ProgramFavorite.user_id == member.id
+    conditions = [
+        visible_to(member),
+        Program.id.in_(select(ProgramFavorite.program_id).where(mine)),
+    ]
+    added_at = (
+        select(ProgramFavorite.created_at)
+        .where(mine, ProgramFavorite.program_id == Program.id)
+        .scalar_subquery()
+    )
+    return _read_page(session, member, conditions, added_at.desc(), page=page, size=size)
+
+
+def _read_page(
+    session: Session,
+    viewer: User | None,
+    conditions: list[ColumnElement[bool]],
+    order: SQLColumnExpression[Any],
+    *,
+    page: int,
+    size: int,
+) -> tuple[list[ListedProgram], int]:
+    """`conditions`에는 `visible_to`가 들어 있어야 한다. 순서가 같으면 ID순이다."""
     total = session.scalar(select(func.count()).select_from(Program).where(*conditions)) or 0
     offset = (page - 1) * size
     if offset >= total:  # DB가 받지 못하는 큰 값도 여기서 걸러진다.
@@ -129,7 +162,7 @@ def list_programs(
             ProgramFile, and_(ProgramFile.program_id == Program.id, ProgramFile.kind == "icon")
         )
         .where(*conditions)
-        .order_by(Program.name if sort == "name" else Program.updated_at.desc(), Program.id)
+        .order_by(order, Program.id)
         .offset(offset)
         .limit(size)
         .options(listed_columns)
@@ -143,8 +176,17 @@ def list_programs(
         .order_by(Tag.name)
     ):
         names[program_id].append(name)
+    usage = read_usage(session, viewer, [program for program, *_ in rows])
     items = [
-        ListedProgram(program, owner_name, owner_status, category_name, icon_id, names[program.id])
+        ListedProgram(
+            program,
+            owner_name,
+            owner_status,
+            category_name,
+            icon_id,
+            names[program.id],
+            usage[program.id],
+        )
         for program, owner_name, owner_status, category_name, icon_id in rows
     ]
     return items, total

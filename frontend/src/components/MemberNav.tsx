@@ -12,10 +12,13 @@ interface MenuItem {
   to: string;
   label: string;
   icon: IconName;
+  sidebarOnly?: boolean;
 }
 
 const memberMenu: MenuItem[] = [
   { to: "/", label: "프로그램", icon: "grid" },
+  // 좁은 화면에는 자리가 모자라 탭 대신 프로그램 화면 위의 링크로 연다(5단계 UX 스펙 2장).
+  { to: "/my/favorites", label: "즐겨찾기", icon: "star", sidebarOnly: true },
   { to: "/my/programs", label: "내 프로그램", icon: "folder" },
   { to: "/my/settings", label: "내 설정", icon: "person" },
 ];
@@ -275,7 +278,7 @@ export function MobileTabs({ me }: { me: Me }) {
       className="fixed inset-x-0 bottom-0 z-1 border-t border-side-line bg-side pb-[env(safe-area-inset-bottom)] text-side-text md:hidden"
     >
       <ul className="flex h-16 gap-1 p-1.5">
-        {memberMenu.map(({ to, label, icon }) => (
+        {memberMenu.filter(({ sidebarOnly }) => !sidebarOnly).map(({ to, label, icon }) => (
           <li key={to} className="flex-1">
             <NavLink
               to={to}

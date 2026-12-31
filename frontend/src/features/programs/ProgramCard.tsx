@@ -1,13 +1,40 @@
 import type { MouseEvent } from "react";
 import { Link } from "react-router";
 
+import { Icon } from "../../components/Icon";
 import { textLinkClass } from "../../components/button-class";
 import { formatDate } from "../../datetime";
 import { StatusDot, SuspendedOwnerBadge, VisibilityBadge } from "./badges";
-import { type ProgramItem, typeNames } from "./program";
+import { type FavoriteResult, useFavorite } from "./favorites";
+import { type ProgramItem, type ProgramStats, typeNames } from "./program";
 import { ProgramIcon } from "./ProgramIcon";
 
 const SHOWN_TAGS = 4;
+
+/** 768px부터 2칸, 1080px부터 3칸 */
+export const cardGridClass = "grid gap-3.5 md:grid-cols-2 lg:grid-cols-3";
+
+/** 처음 불러오는 동안의 카드 자리 */
+export function CardPlaceholders() {
+  return (
+    <div aria-hidden="true" className={cardGridClass}>
+      {Array.from({ length: 6 }, (_, index) => (
+        <div key={index} className="h-72 rounded-panel border border-line bg-surface" />
+      ))}
+    </div>
+  );
+}
+
+/** 목록에는 설치 파일이 있는지가 없어 다운로드는 1 이상일 때만 쓴다. */
+function describeStats({ view_count, download_count, favorite_count }: ProgramStats): string {
+  return [
+    ["조회", view_count] as const,
+    ...(download_count > 0 ? [["다운로드", download_count] as const] : []),
+    ["즐겨찾기", favorite_count] as const,
+  ]
+    .map(([name, count]) => `${name} ${count.toLocaleString("ko-KR")}`)
+    .join(" · ");
+}
 
 interface ProgramCardProps {
   program: ProgramItem;
@@ -16,12 +43,15 @@ interface ProgramCardProps {
   mine: boolean;
   /** 이 태그를 조건에 더한 주소 */
   tagPath: (tag: string) => string;
-  onTagClick: (event: MouseEvent, tag: string) => void;
+  /** 없으면 `tagPath`로 그냥 옮긴다. */
+  onTagClick?: (event: MouseEvent, tag: string) => void;
+  /** 있을 때만 즐겨찾기 버튼을 둔다. */
+  onFavorite?: (result: FavoriteResult) => void;
 }
 
 /**
- * 이름 링크의 누르는 영역을 카드 전체로 넓히고, 태그와 수정 링크만 그 위에 둔다.
- * `isolate`가 없으면 그 링크들이 휴대폰의 아래쪽 탭 위로 올라온다.
+ * 이름 링크의 누르는 영역을 카드 전체로 넓히고, 별과 태그, 수정 링크만 그 위에 둔다.
+ * `isolate`가 없으면 그것들이 휴대폰의 아래쪽 탭 위로 올라온다.
  */
 export function ProgramCard({
   program,
@@ -29,11 +59,29 @@ export function ProgramCard({
   mine,
   tagPath,
   onTagClick,
+  onFavorite,
 }: ProgramCardProps) {
   const { tags } = program;
+  const favorite = useFavorite(program, onFavorite);
   return (
-    <li className="relative isolate flex min-w-0 flex-col gap-3 rounded-panel border border-line bg-surface p-4 transition hover:shadow-card motion-safe:hover:-translate-y-0.5 md:p-4.5">
-      <ProgramIcon iconId={program.icon_id} name={program.name} />
+    <li
+      data-id={program.id}
+      className="relative isolate flex min-w-0 flex-col gap-3 rounded-panel border border-line bg-surface p-4 transition hover:shadow-card motion-safe:hover:-translate-y-0.5 md:p-4.5"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <ProgramIcon iconId={program.icon_id} name={program.name} />
+        {onFavorite && (
+          <button
+            {...favorite.buttonProps}
+            aria-label={`${program.name} 즐겨찾기`}
+            className={`relative z-1 grid size-11 shrink-0 cursor-pointer place-items-center rounded-control transition-colors hover:bg-paper hover:text-primary aria-disabled:cursor-default ${
+              favorite.pressed ? "text-primary" : "text-muted"
+            }`}
+          >
+            <Icon name="star" filled={favorite.pressed} />
+          </button>
+        )}
+      </div>
       <div>
         <p className="text-caption text-muted">{typeNames[program.type]}</p>
         <h2 className="text-heading">
@@ -55,7 +103,7 @@ export function ProgramCard({
               <Link
                 to={tagPath(tag)}
                 className="group relative z-1 inline-flex min-h-11 min-w-11 items-center font-mono text-caption text-muted"
-                onClick={(event) => onTagClick(event, tag)}
+                onClick={(event) => onTagClick?.(event, tag)}
               >
                 <bdi className="min-w-0 rounded-control bg-tile px-2 py-1 group-hover:text-primary group-hover:underline">
                   {tag}
@@ -74,6 +122,9 @@ export function ProgramCard({
           {showVisibility && <VisibilityBadge visibility={program.visibility} />}
           {!mine && program.owner.suspended && <SuspendedOwnerBadge />}
         </p>
+        {mine && program.stats && (
+          <p className="text-caption text-muted">{describeStats(program.stats)}</p>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-x-4">
           <p className="text-caption text-muted">
             {!mine && (
@@ -94,6 +145,11 @@ export function ProgramCard({
           )}
         </div>
       </div>
+      {favorite.problem && (
+        <p role="alert" className="text-caption text-danger">
+          {favorite.problem}
+        </p>
+      )}
     </li>
   );
 }

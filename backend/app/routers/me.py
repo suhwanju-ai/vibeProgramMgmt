@@ -1,4 +1,7 @@
-"""내 정보, GitHub 토큰, 내 프로그램 (1단계 API 계약 3.5, 3.11, 3.12, 2단계 4.7, 6장, 3단계 4.6)."""
+"""내 정보, GitHub 토큰, 내 프로그램, 즐겨찾기.
+
+1단계 API 계약 3.5, 3.11, 3.12, 2단계 4.7, 6장, 3단계 4.6, 5단계 3.2.
+"""
 
 import uuid
 
@@ -26,7 +29,7 @@ from app.security import SecretBoxDep
 from app.services.files import used_bytes
 from app.services.github_tokens import delete_token, save_token
 from app.services.importer import read_import_quota
-from app.services.programs import ProgramSort, list_programs
+from app.services.programs import ProgramSort, list_favorites, list_programs
 from app.services.settings import quota_bytes
 
 router = APIRouter(prefix="/api/me")
@@ -131,6 +134,19 @@ def read_my_programs(
         page=page,
         size=size,
     )
+    items = [describe_item(member, item) for item in found]
+    return Page(items=items, total=total, page=page, size=size)
+
+
+@router.get("/favorites")
+def read_my_favorites(
+    member: CurrentMember,
+    session: SessionDep,
+    page: PageNumber = 1,
+    size: PageSize = DEFAULT_PAGE_SIZE,
+) -> Page[ProgramItem]:
+    """즐겨찾기한 프로그램 중 지금 볼 수 있는 것. 관리자도 본인이 추가한 것만 나온다."""
+    found, total = list_favorites(session, member, page=page, size=size)
     items = [describe_item(member, item) for item in found]
     return Page(items=items, total=total, page=page, size=size)
 

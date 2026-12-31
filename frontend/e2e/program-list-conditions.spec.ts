@@ -61,7 +61,7 @@ test("사람마다 볼 수 있는 카드와 개수만 나온다", async ({ page,
     expect(response.ok()).toBe(true);
   };
   await logIn("admin", adminEmail);
-  const users = await contexts.admin.request.get("/api/admin/users?size=100");
+  const users = await contexts.admin.request.get(`/api/admin/users?q=${suspendedEmail}`);
   const { items } = (await users.json()) as { items: { id: string; email: string }[] };
   const suspendedId = items.find(({ email }) => email === suspendedEmail)!.id;
   const setStatus = async (status: string) => {
@@ -157,12 +157,15 @@ test("모든 조건을 함께 쓰고 뒤로 간다", async ({ page }, testInfo) 
   await expect(result(page)).toHaveText("프로그램 7개");
   if (narrow) await page.getByRole("button", { name: "필터" }).click();
   const category = page.getByLabel("분류", { exact: true });
+  // 카드의 별 버튼 이름에도 같은 말이 있다.
+  const type = page.getByLabel("종류", { exact: true });
+  const status = page.getByLabel("상태", { exact: true });
   await expect(category.getByRole("option")).toHaveText(["모든 분류", "유틸리티", "업무"]);
 
   const steps: [() => Promise<unknown>, [string, string][], number][] = [
     [() => category.selectOption({ label: "유틸리티" }), [["category_id", utility]], 5],
-    [() => page.getByLabel("종류").selectOption({ label: "앱" }), [["type", "app"]], 4],
-    [() => page.getByLabel("상태").selectOption({ label: "중단" }), [["status", "stopped"]], 3],
+    [() => type.selectOption({ label: "앱" }), [["type", "app"]], 4],
+    [() => status.selectOption({ label: "중단" }), [["status", "stopped"]], 3],
     [
       async () => {
         await page.getByRole("textbox", { name: "태그" }).fill("c++ & 50%");
@@ -198,7 +201,7 @@ test("모든 조건을 함께 쓰고 뒤로 간다", async ({ page }, testInfo) 
       await expect(result(page)).toHaveText(`프로그램 ${counts[index]!}개`);
     }
     await expect(page.getByLabel("정렬")).toHaveValue("updated");
-    await expect(page.getByLabel("종류")).toHaveValue("");
+    await expect(type).toHaveValue("");
     await expect(category).toHaveValue("");
     await expect(page.getByRole("list", { name: "적용한 조건" })).toHaveCount(0);
     await expect(page.getByRole("searchbox")).toHaveValue(run);

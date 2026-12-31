@@ -69,7 +69,7 @@ async function logIn(request: APIRequestContext, email: string) {
 async function activateOwner(admin: APIRequestContext, owner: APIRequestContext) {
   const email = "e2e-duplicate-owner@example.com";
   const find = async () => {
-    const response = await admin.get("/api/admin/users?size=100");
+    const response = await admin.get(`/api/admin/users?q=${email}`);
     const { items } = (await response.json()) as { items: { id: string; email: string }[] };
     return items.find((user) => user.email === email)?.id;
   };
@@ -135,6 +135,7 @@ test("볼 수 없는 프로그램의 주소는 관리자에게만 알린다", as
     const answer = target.waitForResponse(
       (response) =>
         response.url().includes("/api/programs") &&
+        !response.url().endsWith("/views") && // 상세를 열면 저절로 보낸다.
         ["POST", "PATCH"].includes(response.request().method()),
     );
     await act();

@@ -219,6 +219,36 @@ class ProgramFile(Base):
     )
 
 
+class ProgramFavorite(Base):
+    __tablename__ = "program_favorites"
+    __table_args__ = (Index("ix_favorites_program", "program_id"),)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", name="fk_favorites_user", ondelete="CASCADE"), primary_key=True
+    )
+    program_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("programs.id", name="fk_favorites_program", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class ProgramStats(Base):
+    """누적 합계. `programs`에 두면 셀 때마다 수정과 파일 올리기의 잠금에 부딪힌다."""
+
+    __tablename__ = "program_stats"
+
+    program_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("programs.id", name="fk_stats_program", ondelete="CASCADE"), primary_key=True
+    )
+    view_count: Mapped[int] = mapped_column(
+        mysql.BIGINT(unsigned=True), default=0, server_default=text("0")
+    )
+    download_count: Mapped[int] = mapped_column(
+        mysql.BIGINT(unsigned=True), default=0, server_default=text("0")
+    )
+
+
 class DeletedFile(Base):
     __tablename__ = "deleted_files"
 

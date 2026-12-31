@@ -213,7 +213,7 @@ test("응답의 필드가 계약, 화면의 타입과 같다", async ({ browser 
   expect(Object.keys(list.items[0]!).sort()).toEqual(
     [
       ...["id", "name", "type", "summary", "status", "visibility", "owner", "category"],
-      ...["tags", "icon_id", "can_edit", "updated_at"],
+      ...["tags", "icon_id", "can_edit", "updated_at", "is_favorite", "stats"],
     ].sort(),
   );
   expect(list.items[0]!.owner).toEqual({ name: owner.name, suspended: false });

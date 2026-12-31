@@ -337,7 +337,7 @@ test("볼 수 있는 사람에게만 상세와 파일을 보여 준다", async (
   await check(active[1]!, ["owner", "other", "suspended", "admin"], "owner");
   await check(active[2]!, ["owner", "admin"], "owner");
 
-  const users = await contexts.admin.request.get("/api/admin/users?size=100");
+  const users = await contexts.admin.request.get(`/api/admin/users?q=${suspendedEmail}`);
   const { items } = (await users.json()) as { items: { id: string; email: string }[] };
   const suspendedId = items.find(({ email }) => email === suspendedEmail)!.id;
   const setStatus = async (status: string) => {

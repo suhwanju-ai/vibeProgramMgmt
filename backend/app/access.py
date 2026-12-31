@@ -6,7 +6,7 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 from sqlalchemy import ColumnElement, Select, and_, or_, select, true
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from app.db import SessionDep
 from app.errors import AppError, ErrorCode
@@ -93,6 +93,11 @@ def can_edit(viewer: User | None, program: Program) -> bool:
     return viewer is not None and (viewer.role == "admin" or viewer.id == program.owner_id)
 
 
+def can_see_stats(viewer: User | None, program: Program) -> bool:
+    """조회수, 다운로드 수, 즐겨찾기 수를 볼 수 있는지 (5단계 계약 K-58)."""
+    return can_edit(viewer, program)
+
+
 def owner_suspended(viewer: User | None, owner_status: UserStatus) -> bool:
     """소유자가 정지되었는지. 관리자에게만 알려 주고 다른 사람에게는 항상 False다 (4단계 계약 5.1).
 
@@ -142,16 +147,23 @@ def lock_for_upload(session: Session, actor_id: uuid.UUID, program_id: uuid.UUID
     return find_editable_program(session, actor, program_id, for_update=True)
 
 
-def find_visible_file(session: Session, viewer: User | None, file_id: uuid.UUID) -> ProgramFile:
-    """파일은 프로그램의 공개 범위를 따른다. 없거나 볼 수 없으면 똑같이 404."""
-    file = session.scalar(
-        select(ProgramFile)
+def find_visible_file(
+    session: Session, viewer: User | None, file_id: uuid.UUID
+) -> tuple[ProgramFile, Program]:
+    """파일은 프로그램의 공개 범위를 따른다. 없거나 볼 수 없으면 똑같이 404.
+
+    함께 주는 프로그램은 `can_edit`에 쓸 열만 읽은 것이다.
+    """
+    row = session.execute(
+        select(ProgramFile, Program)
         .join(Program, Program.id == ProgramFile.program_id)
         .where(ProgramFile.id == file_id, visible_to(viewer))
-    )
-    if not file:
+        .options(load_only(Program.owner_id, raiseload=True))
+    ).one_or_none()
+    if not row:
         raise AppError(ErrorCode.NOT_FOUND)
-    return file
+    file, program = row
+    return file, program
 
 
 def require_editable_program(

@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 
-import { buttonClass } from "../components/button-class";
+import { buttonClass, textLinkClass } from "../components/button-class";
 import { ErrorScreen } from "../components/ErrorScreen";
 import { Icon } from "../components/Icon";
 import { PageHeader } from "../components/PageHeader";
@@ -15,6 +15,7 @@ import {
   useSession,
 } from "../features/auth/session";
 import { CatalogStats } from "../features/programs/CatalogStats";
+import { favoritesPath } from "../features/programs/favorites";
 import { ProgramList } from "../features/programs/ProgramList";
 import { usePageNotice } from "../page-notice";
 
@@ -59,9 +60,18 @@ export function ProgramsPage() {
       <PageHeader
         eyebrow="DISCOVER · PROGRAM LIBRARY"
         description={
-          isMember
-            ? "사람들이 만든 웹사이트, 프로그램, 앱을 한곳에서 찾아보세요."
-            : "웹사이트, 로컬 프로그램, 앱을 찾아보세요. 로그인하면 회원 공개 프로그램도 볼 수 있습니다."
+          isMember ? (
+            <>
+              <p>사람들이 만든 웹사이트, 프로그램, 앱을 한곳에서 찾아보세요.</p>
+              {/* 아래쪽 탭에는 즐겨찾기가 없다. */}
+              <Link to={favoritesPath()} className={`gap-1.5 md:hidden ${textLinkClass}`}>
+                <Icon name="star" className="size-4" />
+                즐겨찾기
+              </Link>
+            </>
+          ) : (
+            "웹사이트, 로컬 프로그램, 앱을 찾아보세요. 로그인하면 회원 공개 프로그램도 볼 수 있습니다."
+          )
         }
         action={
           isMember && (

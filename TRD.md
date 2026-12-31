@@ -108,7 +108,7 @@ deploy/
 
 ### 5.2 스키마
 
-아래 스키마는 MariaDB 10.11.14에서 실행해 생성과 제약 조건을 확인했습니다. 12.3에서는 1단계에서 다시 확인합니다.
+아래 스키마는 MariaDB 10.11.14에서 실행해 생성과 제약 조건을 확인했습니다. 12.3에서는 1단계에서 다시 확인합니다. `program_favorites`와 `program_stats`는 나중에 더했고 12.1.2에서 확인했습니다.
 
 ```sql
 CREATE TABLE users (
@@ -216,6 +216,23 @@ CREATE TABLE program_files (
   CONSTRAINT fk_files_program FOREIGN KEY (program_id) REFERENCES programs(id) ON DELETE CASCADE
 );
 
+CREATE TABLE program_favorites (
+  user_id UUID NOT NULL,
+  program_id UUID NOT NULL,
+  created_at DATETIME(3) NOT NULL,
+  PRIMARY KEY (user_id, program_id),
+  KEY ix_favorites_program (program_id),
+  CONSTRAINT fk_favorites_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_favorites_program FOREIGN KEY (program_id) REFERENCES programs(id) ON DELETE CASCADE
+);
+
+CREATE TABLE program_stats (               -- 누적 합계. 행이 없으면 0
+  program_id UUID NOT NULL PRIMARY KEY,
+  view_count BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  download_count BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  CONSTRAINT fk_stats_program FOREIGN KEY (program_id) REFERENCES programs(id) ON DELETE CASCADE
+);
+
 CREATE TABLE deleted_files (
   stored_name CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
   deleted_at DATETIME(3) NOT NULL
@@ -311,7 +328,7 @@ CREATE TABLE settings (
 
 ### 6.5 접근 판단
 
-목록, 상세, 파일, 중복 주소 확인은 모두 `access.py`의 같은 조건을 씁니다. 라우터에서 공개 범위를 따로 비교하지 않습니다.
+목록, 상세, 파일, 중복 주소 확인, 즐겨찾기, 조회 알림은 모두 `access.py`의 같은 조건을 씁니다. 라우터에서 공개 범위를 따로 비교하지 않습니다.
 
 | 보는 사람 | 볼 수 있는 프로그램 |
 |---|---|
@@ -319,7 +336,9 @@ CREATE TABLE settings (
 | 회원 | 소유자가 활성 상태이고 `public` 또는 `members`, 그리고 본인 소유 전부 |
 | 관리자 | 전부 |
 
-볼 수 없으면 `404`, 볼 수는 있지만 고칠 권한이 없으면 `403`입니다.
+볼 수 없으면 `404`, 볼 수는 있지만 고칠 권한이 없으면 `403`입니다. 즐겨찾기 해제만 예외로, 볼 수 없거나 없는 프로그램이어도 `204`로 같습니다.
+
+통계는 소유자와 관리자만 봅니다(`can_see_stats`).
 
 ### 6.6 비밀 값 암호화
 
@@ -599,6 +618,16 @@ GitHub와 ModelDock 오류는 HTTP 오류가 아니라 작업의 `error_code`로
 - `PATCH`는 `expected_updated_at`을 받습니다. 그 사이 다른 사람이 고쳤으면 `409 EDIT_CONFLICT`입니다.
 - 응답의 `owner.suspended`는 소유자가 정지된 회원인지 알립니다. 관리자에게만 실제 값을 주고, 다른 사람에게는 늘 `false`입니다.
 
+즐겨찾기와 통계(S-1~S-5):
+
+- 상세와 모든 목록의 항목에 `is_favorite`과 `stats`(`view_count`, `download_count`, `favorite_count`)가 있습니다. `stats`는 소유자와 관리자가 아니면 `null`입니다.
+- `PUT`, `DELETE /api/programs/{id}/favorite`는 여러 번 보내도 결과가 같고 `204`입니다. `GET /api/me/favorites`는 `page`, `size`만 받습니다.
+- 상세 화면은 프로그램을 불러온 뒤 `POST /api/programs/{id}/views`를 한 번 보냅니다. 세었는지와 관계없이 `204`입니다.
+- 같은 사람인지는 6.4의 메모리 저장소로 확인합니다. 회원은 회원 ID, 방문자는 IP로 구분하고, 조회는 프로그램마다, 다운로드는 파일마다 24시간에 한 번 셉니다. 서버를 다시 시작하면 다시 세어질 수 있습니다. 누가 봤는지는 DB에 남기지 않지만, 접속 로그에는 다른 요청처럼 경로와 회원 ID가 남습니다(12.4).
+- 셀 때는 먼저 `UPDATE`를 하고, 행이 없을 때만 `INSERT ... ON DUPLICATE KEY UPDATE`를 합니다. `INSERT`는 외래 키 때문에 프로그램 행의 잠금을 기다리므로, 수정이나 파일 올리기 때문에 다운로드가 늦어지지 않게 합니다. 잠금은 한 번에 1초까지만 기다립니다.
+- 세기에 실패하면 로그에 `usage count failed`를 남기고 요청은 그대로 처리합니다.
+- 셋 다 `programs.updated_at`을 바꾸지 않습니다.
+
 `GET /api/admin/users`는 `status`와 `q`를 받습니다. `q`는 이름과 이메일의 부분 일치이며 처리 방식은 위의 `q`와 같고, 100자를 넘으면 `422`입니다.
 
 ### 8.3 자동 정리
@@ -656,6 +685,7 @@ GitHub와 ModelDock 오류는 HTTP 오류가 아니라 작업의 `error_code`로
 
 - `GET /api/files/{id}`는 프로그램의 공개 범위를 확인한 뒤 보냅니다. `DATA_DIR`은 웹에 직접 노출하지 않습니다.
 - 모든 응답에 `X-Content-Type-Options: nosniff`와 `Cache-Control: private, no-cache`를 붙입니다. 설치 파일은 `application/octet-stream`과 `Content-Disposition: attachment`로 보내며, 이어받기(Range)를 지원합니다.
+- 설치 파일은 보내기 전에 다운로드 수를 셉니다(8.2). 이미지와 `304`는 세지 않습니다.
 - 파일이나 프로그램을 지우면 같은 트랜잭션에서 `deleted_files`에 기록하고, 실제 파일은 24시간 뒤에 지웁니다. 백업 도중 파일이 사라지는 일을 막습니다. 회원 용량에서는 바로 빠집니다.
 - 하루에 한 번 24시간이 지난 `tmp/` 파일과 `deleted_files` 대상을 정리합니다.
 

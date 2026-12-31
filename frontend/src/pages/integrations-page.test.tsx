@@ -100,6 +100,7 @@ describe("들어가기와 메뉴", () => {
     const links = within(sidebar!).getAllByRole("link");
     expect(links.map((link) => link.textContent)).toEqual([
       "프로그램",
+      "즐겨찾기",
       "내 프로그램",
       "내 설정",
       "회원 관리",
@@ -107,10 +108,10 @@ describe("들어가기와 메뉴", () => {
       "분류 관리",
       "연동과 한도",
     ]);
-    expect(links[6]).toHaveAttribute("aria-current", "page");
+    expect(links[7]).toHaveAttribute("aria-current", "page");
     const groups = within(sidebar!).getAllByRole("list");
-    expect(groups.map((group) => within(group).getAllByRole("link").length)).toEqual([3, 4]);
-    expect(within(sidebar!).getByRole("list", { name: "운영 관리" })).toContainElement(links[3]!);
+    expect(groups.map((group) => within(group).getAllByRole("link").length)).toEqual([4, 4]);
+    expect(within(sidebar!).getByRole("list", { name: "운영 관리" })).toContainElement(links[4]!);
   });
 
   it("아래쪽 탭의 관리 버튼이 목록을 여닫는다", async () => {

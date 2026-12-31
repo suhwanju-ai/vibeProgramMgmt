@@ -49,6 +49,8 @@ Kenneth와 회원이 각자 가진 웹사이트, 로컬 프로그램, 앱을 한
 | 비공개 프로그램 보기, 다운로드 | X | X | O | O |
 | 새 프로그램 등록, GitHub 자동 정리 | X | O | O | O |
 | 프로그램 수정, 삭제, 다시 정리 | X | X | O | O |
+| 즐겨찾기 (볼 수 있는 프로그램) | X | O | O | O |
+| 조회수, 다운로드 수, 즐겨찾기 수 보기 | X | X | O | O |
 | 본인 GitHub 토큰 관리 | X | O | O | O |
 | 회원, 분류, ModelDock 설정 관리 | X | X | X | O |
 
@@ -58,10 +60,11 @@ Kenneth와 회원이 각자 가진 웹사이트, 로컬 프로그램, 앱을 한
 
 **첫 버전:** 회원, 프로그램 등록과 관리, GitHub 자동 정리, 목록과 검색, 상세 페이지, 공개 설정, 관리자 화면
 
+**첫 버전 뒤에 더한 것:** 즐겨찾기, 조회수와 다운로드 통계(5.6)
+
 **다음 버전 (제안):**
 - 웹사이트 접속 상태 자동 점검과 장애 알림
 - 버전별 변경 이력과 이전 파일 보관
-- 즐겨찾기, 조회수와 다운로드 통계
 - 사용자 의견과 개선 요청 접수
 - 저장소 변경을 감지해 자동으로 다시 정리 (첫 버전은 버튼으로 직접 실행)
 
@@ -158,6 +161,16 @@ C-3을 구현하는 핵심 기능입니다. 기능 자체는 확정이고, 아�
 | M-5 | 자동 정리 횟수와 회원별 파일 용량 한도를 설정한다 | 제안 |
 | M-6 | 저장한 ModelDock 키와 회원의 GitHub 토큰은 관리자를 포함해 누구에게도 다시 보여 주지 않고, 등록 여부와 끝 4자리만 표시한다 | 제안 |
 
+### 5.6 즐겨찾기와 통계
+
+| ID | 요구 | 근거 |
+|---|---|---|
+| S-1 | 회원은 볼 수 있는 프로그램을 즐겨찾기에 추가하고 해제한다. 본인 프로그램도 된다 | 제안(승인) |
+| S-2 | '내 즐겨찾기'에서 최근에 추가한 순서로 모아 본다. 볼 수 없게 된 프로그램은 목록과 개수에서 빠지고, 다시 볼 수 있으면 돌아온다 | 제안(승인) |
+| S-3 | 프로그램마다 조회수, 다운로드 수, 즐겨찾기 수의 누적 합계를 소유자와 관리자에게만 보여 준다. 누가 즐겨찾기했는지는 아무에게도 보여 주지 않는다 | Kenneth 결정(2026-12-31) |
+| S-4 | 상세 화면을 열면 조회수를, 포털에 올린 설치 파일을 받기 시작하면 다운로드 수를 센다. 같은 사람은 24시간에 한 번만 세고, 소유자와 관리자는 세지 않는다 | 제안(승인) |
+| S-5 | 누가 무엇을 보고 받았는지는 DB에 저장하지 않는다. 그래서 숫자는 대략의 관심도다 | 제안(승인) |
+
 ## 6. 화면 목록 (제안)
 
 | 화면 | 경로 | 접근 |
@@ -169,6 +182,7 @@ C-3을 구현하는 핵심 기능입니다. 기능 자체는 확정이고, 아�
 | 다시 정리 | `/programs/:id/reimport` | 소유자, 관리자 |
 | 프로그램 수정 | `/programs/:id/edit` | 소유자, 관리자 |
 | 내 프로그램 | `/my/programs` | 회원 |
+| 내 즐겨찾기 | `/my/favorites` | 회원 |
 | 내 설정 (GitHub 토큰) | `/my/settings` | 회원 |
 | 회원 관리 | `/admin/members` | 관리자 |
 | 프로그램 관리 | `/admin/programs` | 관리자 |
@@ -252,6 +266,8 @@ GitHub와 ModelDock은 백엔드만 호출합니다. 브라우저에는 키와 �
 | `programs` | id, owner_id, category_id, name, type, summary, description, features, usage_guide, install_guide, tech_stack, version, status, visibility, website_url, download_url, store_urls, supported_os, github_url, created_at, updated_at |
 | `tags`, `program_tags` | 태그 이름(고유), 프로그램과 태그의 연결 |
 | `program_files` | id, program_id, kind(icon, screenshot, installer), original_name, stored_name, size, sha256, sort_order |
+| `program_favorites` | user_id, program_id(둘을 합쳐 고유), created_at |
+| `program_stats` | program_id(고유), view_count, download_count |
 | `import_jobs` | id, program_id(새 등록이면 없음), requested_by, github_url, is_private, consented_at, status, draft(JSON), error_code, created_at, finished_at |
 | `github_tokens` | user_id(고유), encrypted_token, last4, updated_at |
 | `settings` | key, value, is_secret, updated_at |
@@ -266,11 +282,14 @@ GitHub와 ModelDock은 백엔드만 호출합니다. 브라우저에는 키와 �
 | `POST /api/auth/password-reset`, `/password-reset/confirm` | 비밀번호 재설정 | 모두 |
 | `GET /api/me` | 내 정보, 남은 자동 정리 횟수와 용량 | 회원 |
 | `GET /api/me/programs` | 내 프로그램 목록 | 회원 |
+| `GET /api/me/favorites` | 내 즐겨찾기 | 회원 |
 | `PUT`, `DELETE /api/me/github-token` | 본인 GitHub 토큰 등록, 교체, 삭제 | 회원 |
 | `GET /api/programs` | 목록, 검색, 필터, 페이지 나누기 | 공개 범위에 따름 |
 | `GET /api/programs/{id}` | 상세 | 공개 범위에 따름 |
 | `POST /api/programs` | 등록 | 회원 |
 | `PATCH`, `DELETE /api/programs/{id}` | 수정, 삭제 | 소유자, 관리자 |
+| `PUT`, `DELETE /api/programs/{id}/favorite` | 즐겨찾기 추가, 해제 | 회원 |
+| `POST /api/programs/{id}/views` | 상세 화면을 연 것을 알림 | 공개 범위에 따름 |
 | `POST /api/programs/{id}/files`, `DELETE /api/files/{id}` | 파일 올리기, 삭제 | 소유자, 관리자 |
 | `GET /api/files/{id}` | 이미지 보기, 다운로드 | 프로그램 공개 범위에 따름 |
 | `POST /api/imports` | GitHub 자동 정리 시작 | 회원 (다시 정리는 소유자, 관리자) |
@@ -353,6 +372,7 @@ GitHub와 ModelDock은 백엔드만 호출합니다. 브라우저에는 키와 �
 |---|---|
 | 2026-12-25 | 회원도 자기 프로그램을 등록한다 (이전 A-1, Q-1) |
 | 2026-12-25 | 데이터베이스는 MariaDB를 쓴다 (C-5) |
+| 2026-12-31 | 통계는 소유자와 관리자만 보고, 누적 합계만 둔다 (S-3) |
 
 ## 14. 참고 자료
 

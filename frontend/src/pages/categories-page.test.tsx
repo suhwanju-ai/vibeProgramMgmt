@@ -80,6 +80,7 @@ describe("들어가기", () => {
     const links = within(sidebar!).getAllByRole("link");
     expect(links.map((link) => link.textContent)).toEqual([
       "프로그램",
+      "즐겨찾기",
       "내 프로그램",
       "내 설정",
       "회원 관리",
@@ -87,7 +88,7 @@ describe("들어가기", () => {
       "분류 관리",
       "연동과 한도",
     ]);
-    expect(links[5]).toHaveAttribute("aria-current", "page");
+    expect(links[6]).toHaveAttribute("aria-current", "page");
   });
 
   it("회원에게는 메뉴가 없고 403 화면이다", async () => {

@@ -35,7 +35,9 @@ from app.db import make_engine, make_session_factory
 from app.models import (
     Category,
     Program,
+    ProgramFavorite,
     ProgramFile,
+    ProgramStats,
     ProgramStatus,
     ProgramTag,
     ProgramType,
@@ -134,6 +136,13 @@ def seed(session: Session) -> tuple[dict[str, str | None], str, list[str]]:
                 )
             )
 
+        # 절반은 아직 아무도 보지 않아 통계 행이 없다.
+        if number % 2:
+            session.add(ProgramStats(program_id=program.id, view_count=number, download_count=1))
+        fans = pick.sample(owners[1:], pick.randrange(10))
+        fans += [owners[0], admin] if number % 3 == 0 else []
+        session.add_all([ProgramFavorite(user_id=user.id, program_id=program.id) for user in fans])
+
     tokens: dict[str, str | None] = {"방문자": None}
     for label, user in (("회원", owners[0]), ("관리자", admin)):
         token = new_token()
@@ -166,6 +175,8 @@ def requests_to_measure(category_id: str, pair: list[str]) -> dict[str, tuple[st
             [("q", "자료"), ("category_id", category_id), ("tag", TAGS[2])],
         ),
         "내 프로그램 검색": (mine, [("q", "관리")]),
+        "내 즐겨찾기": ("/api/me/favorites", []),
+        "내 즐겨찾기 100개씩": ("/api/me/favorites", [("size", "100")]),
     }
 
 

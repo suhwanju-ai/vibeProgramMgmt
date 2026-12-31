@@ -83,6 +83,14 @@ export interface ProgramInput {
   github_url: string | null;
 }
 
+/** 누적 합계. 소유자와 관리자가 아니면 서버가 `null`을 준다 (5단계 API 계약 3.3). */
+export interface ProgramStats {
+  view_count: number;
+  /** 포털에 올린 설치 파일만 센다. */
+  download_count: number;
+  favorite_count: number;
+}
+
 /** API 계약 3.1. 분류는 ID로 보내고, 이름과 함께 받는다. */
 export interface Program extends Omit<ProgramInput, "category_id"> {
   id: string;
@@ -94,6 +102,9 @@ export interface Program extends Omit<ProgramInput, "category_id"> {
   installers: ProgramFile[];
   can_edit: boolean;
   is_owner: boolean;
+  /** 방문자에게는 항상 `false`다. */
+  is_favorite: boolean;
+  stats: ProgramStats | null;
   created_at: string;
   updated_at: string;
 }
@@ -101,7 +112,8 @@ export interface Program extends Omit<ProgramInput, "category_id"> {
 /** API 계약 3.2 */
 export interface ProgramItem
   extends Pick<Program, "id" | "name" | "type" | "summary" | "status" | "visibility">,
-    Pick<Program, "owner" | "category" | "tags" | "can_edit" | "updated_at"> {
+    Pick<Program, "owner" | "category" | "tags" | "can_edit" | "updated_at">,
+    Pick<Program, "is_favorite" | "stats"> {
   icon_id: string | null;
 }
 
@@ -112,7 +124,7 @@ export interface ProgramList {
   size: number;
 }
 
-const programPath = (id: string) => `/api/programs/${encodeURIComponent(id)}` as const;
+export const programPath = (id: string) => `/api/programs/${encodeURIComponent(id)}` as const;
 
 /** 상세, 목록, 내 프로그램이 함께 쓰는 앞부분 */
 export const programsKey = ["programs"];
@@ -237,6 +249,11 @@ export function updateProgram(
 
 export function deleteProgram(id: string): Promise<void> {
   return api.delete(programPath(id));
+}
+
+/** 상세를 열었다고 알린다. 세지 못해도 화면에는 영향이 없다 (5단계 API 계약 3.4). */
+export function reportView(id: string) {
+  api.post(`${programPath(id)}/views`).catch(() => {});
 }
 
 export function uploadProgramFile(
