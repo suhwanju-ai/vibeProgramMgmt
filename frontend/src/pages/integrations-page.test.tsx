@@ -403,12 +403,12 @@ describe("ModelDock 저장", () => {
   });
 
   it("주소를 거절한 서버의 문구를 입력란에 보여 준다", async () => {
-    const message = "http는 내부 주소에만 쓸 수 있습니다. https 주소를 입력해 주세요.";
+    const message = "http:// 또는 https://로 시작하는 ModelDock 서버 주소를 입력해 주세요.";
     await open({
       [GET]: [answer(fresh)],
       [PUT]: [() => errorResponse(422, "VALIDATION_ERROR", { base_url: message })],
     });
-    await userEvent.type(address(), "http://modeldock.example.com{Enter}");
+    await userEvent.type(address(), "http://169.254.169.254{Enter}");
     await waitFor(() =>
       expect(address()).toHaveAccessibleDescription(expect.stringContaining(`오류: ${message}`)),
     );
