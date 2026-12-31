@@ -36,6 +36,7 @@ const draft: ImportDraft = {
   features: ["날짜별 폴더"],
   tech_stack: ["Python"],
   install_guide: null,
+  usage_guide: null,
   tags: ["사진"],
   version: "1.2.0",
   website_url: "https://example.com",
@@ -158,7 +159,7 @@ describe("시작과 진행", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("이미 입력해 그대로 둔 항목: 이름, 버전")).toBeInTheDocument();
     expect(
-      screen.getByText("저장소에서 확인하지 못해 비워 둔 항목: 설치와 실행 방법"),
+      screen.getByText("저장소에서 확인하지 못해 비워 둔 항목: 설치와 실행 방법, 사용법"),
     ).toBeInTheDocument();
     expect(screen.getByText("직접 정할 항목: 상태, 공개 범위")).toBeInTheDocument();
     expect(

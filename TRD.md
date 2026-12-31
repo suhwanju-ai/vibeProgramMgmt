@@ -444,12 +444,20 @@ def parse_github_url(raw: str) -> tuple[str, str]:
 {"summary": "120자 이하 한 줄 소개", "description": "Markdown 상세 소개",
  "features": ["주요 기능"], "tech_stack": ["기술 이름"],
  "install_guide": "Markdown 설치와 실행 방법 또는 null",
+ "usage_guide": "Markdown 사용법 또는 null",
  "tags": ["짧은 태그"], "program_type": "website, local, app 중 하나 또는 null"}
+같은 내용을 여러 항목에 되풀이하지 말고 아래처럼 나누세요.
+- description: 무엇을 하는 프로그램이고 누구에게 왜 필요한지. 기능 목록, 설치, 사용 순서는 쓰지 않음
+- features: 할 수 있는 일. 한 항목에 기능 하나를 짧게
+- install_guide: 준비물, 설치, 설정, 처음 실행하기까지
+- usage_guide: 실행하거나 접속한 뒤의 사용 순서, 화면 조작, 명령과 옵션의 예
+글은 간결하게 쓰고, 답 전체를 3,000자 안으로 맞추세요.
 표, 이미지, HTML은 쓰지 마세요.
 website는 브라우저로 접속하는 서비스, local은 PC에 설치하거나 실행하는 프로그램,
 app은 휴대폰이나 태블릿 앱입니다.
 ```
 
+- **답의 길이:** `max_tokens`는 4,000으로 두고 지시문에서 답 전체를 3,000자 안으로 줄이게 합니다. 값을 늘리면 문맥이 짧은 서버가 요청을 거절하고, 느린 서버는 제한 시간을 넘기기 쉽습니다.
 - **입력 줄이기:** 저장소 기본 정보는 항상 넣습니다. 전체가 `max_input_chars`를 넘으면 README 뒷부분을 4,000자까지, 다음으로 폴더 구조, 의존성 파일 순으로 줄입니다. 그래도 넘으면 README를 더 줄입니다. 폴더 구조는 상위 2단계만 넣습니다.
 - **결과 읽기:** `<think>...</think>` 블록과 코드 블록 표시를 떼고 JSON 객체를 읽은 뒤 아래 모델로 검증합니다.
 - **다시 요청:** 형식이 틀렸거나 `finish_reason`이 `length`이면 오류 내용을 덧붙여 한 번만 다시 요청합니다. 연결 실패, 시간 초과, 4xx, 5xx는 다시 요청하지 않고 `partial`로 끝냅니다.
@@ -485,6 +493,7 @@ class ModelDraft(BaseModel):
     features: list[_text(200)] = Field(default_factory=list, max_length=20)
     tech_stack: list[_text(50)] = Field(default_factory=list, max_length=30)
     install_guide: _text(10_000) | None = None
+    usage_guide: _text(10_000) | None = None
     tags: list[_text(30)] = Field(default_factory=list, max_length=10)
     program_type: Literal["website", "local", "app"] | None = None
 ```
@@ -499,7 +508,7 @@ class ModelDraft(BaseModel):
 | 한 줄 소개 | 모델 | GitHub 설명을 120자로 자름 |
 | 기술 스택 | 모델 | 사용 언어 |
 | 태그 | 모델 | GitHub 토픽 10개까지 |
-| 상세 소개, 주요 기능, 설치 방법, 종류 | 모델 | 비움 |
+| 상세 소개, 주요 기능, 설치 방법, 사용법, 종류 | 모델 | 비움 |
 
 작업자는 기본 2개의 스레드로 `queued` 작업을 오래된 순서대로 가져갑니다. `SELECT ... FOR UPDATE SKIP LOCKED`로 골라 같은 작업을 두 번 처리하지 않습니다. 결과를 쓰기 직전에 작업이 취소되지 않았는지 확인합니다. 초안은 `import_jobs.draft`에만 저장하고 `programs`는 바꾸지 않습니다(G-5). 저장소 원문은 DB와 로그에 남기지 않습니다.
 
@@ -612,7 +621,7 @@ GitHub와 ModelDock 오류는 HTTP 오류가 아니라 작업의 `error_code`로
   "retry_at": null,
   "draft": {
     "name": "mytool", "type": null, "summary": "Photo organizer", "description": null,
-    "features": [], "tech_stack": ["Python"], "install_guide": null, "tags": [],
+    "features": [], "tech_stack": ["Python"], "install_guide": null, "usage_guide": null, "tags": [],
     "version": "1.2.0", "website_url": null
   },
   "created_at": "2026-12-26T01:00:00.000Z",
@@ -622,7 +631,7 @@ GitHub와 ModelDock 오류는 HTTP 오류가 아니라 작업의 `error_code`로
 
 `program_id`가 있으면 다시 정리입니다. 그 프로그램을 볼 수 없으면 `404`, 볼 수만 있으면 `403`이고, `github_url`이 저장된 주소와 다르면(대소문자 무시) `422`입니다. 이 순서로 검사합니다.
 
-작업 오류 코드는 7.3의 GitHub 코드, 7.4의 ModelDock 코드, `MODELDOCK_NOT_CONFIGURED`, `INTERRUPTED`, `INTERNAL_ERROR`입니다. `message`는 `error_code`가 있을 때 화면에 그대로 보여 줄 문장이고, `draft`의 `null`과 `[]`는 확인되지 않았다는 뜻입니다. 관리자는 횟수 제한을 받지 않으므로 `remaining_today`가 `null`입니다.
+작업 오류 코드는 7.3의 GitHub 코드, 7.4의 ModelDock 코드, `MODELDOCK_NOT_CONFIGURED`, `INTERRUPTED`, `INTERNAL_ERROR`입니다. `message`는 `error_code`가 있을 때 화면에 그대로 보여 줄 문장이고, `draft`의 `null`과 `[]`는 확인되지 않았다는 뜻입니다. `usage_guide`가 생기기 전에 저장한 초안도 `null`로 답합니다. 관리자는 횟수 제한을 받지 않으므로 `remaining_today`가 `null`입니다.
 
 ## 9. 파일
 

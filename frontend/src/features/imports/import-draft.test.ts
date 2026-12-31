@@ -12,6 +12,7 @@ const draft: ImportDraft = {
   features: ["정리", "복사"],
   tech_stack: ["Python"],
   install_guide: "실행합니다.",
+  usage_guide: "폴더를 고릅니다.",
   tags: ["사진"],
   version: "1.2.0",
   website_url: "https://example.com",
@@ -24,6 +25,7 @@ const nothing: ImportDraft = {
   features: [],
   tech_stack: [],
   install_guide: null,
+  usage_guide: null,
   tags: [],
   version: null,
   website_url: null,
@@ -45,6 +47,7 @@ describe("planFill", () => {
       features: "정리\n복사",
       tech_stack: ["Python"],
       install_guide: "실행합니다.",
+      usage_guide: "폴더를 고릅니다.",
       tags: ["사진"],
       website_url: "https://example.com",
     });
@@ -58,6 +61,7 @@ describe("planFill", () => {
         "install_guide",
         "description",
         "features",
+        "usage_guide",
         "tags",
         "tech_stack",
       ],
@@ -80,6 +84,7 @@ describe("planFill", () => {
     expect(report.kept).toEqual(["type", "tags"]);
     expect(report.filled).toContain("website_url");
     expect(report.filled).not.toContain("install_guide");
+    expect(report.filled).toContain("usage_guide");
   });
 
   it("초점이 있는 입력란은 비었어도 채우지 않는다", () => {
@@ -103,7 +108,7 @@ describe("planFill", () => {
     expect(report).toEqual({
       filled: ["name"],
       kept: ["summary"],
-      empty: ["description", "features", "tags", "tech_stack", "version"],
+      empty: ["description", "features", "usage_guide", "tags", "tech_stack", "version"],
       undecided: ["status", "visibility", "type"],
     });
   });

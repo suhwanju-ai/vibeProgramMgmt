@@ -21,6 +21,7 @@ import {
 } from "./fill";
 import type { ImportDraft, ImportJob } from "./import-job";
 import { type ImportJobView, useImportJob } from "./use-import-job";
+import { coveredKeys, toImportDraft } from "./readme-draft";
 import { useReadmeDraft } from "./use-readme-draft";
 
 const STOPPED =
@@ -80,7 +81,11 @@ export function useImport({
   const filledJobId = useRef(restored?.result?.jobId);
   const addressJobId = useRef(restored?.addressJobId);
 
-  const readme = useReadmeDraft({ memberId, paused, onDraft: applyDraft });
+  const readme = useReadmeDraft({
+    memberId,
+    paused,
+    onResult: (made) => applyDraft(toImportDraft(made), coveredKeys(made)),
+  });
   const importer = useImportJob({
     memberId,
     programId: null,

@@ -1,8 +1,9 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import type { ImportDraft, ImportJob } from "../features/imports/import-job";
+import type { ReadmeResult } from "../features/imports/readme-draft";
 import type { Program } from "../features/programs/program";
 import { errorResponse, member, preloadPages, program, renderApp, stubApi } from "../test-utils";
 
@@ -27,6 +28,7 @@ const draft: ImportDraft = {
   features: program.features,
   tech_stack: ["Python"],
   install_guide: null,
+  usage_guide: null,
   tags: ["정리", "사진"],
   version: null,
   website_url: null,
@@ -94,22 +96,23 @@ async function compare(answers: Parameters<typeof stubApi>[0] = {}) {
 }
 
 describe("들어가기와 시작", () => {
-  it("상세의 버튼은 고칠 수 있고 GitHub 주소가 있을 때만 있다", async () => {
+  it.each([
+    ["GitHub 주소가 있는 프로그램", {}],
+    ["GitHub 주소가 없는 프로그램", { github_url: null }],
+    ["관리자가 연 남의 프로그램", { github_url: null, is_owner: false }],
+  ])("상세의 버튼은 고칠 수 있으면 있다: %s", async (_, overrides) => {
     stubApi({
       "GET /api/me": [() => Response.json(member)],
-      [GET_PROGRAM]: [answerProgram()],
+      [GET_PROGRAM]: [answerProgram(overrides)],
     });
     renderApp(DETAIL);
     expect(await screen.findByRole("link", { name: "다시 정리" })).toHaveAttribute("href", PATH);
   });
 
-  it.each([
-    ["GitHub 주소가 없으면", { github_url: null }],
-    ["고칠 수 없으면", { can_edit: false }],
-  ])("%s 버튼이 없다", async (_, overrides) => {
+  it("고칠 수 없으면 버튼이 없다", async () => {
     stubApi({
       "GET /api/me": [() => Response.json(member)],
-      [GET_PROGRAM]: [answerProgram(overrides)],
+      [GET_PROGRAM]: [answerProgram({ can_edit: false })],
     });
     renderApp(DETAIL);
     await screen.findByRole("heading", { level: 1, name: "MyTool" });
@@ -154,15 +157,18 @@ describe("들어가기와 시작", () => {
     ).toBeInTheDocument();
   });
 
-  it("GitHub 주소가 없으면 수정 화면으로 보낸다", async () => {
-    await open({ [GET_PROGRAM]: [answerProgram({ github_url: null })] });
-    expect(
-      screen.getByText("등록된 GitHub 주소가 없어 다시 정리할 수 없습니다."),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "수정 화면으로" })).toHaveAttribute(
-      "href",
-      `${DETAIL}/edit`,
+  it("GitHub 주소가 없으면 README.md 영역만 있고, 주소의 작업도 읽지 않는다", async () => {
+    const { counts } = await open(
+      { [GET_PROGRAM]: [answerProgram({ github_url: null })] },
+      `?job=${ID}`,
     );
+    expect(
+      screen.getByText(/^등록된 GitHub 주소가 없어 README\.md로만 정리할 수 있습니다\./),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "자동 정리" })).not.toBeInTheDocument();
+    expect(button("README.md 고르기")).toHaveAttribute("aria-disabled", "false");
+    expect(screen.getByText("오늘 20회 중 19회 남음")).toBeInTheDocument();
+    expect(counts[GET_JOB]).toBeUndefined();
   });
 
   it.each([
@@ -652,5 +658,204 @@ describe("적용", () => {
       await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(message));
       expect(screen.getByRole("alert")).toHaveFocus();
     }
+  });
+});
+
+describe("README.md로 다시 정리", () => {
+  const POST_README = "POST /api/imports/readme";
+  const made = (overrides: Partial<ReadmeResult> = {}): ReadmeResult => ({
+    status: "succeeded",
+    error_code: null,
+    message: null,
+    draft: {
+      name: "MyTool",
+      type: "local",
+      summary: program.summary,
+      description: "새 상세",
+      features: ["새 기능"],
+      tech_stack: ["Python"],
+      install_guide: null,
+      usage_guide: "새 사용법",
+      tags: program.tags,
+    },
+    remaining_today: 18,
+    ...overrides,
+  });
+  const failed = (name: string) =>
+    made({
+      status: "partial",
+      error_code: "MODELDOCK_TIMEOUT",
+      message: "ModelDock이 제때 답하지 않았습니다. 직접 입력해 주세요.",
+      draft: {
+        name,
+        type: null,
+        summary: null,
+        description: null,
+        features: [],
+        tech_stack: [],
+        install_guide: null,
+        usage_guide: null,
+        tags: [],
+      },
+    });
+  const answer = (result: ReadmeResult) => () => Response.json(result);
+  /** 시험이 정할 때까지 답하지 않는다. */
+  function hold() {
+    let answerWith!: (response: Response) => void;
+    const response = new Promise<Response>((resolve) => (answerWith = resolve));
+    return { wait: () => response, answer: answerWith };
+  }
+  const choose = () =>
+    fireEvent.change(document.querySelector("[data-kind=readme]")!, {
+      target: { files: [new File(["# MyTool"], "README.md")] },
+    });
+  const readmePanel = () =>
+    within(screen.getByRole("region", { name: "README.md로 다시 정리" }));
+  const noGithub: Partial<Program> = { github_url: null, usage_guide: "지금 사용법" };
+
+  it("GitHub 주소가 없어도 비교하고, 고른 항목만 작업 ID 없이 저장한다", async () => {
+    const { calls, router } = await open({
+      [GET_PROGRAM]: [answerProgram(noGithub)],
+      [POST_README]: [answer(made())],
+      [PATCH]: [answerProgram({ ...noGithub, usage_guide: "새 사용법" })],
+    });
+    expect(readmePanel().getByText(/비공개 프로그램도 파일의 내용을 보냅니다\./)).toBeVisible();
+    choose();
+    expect(await heading("달라진 항목 3개")).toHaveFocus();
+    expect(bodies(calls, "POST", "/api/imports/readme")).toEqual([{ readme: "# MyTool" }]);
+    // 다루지 않는 버전과 GitHub 주소는 바꾸지도, 확인하지 못했다고 하지도 않는다.
+    expect(rowNames()).toEqual(["상세 소개 바꾸기", "주요 기능 바꾸기", "사용법 바꾸기"]);
+    expect(
+      screen.getByText("README에서 확인하지 못해 그대로 두는 항목: 설치와 실행 방법"),
+    ).toBeInTheDocument();
+    for (const box of screen.getAllByRole("checkbox")) expect(box).not.toBeChecked();
+    expect(patches(calls)).toEqual([]);
+    expect(router.state.location.search).toBe("");
+
+    await userEvent.click(row("사용법"));
+    await userEvent.click(button("고른 항목 적용"));
+    await screen.findByText("고른 항목 1개를 적용했습니다.");
+    expect(patches(calls)).toEqual([
+      { usage_guide: "새 사용법", expected_updated_at: saved.updated_at },
+    ]);
+  });
+
+  it("그사이 바뀌었으면 비교를 새로 만들고 저절로 다시 보내지 않는다", async () => {
+    const latest = { description: "남이 고친 상세", updated_at: "2026-12-26T10:00:00.000Z" };
+    const { calls } = await open({
+      [GET_PROGRAM]: [answerProgram(), answerProgram(), answerProgram(latest)],
+      [POST_README]: [answer(made())],
+      [PATCH]: [() => errorResponse(409, "EDIT_CONFLICT"), answerProgram()],
+    });
+    choose();
+    await heading("달라진 항목 3개");
+    await userEvent.click(row("상세 소개"));
+    await userEvent.click(row("사용법"));
+    await userEvent.click(button("고른 항목 적용"));
+    expect(await screen.findByText(/^그 사이에 다른 곳에서 내용이 바뀌었습니다\./)).toHaveFocus();
+    expect(row("상세 소개")).not.toBeChecked();
+    expect(row("사용법")).toBeChecked();
+    expect(patches(calls)).toHaveLength(1);
+    await userEvent.click(button("고른 항목 적용"));
+    await screen.findByText("고른 항목 1개를 적용했습니다.");
+    expect(patches(calls)[1]).toEqual({
+      usage_guide: "새 사용법",
+      expected_updated_at: latest.updated_at,
+    });
+  });
+
+  it.each(["MyTool", ""])(
+    "ModelDock이 실패하고 바뀐 것이 없으면(이름 '%s') 서버의 문구만 보여 주고 다시 시도할 수 있다",
+    async (name) => {
+      const { calls } = await open({
+        [GET_PROGRAM]: [answerProgram(noGithub)],
+        [POST_README]: [answer(failed(name)), answer(made())],
+      });
+      choose();
+      await waitFor(() =>
+        expect(readmePanel().getByRole("status")).toHaveTextContent(failed(name).message!),
+      );
+      expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+      expect(screen.queryByText(/^달라진 항목/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/그대로 두는 항목/)).not.toBeInTheDocument();
+      await userEvent.click(readmePanel().getByRole("button", { name: "다시 시도" }));
+      await heading("달라진 항목 3개");
+      expect(bodies(calls, "POST", "/api/imports/readme")).toHaveLength(2);
+    },
+  );
+
+  it("ModelDock이 실패해도 제목이 다르면 이름만 고를 수 있다", async () => {
+    await open({ [POST_README]: [answer(failed("새 이름"))] });
+    choose();
+    await heading("달라진 항목 1개");
+    expect(rowNames()).toEqual(["이름 바꾸기"]);
+    expect(screen.queryByText(/그대로 두는 항목/)).not.toBeInTheDocument();
+  });
+
+  it("기다리는 동안 GitHub 정리와 적용을 막고, 실패하면 앞의 비교와 선택을 남긴다", async () => {
+    const held = hold();
+    const { calls } = await compare({ [POST_README]: [held.wait] });
+    await userEvent.click(row("이름"));
+    choose();
+    await screen.findByText(/^몇 분 걸릴 수 있습니다\./);
+    expect(row("이름")).toBeDisabled();
+    expect(button("고른 항목 적용")).toHaveAttribute("aria-disabled", "true");
+    await act(async () => held.answer(Response.json(failed("새 이름"))));
+    await waitFor(() => expect(row("이름")).toBeEnabled());
+    expect(row("이름")).toBeChecked();
+    expect(screen.getByRole("heading", { level: 2, name: "달라진 항목 3개" })).toBeVisible();
+    expect(patches(calls)).toEqual([]);
+  });
+
+  it("README를 정리하는 동안 GitHub 정리를 시작하지 않는다", async () => {
+    const { calls } = await open({ [POST_README]: [hold().wait] });
+    choose();
+    await screen.findByText(/^몇 분 걸릴 수 있습니다\./);
+    expect(button("정리 시작")).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(button("정리 시작"));
+    expect(bodies(calls, "POST", "/api/imports")).toEqual([]);
+  });
+
+  it("GitHub를 정리하는 동안 README를 보내지 않는다", async () => {
+    const { calls } = await open(
+      { [GET_JOB]: [answerJob({ status: "summarizing", draft: null })] },
+      `?job=${ID}`,
+    );
+    await waitFor(() => expect(live()).toHaveTextContent("정리하는 중"));
+    expect(button("README.md 고르기")).toHaveAttribute("aria-disabled", "true");
+    choose();
+    await act(async () => {});
+    expect(bodies(calls, "POST", "/api/imports/readme")).toEqual([]);
+  });
+
+  it("나중에 끝난 쪽만 비교하고, 그쪽의 방법으로 저장한다", async () => {
+    const { calls, router } = await compare({
+      [POST_README]: [answer(made())],
+      [PATCH]: [answerProgram()],
+    });
+    choose();
+    await waitFor(() => expect(queryRow("사용법")).toBeInTheDocument());
+    expect(rowNames()).toEqual(["상세 소개 바꾸기", "주요 기능 바꾸기", "사용법 바꾸기"]);
+    expect(router.state.location.search).toBe("");
+    expect(screen.queryByText(/^저장소를 다시 읽었습니다/)).not.toBeInTheDocument();
+
+    await userEvent.click(button("정리 시작"));
+    await waitFor(() => expect(queryRow("이름")).toBeInTheDocument());
+    expect(queryRow("사용법")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^README\.md를 읽었습니다/)).not.toBeInTheDocument();
+    await userEvent.click(row("이름"));
+    await userEvent.click(button("고른 항목 적용"));
+    await screen.findByText("고른 항목 1개를 적용했습니다.");
+    expect(patches(calls)[0]).toHaveProperty("import_job_id", ID);
+  });
+
+  it("서버가 거절하면 까닭을 보여 주고 비교를 만들지 않는다", async () => {
+    await open({ [POST_README]: [() => errorResponse(409, "IMPORT_IN_PROGRESS")] });
+    choose();
+    await waitFor(() =>
+      expect(readmePanel().getByRole("status")).toHaveTextContent("IMPORT_IN_PROGRESS 문구"),
+    );
+    expect(readmePanel().queryByText(/등록할 수도 있습니다/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
 });

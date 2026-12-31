@@ -47,10 +47,13 @@ const kindsWithoutStart: ImportJobView["kind"][] = [
 export function ReimportPanel({
   program,
   importer,
+  blocked,
   onStart,
 }: {
   program: Program;
   importer: ImportJobControl;
+  /** 다른 정리가 진행 중이라 지금 시작할 수 없는 까닭 */
+  blocked: string | undefined;
   onStart: () => void;
 }) {
   const navigate = useNavigate();
@@ -117,7 +120,7 @@ export function ReimportPanel({
           )}
         </div>
         {(!hidesStart || unavailable) && (
-          <StartRow importer={importer} texts={texts} onStart={onStart} />
+          <StartRow importer={importer} texts={texts} onStart={onStart} blocked={blocked} />
         )}
         {hidesStart && !unavailable && quota && (
           <p>

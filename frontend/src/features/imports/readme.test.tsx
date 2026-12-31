@@ -32,6 +32,7 @@ const result = (overrides: Partial<ReadmeResult> = {}): ReadmeResult => ({
     features: ["날짜별 폴더"],
     tech_stack: ["Python"],
     install_guide: null,
+    usage_guide: "1. 폴더를 고릅니다.",
     tags: ["사진"],
   },
   remaining_today: 18,
@@ -49,6 +50,7 @@ const partial = result({
     features: [],
     tech_stack: [],
     install_guide: null,
+    usage_guide: null,
     tags: [],
   },
 });
@@ -129,6 +131,66 @@ describe("README.md로 초안 만들기", () => {
     ).toBeInTheDocument();
     expect(sentTo(calls, "/api/programs")).toEqual([]);
   });
+
+  it("상세 소개, 주요 기능, 사용법을 채우고 그대로 등록한다", async () => {
+    const made = {
+      ...result().draft,
+      description: "## 소개\n사진을 정리합니다.",
+      features: ["날짜별 폴더", "중복 찾기"],
+      usage_guide: "1. 폴더를 고릅니다.\n2. **정리**를 누릅니다.",
+      install_guide: "압축을 풉니다.",
+    };
+    const { calls } = await open({
+      [POST]: [() => Response.json(result({ draft: made }))],
+      "POST /api/programs": [() => Response.json(program, { status: 201 })],
+      [`GET /api/programs/${program.id}`]: [() => Response.json(program)],
+    });
+    choose(readme());
+    expect(
+      await screen.findByText(
+        "채운 항목: 종류, 이름, 한 줄 소개, 설치와 실행 방법, 상세 소개, 주요 기능, 사용법, 태그, 기술 스택",
+      ),
+    ).toBeInTheDocument();
+    expect(field("상세 소개")).toHaveValue(made.description);
+    expect(field("주요 기능")).toHaveValue("날짜별 폴더\n중복 찾기");
+    expect(field("사용법")).toHaveValue(made.usage_guide);
+    for (const name of ["상세 소개", "주요 기능", "사용법"]) {
+      expect(field(name)).toHaveAccessibleDescription(/^자동 작성/);
+    }
+    await user.selectOptions(screen.getByRole("combobox", { name: "상태 필수" }), "운영 중");
+    await user.click(button("프로그램 등록"));
+    await waitFor(() => expect(bodies(calls, "/api/programs")).toHaveLength(1));
+    expect(bodies(calls, "/api/programs")[0]).toMatchObject({
+      description: made.description,
+      features: made.features,
+      usage_guide: made.usage_guide,
+      install_guide: made.install_guide,
+    });
+  });
+
+  it.each(["website", "app"] as const)(
+    "%s이어도 사용법을 채우고, 설치와 실행 방법은 보내지 않는다",
+    async (type) => {
+      const made = { ...result().draft, type, install_guide: "설치 글" };
+      const { calls } = await open({
+        [POST]: [() => Response.json(result({ draft: made }))],
+        "POST /api/programs": [() => Response.json(program, { status: 201 })],
+        [`GET /api/programs/${program.id}`]: [() => Response.json(program)],
+      });
+      choose(readme());
+      await waitFor(() => expect(field("사용법")).toHaveValue("1. 폴더를 고릅니다."));
+      expect(screen.queryByRole("textbox", { name: "설치와 실행 방법" })).not.toBeInTheDocument();
+      if (type === "website") {
+        await user.type(field("접속 주소 필수"), "https://example.com");
+      }
+      await user.selectOptions(screen.getByRole("combobox", { name: "상태 필수" }), "운영 중");
+      await user.click(button("프로그램 등록"));
+      await waitFor(() => expect(bodies(calls, "/api/programs")).toHaveLength(1));
+      const [sent] = bodies(calls, "/api/programs");
+      expect(sent).toMatchObject({ type, usage_guide: "1. 폴더를 고릅니다." });
+      expect(sent).not.toHaveProperty("install_guide");
+    },
+  );
 
   it("등록할 때 작업 ID와 GitHub 주소를 보내지 않는다", async () => {
     const { calls } = await open({
