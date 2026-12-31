@@ -47,6 +47,12 @@ export const routes: RouteObject[] = [
             Component: RequireMember,
             children: [
               {
+                path: "my/favorites",
+                lazy: async () => ({
+                  Component: (await import("./pages/FavoritesPage")).FavoritesPage,
+                }),
+              },
+              {
                 path: "my/programs",
                 lazy: async () => ({
                   Component: (await import("./pages/MyProgramsPage")).MyProgramsPage,

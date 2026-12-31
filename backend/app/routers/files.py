@@ -14,7 +14,9 @@ from app.db import SessionDep
 from app.inputs import FileName
 from app.models import FileKind
 from app.routers.programs import ProgramFileItem, describe_file
+from app.security import ClientIpDep, RateLimiterDep
 from app.services import files, storage
+from app.services.usage import count_download
 
 router = APIRouter(prefix="/api")
 
@@ -82,13 +84,18 @@ def read_file(
     request: Request,
     viewer: CurrentViewer,
     session: SessionDep,
+    limiter: RateLimiterDep,
+    ip: ClientIpDep,
     if_none_match: Annotated[str | None, Header()] = None,
 ) -> Response:
-    file = find_visible_file(session, viewer, file_id)
+    file, program = find_visible_file(session, viewer, file_id)
     installer = file.kind == "installer"
     path = storage.files_dir(request.app.state.settings.data_dir) / file.stored_name
     name = file.original_name if installer else None
     etag = f'"{file.sha256.hex()}"'
+    not_modified = if_none_match is not None and _matches(if_none_match, etag)
+    if installer and not not_modified:
+        count_download(session, limiter, viewer, ip, program, file_id)
     session.rollback()  # 파일을 보내는 동안 DB 연결을 잡고 있지 않는다.
 
     headers = {
@@ -96,7 +103,7 @@ def read_file(
         "Cache-Control": "private, no-cache",
         "X-Content-Type-Options": "nosniff",
     }
-    if if_none_match and _matches(if_none_match, etag):
+    if not_modified:
         return Response(status_code=304, headers=headers)
     return FileResponse(
         path,

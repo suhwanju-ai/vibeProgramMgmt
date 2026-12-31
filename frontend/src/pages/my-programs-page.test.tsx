@@ -77,21 +77,40 @@ describe("내 프로그램", () => {
     expect(links.at(-1)).toHaveAccessibleName("도구 1 수정");
   });
 
+  it("통계를 한 줄로 보여 주고, 받은 적이 없는 다운로드와 별은 두지 않는다", async () => {
+    open(PATH, {
+      [LIST]: [
+        list([
+          item(1, { stats: { view_count: 1280, download_count: 17, favorite_count: 5 } }),
+          item(2, { stats: { view_count: 0, download_count: 0, favorite_count: 0 } }),
+        ]),
+      ],
+    });
+    expect(await screen.findByText("조회 1,280 · 다운로드 17 · 즐겨찾기 5")).toBeInTheDocument();
+    expect(screen.getByText("조회 0 · 즐겨찾기 0")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /즐겨찾기/ })).not.toBeInTheDocument();
+  });
+
   it("메뉴에서 열고 현재 메뉴로 표시한다", async () => {
     open("/");
     await heading("프로그램");
     const menus = screen.getAllByRole("navigation", { name: "주 메뉴" });
-    for (const menu of menus) {
-      expect(
-        within(menu)
-          .getAllByRole("link")
-          .map((link) => [link.textContent, link.getAttribute("href")]),
-      ).toEqual([
-        ["프로그램", "/"],
-        ["내 프로그램", PATH],
-        ["내 설정", "/my/settings"],
-      ]);
-    }
+    const links = (menu: HTMLElement) =>
+      within(menu)
+        .getAllByRole("link")
+        .map((link) => [link.textContent, link.getAttribute("href")]);
+    expect(links(menus[0]!)).toEqual([
+      ["프로그램", "/"],
+      ["즐겨찾기", "/my/favorites"],
+      ["내 프로그램", PATH],
+      ["내 설정", "/my/settings"],
+    ]);
+    // 좁은 화면의 탭에는 즐겨찾기를 두지 않는다.
+    expect(links(menus[1]!)).toEqual([
+      ["프로그램", "/"],
+      ["내 프로그램", PATH],
+      ["내 설정", "/my/settings"],
+    ]);
     await userEvent.click(within(menus[0]!).getByRole("link", { name: "내 프로그램" }));
     expect(await heading("내 프로그램")).toHaveFocus();
     const current = within(menus[0]!).getAllByRole("link", { current: "page" });

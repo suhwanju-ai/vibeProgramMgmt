@@ -1,10 +1,10 @@
-"""프로그램 등록, 상세, 수정, 삭제, 목록 (API 계약 3장, 4장)."""
+"""프로그램 등록, 상세, 수정, 삭제, 목록 (API 계약 3장, 4장), 즐겨찾기와 조회 (5단계 3장)."""
 
 import uuid
 from typing import Any
 
 from fastapi import APIRouter
-from pydantic import AwareDatetime, BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -54,7 +54,8 @@ from app.models import (
     Visibility,
 )
 from app.outputs import Page, UtcTime
-from app.services import programs
+from app.security import ClientIpDep, RateLimiterDep
+from app.services import programs, usage
 from app.services.programs import ListedProgram, ProgramSort
 
 router = APIRouter(prefix="/api/programs")
@@ -145,7 +146,22 @@ class ProgramFileItem(BaseModel):
     created_at: UtcTime
 
 
-class ProgramDetail(BaseModel):
+class ProgramStatsInfo(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    view_count: int
+    download_count: int
+    favorite_count: int
+
+
+class _UsageFields(BaseModel):
+    """상세와 목록에 똑같이 더하는 항목 (5단계 계약 3.3)."""
+
+    is_favorite: bool
+    stats: ProgramStatsInfo | None  # 소유자와 관리자가 아니면 null
+
+
+class ProgramDetail(_UsageFields):
     id: uuid.UUID
     name: str
     type: ProgramType
@@ -175,7 +191,7 @@ class ProgramDetail(BaseModel):
     updated_at: UtcTime
 
 
-class ProgramItem(BaseModel):
+class ProgramItem(_UsageFields):
     id: uuid.UUID
     name: str
     type: ProgramType
@@ -206,6 +222,10 @@ def describe_file(file: ProgramFile) -> ProgramFileItem:
     )
 
 
+def _describe_stats(stats: usage.StatCounts | None) -> ProgramStatsInfo | None:
+    return ProgramStatsInfo.model_validate(stats) if stats else None
+
+
 def describe_program(session: Session, viewer: User | None, program: Program) -> ProgramDetail:
     """권한은 확인하지 않는다. `access`에서 얻은 프로그램만 넘긴다."""
     owner_name, owner_status = session.execute(
@@ -223,6 +243,7 @@ def describe_program(session: Session, viewer: User | None, program: Program) ->
         .where(ProgramFile.program_id == program.id)
         .order_by(ProgramFile.sort_order, ProgramFile.id)
     ).all()
+    used = usage.read_usage(session, viewer, [program])[program.id]
     return ProgramDetail(
         id=program.id,
         name=program.name,
@@ -249,6 +270,8 @@ def describe_program(session: Session, viewer: User | None, program: Program) ->
         installers=[describe_file(file) for file in files if file.kind == "installer"],
         can_edit=can_edit(viewer, program),
         is_owner=viewer is not None and viewer.id == program.owner_id,
+        is_favorite=used.is_favorite,
+        stats=_describe_stats(used.stats),
         created_at=program.created_at,
         updated_at=program.updated_at,
     )
@@ -268,6 +291,8 @@ def describe_item(viewer: User | None, item: ListedProgram) -> ProgramItem:
         tags=item.tags,
         icon_id=item.icon_id,
         can_edit=can_edit(viewer, program),
+        is_favorite=item.usage.is_favorite,
+        stats=_describe_stats(item.usage.stats),
         updated_at=program.updated_at,
     )
 
@@ -351,3 +376,26 @@ def update_program(
 @router.delete("/{program_id}", status_code=204)
 def delete_program(program_id: uuid.UUID, member: CurrentMember, session: SessionDep) -> None:
     programs.delete_program(session, actor_id=member.id, program_id=program_id)
+
+
+@router.put("/{program_id}/favorite", status_code=204)
+def add_favorite(program_id: uuid.UUID, member: CurrentMember, session: SessionDep) -> None:
+    usage.add_favorite(session, member_id=member.id, program_id=program_id)
+
+
+@router.delete("/{program_id}/favorite", status_code=204)
+def remove_favorite(program_id: uuid.UUID, member: CurrentMember, session: SessionDep) -> None:
+    usage.remove_favorite(session, member_id=member.id, program_id=program_id)
+
+
+@router.post("/{program_id}/views", status_code=204)
+def add_view(
+    program_id: uuid.UUID,
+    viewer: CurrentViewer,
+    session: SessionDep,
+    limiter: RateLimiterDep,
+    ip: ClientIpDep,
+) -> None:
+    """세었는지는 알려 주지 않는다."""
+    program = find_visible_program(session, viewer, program_id)
+    usage.count_view(session, limiter, viewer, ip, program)

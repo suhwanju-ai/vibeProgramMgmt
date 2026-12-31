@@ -13,6 +13,7 @@ from app.config import Settings
 LOCK_WAIT_TIMEOUT = 1205
 DEADLOCK = 1213
 DUPLICATE_ENTRY = 1062
+MISSING_PARENT = 1452  # 외래 키가 가리키는 행이 없다
 MAX_RETRIES = 2
 
 

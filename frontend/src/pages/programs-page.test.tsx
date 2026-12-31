@@ -41,8 +41,10 @@ const names = async () =>
   within(await cards())
     .getAllByRole("heading", { level: 2 })
     .map((heading) => heading.textContent);
+/** 결과 수. 회원에게는 뒤에 즐겨찾기 결과를 읽어 주는 자리가 하나 더 있다. */
+const resultLine = () => screen.getAllByRole("status")[0]!;
 const result = (text: string) =>
-  waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(text));
+  waitFor(() => expect(resultLine()).toHaveTextContent(text));
 const searchInput = () => screen.getByRole("searchbox", { name: "이름 또는 한 줄 소개 검색" });
 const button = (name: string) => screen.getByRole("button", { name });
 const select = (name: string) => screen.getByRole("combobox", { name });
@@ -129,7 +131,7 @@ describe("카드", () => {
     await userEvent.click(within(await cards()).getByRole("link", { name: "사진" }));
     await result("프로그램 1개");
     expect(router.state.location.search).toBe(`?type=local&${tagQuery("사진").slice(1)}`);
-    expect(screen.getByRole("status")).toHaveFocus();
+    expect(resultLine()).toHaveFocus();
   });
 
   it("태그가 이미 10개면 옮기지 않고 태그 입력란에서 알린다", async () => {
@@ -287,7 +289,7 @@ describe("조건", () => {
     await userEvent.click(button("종류: 앱 조건 지우기"));
     expect(button("상태: 중단 조건 지우기")).toHaveFocus();
     await userEvent.click(button("상태: 중단 조건 지우기"));
-    expect(screen.getByRole("status")).toHaveFocus();
+    expect(resultLine()).toHaveFocus();
     expect(router.state.location.search).toBe("");
     expect(screen.queryByRole("button", { name: "조건 모두 지우기" })).not.toBeInTheDocument();
   });
@@ -349,7 +351,7 @@ describe("쪽 이동", () => {
       "/?type=local&page=3",
     );
     await userEvent.click(nav.getByRole("link", { name: "이전" }));
-    expect(screen.getByRole("status")).toHaveFocus();
+    expect(resultLine()).toHaveFocus();
     await waitFor(async () => expect(await names()).toEqual(["도구 2"]));
     expect(router.state.location.search).toBe("?type=local");
   });
@@ -372,7 +374,7 @@ describe("상태", () => {
     const first = held();
     open("/", { [LIST]: [first.wait] });
     await screen.findByRole("heading", { level: 1, name: "프로그램" });
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(resultLine()).toBeEmptyDOMElement();
     await result("불러오는 중…");
     await first.answer(listResponse([item(1)]));
     await result("프로그램 1개");
@@ -411,7 +413,7 @@ describe("상태", () => {
     expect(select("종류")).toHaveValue("app");
     await userEvent.click(button("다시 시도"));
     await result("프로그램 1개");
-    expect(screen.getByRole("status")).toHaveFocus();
+    expect(resultLine()).toHaveFocus();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

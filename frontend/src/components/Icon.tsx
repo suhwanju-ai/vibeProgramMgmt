@@ -17,17 +17,25 @@ const paths = {
   spark: "M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2Z",
   outward: "M7 17 17 7M9 7h8v8",
   check: "M5 12.5l4.5 4.5L19 7.5",
+  star: "M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8Z",
 };
 
 export type IconName = keyof typeof paths;
 
+interface IconProps {
+  name: IconName;
+  className?: string;
+  /** 켜진 상태를 채운 모양으로 보여 준다. */
+  filled?: boolean;
+}
+
 /** 글자 옆의 장식. 뜻은 글자가 전하므로 낭독하지 않는다. */
-export function Icon({ name, className = "size-5" }: { name: IconName; className?: string }) {
+export function Icon({ name, className = "size-5", filled = false }: IconProps) {
   return (
     <svg
       aria-hidden="true"
       viewBox="0 0 24 24"
-      className={`shrink-0 fill-none stroke-current stroke-2 ${className}`}
+      className={`shrink-0 ${filled ? "fill-current" : "fill-none"} stroke-current stroke-2 ${className}`}
       strokeLinecap="round"
       strokeLinejoin="round"
     >

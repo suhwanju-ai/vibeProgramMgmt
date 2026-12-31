@@ -8,8 +8,10 @@ import { isPlainClick, Pagination } from "../../components/Pagination";
 import { RegionError } from "../../components/RegionError";
 import { type Notice, NoticeRegion } from "../../components/StatusNotice";
 import { SearchField } from "../../components/SearchField";
+import { useAnnouncer } from "../../components/use-announcer";
 import { useLastPage } from "../../components/use-last-page";
 import { useListNotice } from "../../components/use-list-notice";
+import { useRemovedFocus } from "../../components/use-removed-focus";
 import { useSlow } from "../../components/use-slow";
 import {
   addTag,
@@ -20,8 +22,10 @@ import {
   toSearch,
 } from "./conditions";
 import { DeleteListedProgram } from "./DeleteListedProgram";
+import { favoriteMessages, type FavoriteResult } from "./favorites";
+import { GoneAlert } from "./GoneAlert";
 import { type ListScope, type ProgramItem, programsQuery } from "./program";
-import { ProgramCard } from "./ProgramCard";
+import { cardGridClass, CardPlaceholders, ProgramCard } from "./ProgramCard";
 import { AppliedConditions, ProgramFilters } from "./ProgramFilters";
 import { ProgramTable } from "./ProgramTable";
 import type { DeletionOutcome } from "./use-program-deletion";
@@ -91,6 +95,19 @@ export function ProgramList({ scope, isMember, adminId, initialNotice }: Program
     change({ ...noConditions, sort: latest.current.sort });
   }
   const focusResult = () => resultRef.current?.focus({ preventScroll: true });
+  const focusProps = useRemovedFocus(data?.items, focusResult);
+
+  const canFavorite = scope === "all" && isMember;
+  const { announce, region } = useAnnouncer();
+  function onFavorite(result: FavoriteResult) {
+    if (result === "gone") {
+      notice.show({ message: favoriteMessages.gone });
+    } else {
+      notice.clear();
+      announce(favoriteMessages[result]);
+    }
+  }
+
   /** 링크를 그냥 누르면 직접 옮기고 결과 수로 간다. 새 탭으로 여는 동작은 브라우저에 맡긴다. */
   function follow(event: MouseEvent, patch: Partial<Conditions>) {
     if (!isPlainClick(event)) return;
@@ -237,6 +254,7 @@ export function ProgramList({ scope, isMember, adminId, initialNotice }: Program
       />
       <div className="flex flex-col gap-2">
         {scope === "admin" && <NoticeRegion notice={notice.notice} ref={notice.ref} />}
+        {canFavorite && notice.notice && <GoneAlert>{notice.notice.message}</GoneAlert>}
         <p
           ref={resultRef}
           role="status"
@@ -256,13 +274,7 @@ export function ProgramList({ scope, isMember, adminId, initialNotice }: Program
           ))}
         </div>
       )}
-      {isPending && scope !== "admin" && (
-        <div aria-hidden="true" className="grid gap-3.5 md:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 6 }, (_, index) => (
-            <div key={index} className="h-72 rounded-panel border border-line bg-surface" />
-          ))}
-        </div>
-      )}
+      {isPending && scope !== "admin" && <CardPlaceholders />}
       {!data && isError && (
         <RegionError
           key={query.errorUpdateCount}
@@ -286,7 +298,7 @@ export function ProgramList({ scope, isMember, adminId, initialNotice }: Program
             />
           )}
           {data.items.length > 0 && scope !== "admin" && (
-            <ul aria-label="프로그램" className="grid gap-3.5 md:grid-cols-2 lg:grid-cols-3">
+            <ul aria-label="프로그램" className={cardGridClass} {...focusProps}>
               {data.items.map((program) => (
                 <ProgramCard
                   key={program.id}
@@ -295,6 +307,7 @@ export function ProgramList({ scope, isMember, adminId, initialNotice }: Program
                   mine={scope === "mine"}
                   tagPath={tagPath}
                   onTagClick={onTagClick}
+                  onFavorite={canFavorite ? onFavorite : undefined}
                 />
               ))}
             </ul>
@@ -310,6 +323,7 @@ export function ProgramList({ scope, isMember, adminId, initialNotice }: Program
           )}
         </div>
       )}
+      {canFavorite && region}
       {deleting && adminId !== undefined && (
         <DeleteListedProgram
           key={deleting.id}

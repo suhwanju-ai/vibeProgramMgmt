@@ -51,6 +51,9 @@ export const program: Program = {
   installers: [],
   can_edit: true,
   is_owner: true,
+  is_favorite: false,
+  // 서버는 소유자와 관리자에게만 값을 준다. 통계를 보는 시험에서만 넣는다.
+  stats: null,
   created_at: "2026-12-25T09:15:30.123Z",
   updated_at: "2026-12-25T10:00:00.000Z",
 };
@@ -68,6 +71,8 @@ export const programItem: ProgramItem = {
   tags: program.tags,
   icon_id: null,
   can_edit: true,
+  is_favorite: false,
+  stats: null,
   updated_at: program.updated_at,
 };
 
@@ -85,6 +90,8 @@ export function errorResponse(status: number, code: string, fields = {}, headers
 /** 개수만 세는 조회(`size=1`)와, 설정 화면 밖에서 요약에만 쓰는 연동 설정 */
 const summaryRequest =
   /^GET \/api\/(programs\?(type=\w+&|owner_id=[\w-]+&|category_id=[\w-]+&)?size=1|admin\/users\?(status=pending&)?size=1|admin\/integrations)$/;
+/** 상세를 열 때마다 보내는 조회 알림 */
+const viewRequest = /^POST \/api\/programs\/[\w-]+\/views$/;
 const noSummary = () =>
   Response.json({
     items: [],
@@ -100,6 +107,7 @@ type Answer = () => Response | Promise<Response>;
  * `"POST /api/auth/login": [답, 답]`처럼 요청마다 차례로 답한다. 마지막 답은 되풀이한다.
  * `GET /api/me`를 정하지 않으면 방문자이고, 프로그램 목록과 분류는 비어 있다. `calls`에는 `GET /api/me`를 뺀 요청이 쌓인다.
  * 화면 위의 요약과 표의 개수를 세는 조회는 정하지 않으면 0개로 답하고 `calls`에 넣지 않는다. `counts`에는 있다.
+ * 상세의 조회 알림도 정하지 않으면 `204`로 답하고 `calls`에 넣지 않는다.
  */
 export function stubApi(answers: Record<string, Answer[]> = {}) {
   const all: Record<string, Answer[]> = {
@@ -115,11 +123,13 @@ export function stubApi(answers: Record<string, Answer[]> = {}) {
   vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
     const key = `${init?.method} ${path}`;
     const isSummary = !all[key] && summaryRequest.test(key);
-    if (key !== "GET /api/me" && !isSummary) calls.push([path, init]);
+    const isView = !all[key] && viewRequest.test(key);
+    if (key !== "GET /api/me" && !isSummary && !isView) calls.push([path, init]);
     const count = counts[key] ?? 0;
     counts[key] = count + 1;
     const answer = all[key]?.[count] ?? all[key]?.at(-1);
     if (isSummary) return noSummary();
+    if (isView) return new Response(null, { status: 204 });
     if (!answer) throw new Error(`정하지 않은 요청입니다: ${key}`);
     return answer();
   });
