@@ -54,6 +54,10 @@ flowchart LR
   W --> D
   W -->|HTTPS| G[GitHub REST API]
   W -->|chat completions| M[ModelDock]
+  A --- P[주기 확인<br>같은 프로세스의 스레드]
+  P --> D
+  P -->|커밋 확인| G
+  P -->|접속 점검| S2[등록한 웹사이트]
   A -.->|선택| S[SMTP]
 ```
 
@@ -74,7 +78,7 @@ backend/
     errors.py        오류 코드와 응답 형식
     security.py      해시, 세션, Origin 검사, 암호화, 횟수 제한
     access.py        공개 범위와 권한 판단 (한곳에만 둠)
-    routers/         auth, me, programs, feedback, files, imports, categories, admin
+    routers/         auth, me, programs, versions, feedback, files, imports, categories, admin
     services/        github, modeldock, importer, storage, mailer
     cli.py           create-admin, backup-files, verify-files
     serve.py         운영 서버의 시작 (12.1)
@@ -108,7 +112,7 @@ deploy/
 
 ### 5.2 스키마
 
-아래 스키마는 MariaDB 10.11.14에서 실행해 생성과 제약 조건을 확인했습니다. 12.3에서는 1단계에서 다시 확인합니다. `program_favorites`, `program_stats`, `feedback`은 나중에 더했고 12.1.2에서 확인했습니다.
+아래 스키마는 MariaDB 10.11.14에서 실행해 생성과 제약 조건을 확인했습니다. 12.3에서는 1단계에서 다시 확인합니다. `program_favorites`, `program_stats`, `feedback`과 6단계의 표와 열(`program_versions`, `program_files.version_id`, `program_repo_checks`, `program_site_checks`, `github_tokens.allow_background`, `import_jobs.head_sha`)은 나중에 더했고 12.1.2에서 확인했습니다.
 
 ```sql
 CREATE TABLE users (
@@ -199,6 +203,19 @@ CREATE TABLE program_tags (
   CONSTRAINT fk_program_tags_tag FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE
 );
 
+CREATE TABLE program_versions (
+  id UUID NOT NULL PRIMARY KEY,
+  program_id UUID NOT NULL,
+  seq INT UNSIGNED NOT NULL,               -- 프로그램 안의 순서. 가장 큰 것이 지금 버전
+  version VARCHAR(50) NULL,
+  notes TEXT NOT NULL,
+  released_at DATETIME(3) NULL,            -- 이 기능 전부터 있던 버전은 NULL
+  files_removed_at DATETIME(3) NULL,       -- 보관 한도로 파일을 지운 때
+  UNIQUE KEY ux_versions_seq (program_id, seq),
+  UNIQUE KEY ux_versions_name (program_id, version),
+  CONSTRAINT fk_versions_program FOREIGN KEY (program_id) REFERENCES programs(id) ON DELETE CASCADE
+);
+
 CREATE TABLE program_files (
   id UUID NOT NULL PRIMARY KEY,
   program_id UUID NOT NULL,
@@ -210,10 +227,13 @@ CREATE TABLE program_files (
   sort_order INT NOT NULL DEFAULT 0,
   created_at DATETIME(3) NOT NULL,
   icon_slot BOOLEAN AS (IF(kind = 'icon', 1, NULL)) VIRTUAL,  -- 프로그램당 아이콘 1개
+  version_id UUID NULL,                    -- 이미지와, 버전 기록이 없는 프로그램의 파일은 NULL
   UNIQUE KEY ux_files_stored (stored_name),
   UNIQUE KEY ux_files_one_icon (program_id, icon_slot),
   KEY ix_files_program (program_id, kind, sort_order),
-  CONSTRAINT fk_files_program FOREIGN KEY (program_id) REFERENCES programs(id) ON DELETE CASCADE
+  KEY ix_files_version (version_id),
+  CONSTRAINT fk_files_program FOREIGN KEY (program_id) REFERENCES programs(id) ON DELETE CASCADE,
+  CONSTRAINT fk_files_version FOREIGN KEY (version_id) REFERENCES program_versions(id) ON DELETE CASCADE
 );
 
 CREATE TABLE program_favorites (
@@ -249,6 +269,37 @@ CREATE TABLE feedback (
   CONSTRAINT fk_feedback_author FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
+CREATE TABLE program_repo_checks (
+  program_id UUID NOT NULL PRIMARY KEY,
+  github_url VARCHAR(255) NOT NULL,        -- 확인한 주소. programs와 다르면 처음부터 다시
+  baseline_sha VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,  -- 소유자가 확인한 것
+  latest_sha VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  etag VARCHAR(200) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  changed_at DATETIME(3) NULL,             -- latest_sha를 처음 알아차린 때. NULL이 아니면 알림이 있음
+  checked_at DATETIME(3) NULL,
+  error_code VARCHAR(50) NULL,
+  next_check_at DATETIME(3) NOT NULL,
+  KEY ix_repo_checks_due (next_check_at),
+  CONSTRAINT fk_repo_checks_program FOREIGN KEY (program_id) REFERENCES programs(id) ON DELETE CASCADE
+);
+
+CREATE TABLE program_site_checks (
+  program_id UUID NOT NULL PRIMARY KEY,
+  website_url VARCHAR(2048) NOT NULL,      -- 점검한 주소. programs와 다르면 처음부터 다시
+  state ENUM('pending','up','down','blocked') NOT NULL,
+  state_since DATETIME(3) NOT NULL,
+  checked_at DATETIME(3) NULL,
+  error_code VARCHAR(50) NULL,
+  http_status SMALLINT UNSIGNED NULL,
+  fail_count INT UNSIGNED NOT NULL DEFAULT 0,
+  internal_ip VARCHAR(45) CHARACTER SET ascii COLLATE ascii_bin NULL,   -- 막힌 사내 주소의 IP
+  approved_url VARCHAR(2048) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL,
+  approved_ip VARCHAR(45) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  next_check_at DATETIME(3) NOT NULL,
+  KEY ix_site_checks_due (next_check_at),
+  CONSTRAINT fk_site_checks_program FOREIGN KEY (program_id) REFERENCES programs(id) ON DELETE CASCADE
+);
+
 CREATE TABLE deleted_files (
   stored_name CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
   deleted_at DATETIME(3) NOT NULL
@@ -268,6 +319,7 @@ CREATE TABLE import_jobs (
   retry_at DATETIME(3) NULL,
   created_at DATETIME(3) NOT NULL,
   finished_at DATETIME(3) NULL,
+  head_sha VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,  -- 작업이 읽은 커밋
   active_slot BOOLEAN AS (
     IF(status IN ('queued','fetching','awaiting_consent','summarizing'), 1, NULL)
   ) VIRTUAL,                               -- 회원당 진행 중 작업 1개
@@ -284,6 +336,7 @@ CREATE TABLE github_tokens (
   encrypted_token TEXT NOT NULL,
   last4 CHAR(4) NOT NULL,
   updated_at DATETIME(3) NOT NULL,
+  allow_background BOOLEAN NOT NULL DEFAULT FALSE,  -- 저장소 확인에 써도 되는지
   CONSTRAINT fk_tokens_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
@@ -345,7 +398,7 @@ CREATE TABLE settings (
 
 ### 6.5 접근 판단
 
-목록, 상세, 파일, 중복 주소 확인, 즐겨찾기, 조회 알림, 의견은 모두 `access.py`의 같은 조건을 씁니다. 라우터에서 공개 범위를 따로 비교하지 않습니다.
+목록, 상세, 파일, 변경 이력, 중복 주소 확인, 즐겨찾기, 조회 알림, 의견은 모두 `access.py`의 같은 조건을 씁니다. 라우터에서 공개 범위를 따로 비교하지 않습니다.
 
 | 보는 사람 | 볼 수 있는 프로그램 |
 |---|---|
@@ -356,6 +409,10 @@ CREATE TABLE settings (
 볼 수 없으면 `404`, 볼 수는 있지만 고칠 권한이 없으면 `403`입니다. 즐겨찾기 해제만 예외로, 볼 수 없거나 없는 프로그램이어도 `204`로 같습니다.
 
 통계는 소유자와 관리자만 봅니다(`can_see_stats`).
+
+변경 이력과 이전 버전의 파일은 프로그램과 똑같이 보입니다. 비공개로 바꾸면 알고 있던 이전 파일의 주소도 `404`입니다. 버전은 그 프로그램의 것만 찾습니다(`find_program_version`). 다음에 파일이 지워질 버전은 고칠 수 있는 사람에게만 줍니다.
+
+저장소 확인과 접속 점검의 상태는 소유자와 관리자만 봅니다(`can_see_checks`). 저장소 변경은 소유자만 넘길 수 있고(`can_dismiss_repository_change`), 사내 주소의 점검은 관리자만 허용합니다. 목록의 `attention` 조건은 고칠 수 있는 프로그램으로 먼저 좁혀(`editable_by`), 숨긴 상태를 목록의 개수로 알아낼 수 없게 합니다.
 
 의견은 프로그램을 볼 수 있는 사람 중 작성자, 소유자, 관리자만 봅니다(`feedback_visible_to`). 상태 변경과 답변은 소유자와 관리자, 삭제는 작성자와 관리자가 합니다. 볼 수 없게 된 프로그램의 의견은 작성자에게도 `404`이고 목록과 개수에서 빠집니다.
 
@@ -441,7 +498,7 @@ def parse_github_url(raw: str) -> tuple[str, str]:
 3. 폴더 구조에서 의존성 파일을 얕은 경로부터 최대 3개 고릅니다. 대상은 `package.json`, `pyproject.toml`, `requirements.txt`, `Cargo.toml`, `go.mod`, `pom.xml`, `build.gradle`, `build.gradle.kts`, `pubspec.yaml`, `*.csproj`입니다.
 
 - 헤더는 `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2026-03-10`, `User-Agent: program-portal`입니다. README와 파일 내용은 `application/vnd.github.raw+json`으로 받습니다.
-- 토큰은 작업을 요청한 본인의 것만 씁니다(G-7). 관리자가 회원의 프로그램을 다시 정리할 때는 관리자 본인의 토큰을 씁니다.
+- 토큰은 작업을 요청한 본인의 것만 씁니다(G-7). 관리자가 회원의 프로그램을 다시 정리할 때는 관리자 본인의 토큰을 씁니다. 저장소 변경 확인(7.7)만 예외로, 소유자가 허용했으면 요청 없이 소유자의 토큰을 씁니다.
 - 리디렉션은 `api.github.com` 안에서만 3회까지 따라갑니다. 저장소 이름이 바뀌었으면 응답의 `full_name`으로 이후 요청과 저장 주소를 바꿉니다.
 - 연결 제한 5초, 응답 제한 20초입니다. 응답 크기는 README와 의존성 파일 1MB, 폴더 구조 8MB까지 받습니다.
 - 1번을 제외한 요청이 실패하면 그 정보만 비우고 계속합니다. 호출 한도 초과와 토큰 오류는 예외로, 작업을 `failed`로 끝냅니다.
@@ -557,6 +614,25 @@ class ModelDraft(BaseModel):
 - 다시 정리에서는 달라진 항목만 '기존'과 '새 초안'으로 나란히 보여 줍니다. 처음에는 아무것도 선택하지 않으며, 고른 항목만 `PATCH`로 보냅니다(G-6).
 - 초안으로 채운 항목에는 '자동 작성' 표시를 붙여 확인을 유도합니다.
 
+### 7.7 저장소 변경 확인
+
+요구는 PRD 5.9(R-1~R-5)입니다. 알리기만 하고 초안을 만들거나 프로그램을 바꾸지 않습니다.
+
+- 프로그램마다 하루에 한 번 `GET /repos/{owner}/{repo}/commits?per_page=1`을 부릅니다. 커밋 SHA와 트리 SHA만 꺼내고 커밋 글과 이메일은 저장하거나 로그에 남기지 않습니다. `ETag`를 저장해 `If-None-Match`로 보냅니다.
+- **토큰:** `github_tokens.allow_background`가 참인 소유자의 토큰만 씁니다. 기본은 거짓입니다. 관리자의 토큰으로 대신하거나, 토큰이 틀렸을 때 토큰 없이 다시 시도하지 않습니다. 허용하지 않은 비공개 저장소는 GitHub에 묻지 않고 `TOKEN_NOT_ALLOWED`로 둡니다. 허용을 켜면 그 회원의 저장소를 바로 다시 확인합니다.
+- **한도:** 토큰 없는 확인은 시간당 20회까지입니다(`304`도 셈). 한도를 넘으면 `retry_at`까지 같은 토큰을 멈춥니다.
+- **기준 커밋:** 작업이 읽은 커밋을 `import_jobs.head_sha`에 적고, 그 작업을 적용하면 기준으로 삼습니다. 작업을 만든 뒤에 알아차린 다른 커밋이 있으면 기준과 알림을 그대로 둡니다. 직접 입력한 주소와 이미 있던 프로그램은 첫 확인 때의 커밋이 기준이므로, 업데이트한 직후에 알림이 쏟아지지 않습니다.
+- 최신 커밋이 기준과 다르면 `changed`입니다. 넘기기는 화면에 보인 `changed_at`이 지금 값과 같을 때만 기준을 바꿉니다.
+
+### 7.8 주기 확인의 실행
+
+저장소 변경 확인(7.7)과 접속 점검(8.6)은 앱이 시작할 때 만드는 데몬 스레드에서 합니다. 새 서비스나 예약 작업은 없습니다.
+
+- 다음 시각을 DB의 `next_check_at`에 두고 60초마다 때가 된 것을 고릅니다. 요청하기 전에 다음 시각을 미뤄 적으므로, 처리하다 멈춰도 같은 주소를 되풀이해 부르지 않습니다.
+- 사이트는 동시에 4개, GitHub는 하나씩 처리합니다. 외부 응답을 기다리는 동안 DB 연결을 잡지 않습니다.
+- 결과는 확인한 주소가 지금 주소와 같을 때만 적습니다. `programs`의 행과 `updated_at`은 바꾸지 않습니다.
+- `BACKGROUND_CHECKS=false`면 둘 다 돌지 않고 상태는 `off`입니다.
+
 ## 8. API
 
 ### 8.1 공통 규칙
@@ -607,6 +683,7 @@ GitHub와 ModelDock 오류는 HTTP 오류가 아니라 작업의 `error_code`로
 | `tag` | 여러 번 쓸 수 있고, 모두 가진 프로그램만 |
 | `owner_id` | 관리자 화면에서 사용 |
 | `sort` | `updated`(기본), `name` |
+| `attention` | `repository_changed`, `site_down`, `site_blocked` 중 하나. 고칠 수 있는 프로그램만 나옴 |
 
 500개 규모에서는 `LIKE` 검색으로 충분하므로 전문 검색 색인은 두지 않습니다.
 
@@ -692,6 +769,32 @@ GitHub와 ModelDock 오류는 HTTP 오류가 아니라 작업의 `error_code`로
 - 응답에는 작성자의 이름만 있고 회원 ID와 이메일은 없습니다. 화면은 `can_respond`, `can_delete`로 버튼을 정합니다.
 - 본문과 답변은 로그에 남기지 않습니다.
 
+### 8.5 버전
+
+요구는 PRD 5.8(V-1~V-4)입니다.
+
+- `program_versions`에서 `seq`가 가장 큰 것이 지금 버전입니다. 새 버전을 만든 적이 없으면 기록이 없고, 설치 파일의 `version_id`는 `NULL`입니다. 처음 만들 때 지금 이름과 파일을 이전 버전으로 먼저 기록합니다. 보낸 이름이 지금 이름과 같으면 새 버전이 아니라 지금 버전의 첫 기록입니다.
+- `POST /api/programs/{id}/versions`는 `version`, `notes`, `expected_updated_at`을 받습니다. 회원, 프로그램 순으로 잠그고 기록, 이름 변경, 오래된 파일 지우기를 한 트랜잭션에서 합니다. 디스크는 건드리지 않으므로 실패하면 파일도 그대로입니다. `EDIT_CONFLICT`를 겹친 이름보다 먼저 확인해, 두 번 누른 요청은 충돌로 답합니다.
+- 이름이 같은지는 DB의 정렬 규칙(`ux_versions_name`)이 정합니다. 대소문자와 전각·반각은 구분하지 않습니다.
+- `PATCH /api/programs/{id}`의 `version`은 지금 버전의 이름만 고칩니다. 기록이 있으면 비울 수 없습니다. `PATCH .../versions/{version_id}`로 지금 버전의 이름을 고치면 `programs.version`과 `updated_at`도 바뀝니다. 다른 경우에는 `updated_at`이 그대로입니다.
+- 상세의 `installers`는 지금 버전의 파일만입니다. `version_count`, `previous_installer_count`, 고칠 수 있는 사람에게만 주는 `next_removed_version`이 있습니다.
+- 버전 기록을 지우는 API는 없습니다.
+
+### 8.6 웹사이트 접속 점검
+
+요구는 PRD 5.10(W-1~W-5)입니다. 종류가 웹사이트이고 상태가 '운영 중'이며 소유자가 활성인 프로그램만 점검합니다.
+
+- 10분마다 점검합니다. 실패하면 2분 뒤에 다시 하고, 3번 이어서 실패하면 `down`, 한 번 성공하면 `up`입니다. 접속 실패, 10초 초과, 인증서 오류, `404`, `410`, `5xx`가 실패이고 `401`, `403`, `3xx`는 정상입니다.
+- 한 차례에 공인 주소를 3개 이상 점검했는데 모두 DNS나 연결 단계에서 실패하면 포털의 인터넷이 끊긴 것으로 보고 결과를 버립니다.
+
+회원이 넣은 주소로 서버가 직접 요청하므로 다음을 지킵니다(SSRF).
+
+- 이름을 한 번만 찾고, 나온 IP를 모두 검사한 뒤 검사한 IP로 직접 연결합니다. `Host`, SNI, 인증서 확인에는 원래 이름을 씁니다.
+- 링크 로컬, 멀티캐스트, `0.0.0.0`, `::`, 브로드캐스트는 관리자도 허용할 수 없습니다. 사설, 루프백, `100.64.0.0/10`, `fc00::/7`과 그 밖에 공인이 아닌 주소는 관리자가 허용한 주소와 IP만 점검합니다. IPv6 안에 든 IPv4는 꺼내서 다시 분류합니다. `is_global`만으로 판단하지 않습니다.
+- 포트는 80, 443, 1024 이상만 받습니다. `GET`으로 보내고 응답 헤더까지만 읽으며 리디렉션은 따라가지 않습니다. 쿠키, 인증 헤더, 환경의 프록시를 쓰지 않습니다.
+- 허용은 저장된 주소가 글자까지 같고 허용한 IP가 결과에 있을 때만 유효합니다. 사내 IP는 관리자에게만 줍니다.
+- 주소, IP, 응답 헤더는 로그에 남기지 않습니다.
+
 ## 9. 파일
 
 ### 9.1 올리기
@@ -702,7 +805,7 @@ GitHub와 ModelDock 오류는 HTTP 오류가 아니라 작업의 `error_code`로
 2. `DATA_DIR`의 `tmp/`에 쓰면서 크기와 SHA-256을 계산한다. 한도를 넘으면 바로 멈추고 지운다.
 3. 실제 형식을 검사한다.
 4. 임의 이름으로 `files/`에 옮긴다.
-5. 회원 행을 잠그고 용량 합계를 다시 확인하고 `program_files`에 기록한다. 실패하면 파일을 지운다.
+5. 회원 행을 잠그고 용량 합계를 다시 확인하고 `program_files`에 기록한다. 설치 파일은 이때의 지금 버전에 붙는다. 실패하면 파일을 지운다.
 
 | 종류 | 허용 | 처리 |
 |---|---|---|
@@ -711,12 +814,15 @@ GitHub와 ModelDock 오류는 HTTP 오류가 아니라 작업의 `error_code`로
 
 프로그램을 먼저 저장해야 파일을 올릴 수 있습니다. 등록 화면은 저장 후 파일을 차례로 올리며, 파일이 실패해도 프로그램은 남고 그 파일만 다시 올릴 수 있습니다. 악성 코드 검사는 첫 버전에 없으므로 다운로드 버튼 옆에 등록자 이름과 SHA-256을 보여 줍니다.
 
+설치 파일 10개 한도는 버전마다 셉니다. 회원 용량에는 이전 버전의 파일도 들어갑니다.
+
 ### 9.2 내려받기와 삭제
 
 - `GET /api/files/{id}`는 프로그램의 공개 범위를 확인한 뒤 보냅니다. `DATA_DIR`은 웹에 직접 노출하지 않습니다.
 - 모든 응답에 `X-Content-Type-Options: nosniff`와 `Cache-Control: private, no-cache`를 붙입니다. 설치 파일은 `application/octet-stream`과 `Content-Disposition: attachment`로 보내며, 이어받기(Range)를 지원합니다.
 - 설치 파일은 보내기 전에 다운로드 수를 셉니다(8.2). 이미지와 `304`는 세지 않습니다.
 - 파일이나 프로그램을 지우면 같은 트랜잭션에서 `deleted_files`에 기록하고, 실제 파일은 24시간 뒤에 지웁니다. 백업 도중 파일이 사라지는 일을 막습니다. 회원 용량에서는 바로 빠집니다.
+- 설치 파일은 지금 버전을 포함해 최근 5개 버전의 것만 보관합니다. 여섯 번째 버전을 만들면 가장 오래된 버전의 파일을 위와 같은 방법으로 지우고 `files_removed_at`을 적습니다. 파일이 없는 버전도 세며, 글은 남습니다. 지운 파일은 그 전의 백업에만 있습니다.
 - 하루에 한 번 24시간이 지난 `tmp/` 파일과 `deleted_files` 대상을 정리합니다.
 
 ## 10. 프런트엔드
@@ -736,8 +842,8 @@ GitHub와 ModelDock 오류는 HTTP 오류가 아니라 작업의 `error_code`로
 | 다른 회원의 비공개 정보 열람 | 6.5의 조건 하나로 판단, 404 응답, 권한 표 전체를 자동 시험 |
 | README와 모델 출력의 스크립트 | `SafeMarkdown`, CSP |
 | README의 지시로 모델을 속임 | 자료 구분, 도구 없음, 정해진 형식만 저장, 사용자가 확인 후 저장 |
-| 서버를 이용한 내부망 요청(SSRF) | GitHub 주소는 새로 조립(7.2), ModelDock 주소는 관리자만 설정 |
-| 비공개 코드 유출 | 본인 토큰만 사용, 전송 전 동의, 공개 범위 확인, 원문 저장 안 함 |
+| 서버를 이용한 내부망 요청(SSRF) | GitHub 주소는 새로 조립(7.2), ModelDock 주소는 관리자만 설정, 접속 점검은 검사한 공인 IP나 관리자가 허용한 사내 IP로만 연결(8.6) |
+| 비공개 코드 유출 | 본인 토큰만 사용(요청 없이 쓰는 것은 허용한 회원의 저장소 확인만), 전송 전 동의, 공개 범위 확인, 원문 저장 안 함 |
 | 키와 토큰 유출 | 암호화 저장, 응답에 끝 4자리만, 로그 제외 |
 | 악성 파일 | 형식 검사, 이미지 다시 저장, 설치 파일은 다운로드만 |
 
@@ -775,7 +881,7 @@ Docker를 쓰지 않고 Windows 서버 한 대에 직접 설치합니다. `deplo
 - **이미 있는 MariaDB:** 쓰지도 건드리지도 않습니다. 전용 인스턴스는 폴더와 포트가 다릅니다. root는 이 서버에서만 접속할 수 있고 앱에는 root 비밀번호를 주지 않습니다.
 - **시작:** `app.serve`가 `portal.env`를 읽고 `alembic upgrade head`를 실행한 뒤 Uvicorn을 작업자 1개로 띄웁니다. `COOKIE_SECURE=true`와 `FORWARDED_ALLOW_IPS=127.0.0.1`은 코드가 고정합니다. 앱은 이 서버의 Caddy가 보낸 `X-Forwarded-For`만 믿고, Caddy는 클라이언트가 보낸 값을 버립니다.
 - **재시작:** 비정상으로 끝나면 Windows가 5초, 10초, 그 뒤로는 1분 뒤에 다시 시작합니다. 서버를 켜면 자동으로 시작합니다.
-- **종료:** WinSW가 Ctrl+C를 보내고 30초까지 기다립니다. 앱은 진행 중인 요청을 10초까지 기다린 뒤 자동 정리, 파일 정리, 메일을 차례로 5초까지 기다립니다. Windows를 끌 때는 운영체제가 더 짧게 기다릴 수 있습니다. 이때 중단된 자동 정리는 다음에 시작할 때 `INTERRUPTED`가 됩니다.
+- **종료:** WinSW가 Ctrl+C를 보내고 30초까지 기다립니다. 앱은 진행 중인 요청을 10초까지 기다린 뒤 자동 정리, 파일 정리, 메일을 차례로 5초까지, 주기 확인(7.8)을 합쳐서 2초까지 기다립니다. 중단된 확인은 결과를 버립니다. Windows를 끌 때는 운영체제가 더 짧게 기다릴 수 있습니다. 이때 중단된 자동 정리는 다음에 시작할 때 `INTERRUPTED`가 됩니다.
 - **HTTPS:** HSTS는 Caddy가, CSP는 앱이 붙입니다. 운영 장소와 외부 접속 여부(Q-3)에 따라 `PUBLIC_ORIGIN`과 `CADDY_TLS`를 바꿉니다. Caddy는 루트 인증서를 서버의 신뢰 저장소에 넣지 않습니다.
 - **업데이트:** `update.ps1`은 내려받기, 빌드, `portal.env` 검사를 끝낸 뒤에 앱을 멈추고 바꿉니다. 그 전에 실패하면 쓰던 버전이 그대로 돕니다. 설치와 업데이트는 마지막에 HTTPS로 접속해 인증서와 응답을 확인합니다. `portal.env`를 고친 뒤에도 실행합니다. MariaDB의 버전은 바꾸지 않습니다.
 - **제거와 재설치:** `uninstall.ps1`은 DB, 파일, 설정, 인증서를 남기고, 다시 설치하면 이어서 씁니다. 재설치는 남은 프로그램을 쓰지 않고 모두 새로 받습니다. `-DeleteData`는 확인을 받은 뒤 모두 지웁니다.
@@ -796,6 +902,7 @@ Docker를 쓰지 않고 Windows 서버 한 대에 직접 설치합니다. `deplo
 | `FORWARDED_ALLOW_IPS` | | 믿을 프록시(Caddy) IP. 없으면 모든 사용자가 한 IP로 세어지므로 운영에서는 설정 |
 | `MAX_IMAGE_BYTES`, `MAX_INSTALLER_BYTES` | | 기본 10MB, 500MB |
 | `IMPORT_WORKERS` | | 기본 2 |
+| `BACKGROUND_CHECKS` | | 기본 `true`. `false`면 저장소 변경 확인과 웹사이트 접속 점검을 하지 않음. 개발 환경에서는 끔 |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | | 없으면 관리자 링크 방식(U-5) |
 
 운영에서는 `install.ps1`이 `.env.example`로 `C:\Portal\config\portal.env`를 만들고 필수 값과 `DB_*`, `DATA_DIR`을 채웁니다. `COOKIE_SECURE`와 `FORWARDED_ALLOW_IPS`는 `app.serve`가 고정하므로 이 파일의 값은 쓰이지 않습니다.
@@ -806,7 +913,7 @@ Docker를 쓰지 않고 Windows 서버 한 대에 직접 설치합니다. `deplo
 
 ### 12.3 백업과 복원
 
-- `deploy/windows/backup.ps1 <경로>`: `<경로>\portal-날짜-시각` 폴더에 `mariadb-dump --single-transaction`으로 DB를 먼저 내려받고, `app.cli backup-files`로 `files/` 전체를 복사합니다. 삭제한 파일도 24시간 남아 있으므로, 파일 복사가 24시간 안에 끝나면 덤프에 있는 파일이 빠지지 않습니다. 서비스를 멈추지 않아도 됩니다. 앱과 Alembic의 버전을 `backup.json`에 남기고, `db.sql`과 파일 목록의 SHA-256도 함께 적습니다. 백업 폴더와 그 상위 폴더는 관리자와 SYSTEM만 고칠 수 있어야 하며, 다른 계정이 고칠 수 있거나 링크면 멈춥니다. 끝까지 만들기 전에는 이름이 `.partial`로 끝납니다. 서버에 이미 없거나 깨진 파일이 있으면 나머지를 백업한 뒤 오류로 끝납니다.
+- `deploy/windows/backup.ps1 <경로>`: `<경로>\portal-날짜-시각` 폴더에 `mariadb-dump --single-transaction`으로 DB를 먼저 내려받고, `app.cli backup-files`로 `files/` 전체를 복사합니다. 삭제한 파일도 24시간 남아 있으므로, 파일 복사가 24시간 안에 끝나면 덤프에 있는 파일이 빠지지 않습니다. 서비스를 멈추지 않아도 됩니다. 이전 버전의 설치 파일도 백업마다 들어가므로 백업 디스크는 `파일 합계 × 보관하는 백업 수`만큼 준비합니다. 앱과 Alembic의 버전을 `backup.json`에 남기고, `db.sql`과 파일 목록의 SHA-256도 함께 적습니다. 백업 폴더와 그 상위 폴더는 관리자와 SYSTEM만 고칠 수 있어야 하며, 다른 계정이 고칠 수 있거나 링크면 멈춥니다. 끝까지 만들기 전에는 이름이 `.partial`로 끝납니다. 서버에 이미 없거나 깨진 파일이 있으면 나머지를 백업한 뒤 오류로 끝납니다.
 - `deploy/windows/restore.ps1 <경로>`: 앱을 멈추고 빈 데이터베이스와 빈 파일 폴더에 복원합니다. 회원이나 올린 파일이 있거나, 백업이 설치된 앱보다 새 버전이거나, 백업한 뒤에 바뀐 `db.sql`이나 파일이 있으면 아무것도 바꾸지 않고 중단합니다. 세션과 재설정 링크를 비우고 끝나지 않은 자동 정리를 `INTERRUPTED`로 끝냅니다. 앱을 켜기 전에 `app.cli verify-files`가 DB의 모든 파일이 있는지와 SHA-256이 맞는지 확인합니다. SHA-256은 저장 장치의 고장과 덜 끝난 복사를 찾기 위한 것이고, 일부러 고친 백업은 막지 못합니다. 중간에 실패하면 `config\restore-unfinished`가 남고, 이 표시가 있는 동안 앱은 시작하지 않으며 `install.ps1`, `update.ps1`, `backup.ps1`도 멈춥니다. 같은 명령을 다시 실행하면 처음부터 다시 복원합니다.
 - 두 스크립트는 `install.ps1`과 `update.ps1`이 `C:\Portal\app\deploy`에 복사한 것을 씁니다. 관리자만 고칠 수 있어 SYSTEM의 예약 작업으로 실행해도 안전합니다. 앱의 DB 계정을 쓰므로 포털의 DB만 바꿀 수 있습니다.
 - DB 비밀번호는 명령 인자로 넘기지 않습니다. 다른 프로세스 목록에 보일 수 있기 때문입니다.
@@ -856,6 +963,7 @@ Docker를 쓰지 않고 Windows 서버 한 대에 직접 설치합니다. `deplo
 | 작업 상태 `awaiting_consent`, `partial`, `cancelled` | 동의 대기, ModelDock 실패, 취소 구분 |
 | `GET /api/health` | 배포 상태 확인 |
 | `GET /api/programs`의 `owner_id` | 관리자 화면의 회원별 조회 |
+| `program_files.version_id`, `program_versions.files_removed_at` | 파일이 붙은 버전, 보관 한도로 지웠다는 표시 |
 
 ## 16. 개발 전에 확인할 것
 

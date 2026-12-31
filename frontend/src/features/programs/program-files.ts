@@ -79,6 +79,9 @@ export function useProgramFiles({ memberId, storage, program }: Options) {
   const filesRef = useRef<ProgramFiles>(program ?? noFiles);
   const [files, setFilesState] = useState(filesRef.current);
   const uploadsRef = useRef<Upload[]>([]);
+  const [previousInstallers, setPreviousInstallers] = useState(
+    program?.previous_installer_count ?? 0,
+  );
   const [uploads, setUploadsState] = useState<Upload[]>([]);
   const [announcement, setAnnouncement] = useState("");
 
@@ -149,6 +152,7 @@ export function useProgramFiles({ memberId, storage, program }: Options) {
     // 그 뒤에 다시 부른 것이 있으면 이 내용은 옛것일 수 있다.
     if (order === refreshes.current) {
       setFiles(latest);
+      setPreviousInstallers(latest.previous_installer_count);
       storeSavedProgram(queryClient, memberId, latest);
     }
     return latest;
@@ -401,6 +405,8 @@ export function useProgramFiles({ memberId, storage, program }: Options) {
 
   return {
     files,
+    /** 이전 버전에 남아 있는 설치 파일의 수 */
+    previousInstallers,
     uploads,
     announcement,
     /** 그리는 중이 아닐 때도 최신 값이다. */

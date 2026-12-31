@@ -33,8 +33,10 @@ from app.models import (
     Visibility,
     utcnow,
 )
+from app.services.files import has_installer
 from app.services.github import parse_github_url
 from app.services.usage import Usage, read_usage
+from app.services.versions import rename_current
 
 ProgramSort = Literal["updated", "name"]
 
@@ -250,6 +252,9 @@ def update_program(
             resolved["source_private"] = True
         if program.updated_at != expected_updated_at:
             raise AppError(ErrorCode.EDIT_CONFLICT)
+        if "version" in resolved and resolved["version"] != program.version:
+            # 그사이 생긴 버전 때문이면 충돌로 답해야 하므로 위의 확인보다 뒤에 한다.
+            rename_current(session, program, resolved["version"])
         if not confirm_duplicate:
             _check_duplicate(session, actor, resolved.get("github_url"), program.github_url)
         if not confirm_private_source:
@@ -298,8 +303,8 @@ def _resolve(
     if program_type == "website":
         if not merged("website_url"):
             errors["website_url"] = "웹사이트는 접속 주소가 필요합니다."
-        if current and current.type != "website" and _has_installer(session, current.id):
-            errors["type"] = "설치 파일을 먼저 삭제해 주세요."
+        if current and current.type != "website" and has_installer(session, current.id):
+            errors["type"] = "이전 버전을 포함해 설치 파일을 먼저 삭제해 주세요."
     category_id = result.get("category_id")
     if category_id and not _lock_category(session, category_id):
         errors["category_id"] = NO_CATEGORY
@@ -342,13 +347,6 @@ def _check_private_source(
     )
     if from_private or (current and current.source_private and is_wider):
         raise AppError(ErrorCode.PRIVATE_SOURCE_CONFIRM_REQUIRED)
-
-
-def _has_installer(session: Session, program_id: uuid.UUID) -> bool:
-    statement = select(ProgramFile.id).where(
-        ProgramFile.program_id == program_id, ProgramFile.kind == "installer"
-    )
-    return session.scalar(statement.limit(1)) is not None
 
 
 def _lock_category(session: Session, category_id: uuid.UUID) -> bool:

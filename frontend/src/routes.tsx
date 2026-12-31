@@ -89,6 +89,12 @@ export const routes: RouteObject[] = [
                 }),
               },
               {
+                path: "programs/:id/versions/new",
+                lazy: async () => ({
+                  Component: (await import("./pages/NewVersionPage")).NewVersionPage,
+                }),
+              },
+              {
                 Component: RequireAdmin,
                 children: [
                   {

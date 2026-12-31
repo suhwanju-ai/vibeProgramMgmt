@@ -34,14 +34,31 @@ const smallHeading = ({ children }: { children?: ReactNode }) => (
   <h6 className="text-label">{children}</h6>
 );
 
-const components: Components = {
+/** 글의 제목을 몇 단계부터 쓸지. 화면의 제목 아래에 들어가게 낮춘다. */
+type TopHeading = 3 | 4;
+
+const headings: Record<TopHeading, Components> = {
   // 화면의 h1, h2와 겹치지 않게 두 단계 낮춘다.
-  h1: ({ children }) => <h3 className="text-heading">{children}</h3>,
-  h2: ({ children }) => <h4 className="font-bold">{children}</h4>,
-  h3: ({ children }) => <h5 className="text-label">{children}</h5>,
-  h4: smallHeading,
-  h5: smallHeading,
-  h6: smallHeading,
+  3: {
+    h1: ({ children }) => <h3 className="text-heading">{children}</h3>,
+    h2: ({ children }) => <h4 className="font-bold">{children}</h4>,
+    h3: ({ children }) => <h5 className="text-label">{children}</h5>,
+    h4: smallHeading,
+    h5: smallHeading,
+    h6: smallHeading,
+  },
+  // h3까지 화면이 쓰는 곳
+  4: {
+    h1: ({ children }) => <h4 className="font-bold">{children}</h4>,
+    h2: ({ children }) => <h5 className="text-label">{children}</h5>,
+    h3: smallHeading,
+    h4: smallHeading,
+    h5: smallHeading,
+    h6: smallHeading,
+  },
+};
+
+const components: Components = {
   // 이미지만 있던 문단이 빈 간격으로 남지 않게 한다.
   p: ({ children }) => <p className="empty:hidden">{children}</p>,
   // 상대 경로는 rehype-sanitize가 막지 않으므로 여기서 막는다.
@@ -99,7 +116,7 @@ const PlainText = ({ text }: { text: string }) => (
   </>
 );
 
-function render(text: string): ReactElement | null {
+function render(text: string, topHeading: TopHeading): ReactElement | null {
   let isEmpty = true;
   const checkEmpty = () => (tree: { children: HastNode["children"] }) => {
     isEmpty = !tree.children.some(isVisible);
@@ -112,7 +129,7 @@ function render(text: string): ReactElement | null {
       skipHtml: true,
       remarkPlugins: [limitMarkdown],
       rehypePlugins: [...rehypePlugins, checkEmpty],
-      components,
+      components: { ...components, ...headings[topHeading] },
     });
   } catch {
     // 한도 말고 라이브러리의 오류여도 글 하나 때문에 화면 전체를 잃지 않게 한다.
@@ -126,17 +143,22 @@ function render(text: string): ReactElement | null {
  * 회원이 쓴 Markdown을 보여 주는 유일한 방법 (UX 스펙 3.4).
  * HTML과 이미지는 없애고, 링크는 http, https, mailto만 남긴다. 남는 것이 없으면 `null`이다.
  */
-export function useSafeMarkdown(text: string): ReactElement | null {
-  return useMemo(() => render(text), [text]);
+export function useSafeMarkdown(
+  text: string,
+  topHeading: TopHeading = 3,
+): ReactElement | null {
+  return useMemo(() => render(text, topHeading), [text, topHeading]);
 }
 
 /** 보여 줄 것이 없으면 `whenEmpty`를 대신 보여 준다. */
 export function SafeMarkdown({
   children,
   whenEmpty = null,
+  topHeading,
 }: {
   children: string;
   whenEmpty?: ReactNode;
+  topHeading?: TopHeading;
 }) {
-  return useSafeMarkdown(children) ?? whenEmpty;
+  return useSafeMarkdown(children, topHeading) ?? whenEmpty;
 }

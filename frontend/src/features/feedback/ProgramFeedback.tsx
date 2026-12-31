@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { type Ref, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Link, useLocation } from "react-router";
 
@@ -9,6 +9,7 @@ import { RegionError } from "../../components/RegionError";
 import { NoticeRegion } from "../../components/StatusNotice";
 import { useListNotice } from "../../components/use-list-notice";
 import { useSlow } from "../../components/use-slow";
+import type { FormHandle } from "../admin/SaveNotice";
 import { loginPath } from "../auth/next-path";
 import { type Me, useSession } from "../auth/session";
 import type { Program } from "../programs/program";
@@ -157,11 +158,18 @@ function SentFeedback({
 
 interface ProgramFeedbackProps {
   program: Program;
+  /** 쓰던 의견이 있는지 상세가 확인할 때 쓴다. */
+  formRef: Ref<FormHandle>;
   /** 의견을 쓰기 시작하고 마칠 때 */
   onWritingChange: (writing: boolean) => void;
 }
 
-function MemberFeedback({ me, program, onWritingChange }: ProgramFeedbackProps & { me: Me }) {
+function MemberFeedback({
+  me,
+  program,
+  formRef,
+  onWritingChange,
+}: ProgramFeedbackProps & { me: Me }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const { notice, ref, ...notices } = useListNotice(program.id);
   const focusHeading = () => headingRef.current?.focus();
@@ -185,6 +193,7 @@ function MemberFeedback({ me, program, onWritingChange }: ProgramFeedbackProps &
           <div className={`flex flex-col ${notice ? "gap-4" : ""}`}>
             <NoticeRegion notice={notice} ref={ref} />
             <FeedbackForm
+              ref={formRef}
               memberId={me.id}
               programId={program.id}
               onOpenChange={(open) => {

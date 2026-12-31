@@ -39,12 +39,14 @@ import { CategorySelect } from "./CategorySelect";
 import { ConflictAlert } from "./ConflictAlert";
 import { DuplicateAlert } from "./DuplicateAlert";
 import { checkFiles, formatBytes, type PickedFile } from "./file-rules";
+import { type FormLoss, FormLeaveDialog } from "./FormLeaveDialog";
 import { FormChecklist } from "./FormChecklist";
 import { FileManager } from "./FileManager";
 import { FilePicker } from "./FilePicker";
 import { ItemsField } from "./ItemsField";
 import {
   createProgram,
+  DELETE_INSTALLERS_FIRST,
   describeLostProgram,
   fetchProgram,
   type FileKind,
@@ -62,6 +64,7 @@ import {
   stores,
   typeNames,
   updateProgram,
+  versionHistoryState,
   visibilities,
   type Visibility,
   visibilityNames,
@@ -81,6 +84,7 @@ import {
   isEdited,
   keepLaterEdits,
   limits,
+  type ProgramFormContext,
   type ProgramFormValues,
   programResolver,
   rebaseValues,
@@ -200,8 +204,11 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
   /** 방금 등록했고 파일을 올리는 중인 프로그램 */
   const [created, setCreated] = useState<Program>();
 
-  const form = useForm<ProgramFormValues>({
+  const form = useForm<ProgramFormValues, ProgramFormContext>({
     resolver: programResolver,
+    context: {
+      requiresVersion: base !== undefined && base.version_count > 0 && base.version !== null,
+    },
     defaultValues: draft?.values ?? toFormValues(base),
     // 묶음과 항목 입력까지 화면 순서로 찾으려고 직접 옮긴다.
     shouldFocusError: false,
@@ -220,6 +227,7 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
   const { errors, submitCount } = form.formState;
   const type = useWatch({ control, name: "type" });
   const supportedOs = useWatch({ control, name: "supported_os" });
+  const visibility = useWatch({ control, name: "visibility" });
 
   const formRef = useRef<HTMLFormElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -236,7 +244,7 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
   /** 응답을 기다리는 수정이 바꿀 항목. 기다리는 중에 화면을 떠나도 남긴다. */
   const inFlight = useRef<FieldKey[]>([]);
   /** 화면을 옮기려다 막힌 순간에 잃을 것. 묻는 동안 올리기가 끝나도 물은 글을 그대로 둔다. */
-  const leaveLoses = useRef({ uploads: false, input: false });
+  const leaveLoses = useRef<FormLoss>({ uploads: false, input: false });
 
   const mutation = useMutation({
     mutationFn: async (request: SaveRequest): Promise<Program> => {
@@ -369,9 +377,11 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
   const picksInstallers = checkedPicks.some(
     ({ kind, problem }) => kind === "installer" && !problem,
   );
-  /** 설치 파일을 먼저 지워야 웹사이트로 바꿀 수 있다. */
+  const hasInstallers = fileControl.files.installers.length > 0;
+  const { previousInstallers } = fileControl;
+  /** 이전 버전의 것까지 설치 파일을 먼저 지워야 웹사이트로 바꿀 수 있다. */
   const mustDeleteInstallers =
-    base !== undefined && type === "website" && fileControl.files.installers.length > 0;
+    base !== undefined && type === "website" && (hasInstallers || previousInstallers > 0);
 
   function pickFiles(kind: FileKind, files: File[]) {
     setPicks((current) => [
@@ -597,21 +607,25 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
     </a>
   );
 
+  const versionsLink = (label: string) =>
+    base && (
+      <Link
+        to={`/programs/${base.id}`}
+        state={versionHistoryState}
+        className={textLinkClass}
+      >
+        {label}
+      </Link>
+    );
+
   const leaveDialog = blocker.state === "blocked" && (
-    <ConfirmDialog
-      title={leaveLoses.current.uploads ? "파일을 올리는 중입니다" : "저장하지 않고 나갈까요?"}
-      description={
-        leaveLoses.current.uploads
-          ? `나가면 올리던 파일과 남은 파일은 올라가지 않습니다.${leaveLoses.current.input ? " 입력한 내용도 사라집니다." : ""}`
-          : "입력한 내용이 사라집니다."
-      }
-      cancelLabel={leaveLoses.current.uploads ? "계속 올리기" : "계속 작성"}
-      confirmLabel="나가기"
-      onConfirm={() => {
+    <FormLeaveDialog
+      loses={leaveLoses.current}
+      onLeave={() => {
         fileControl.stopAll();
         blocker.proceed();
       }}
-      onCancel={() => blocker.reset()}
+      onStay={() => blocker.reset()}
     />
   );
 
@@ -749,7 +763,7 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
                   row
                   autoFilled={isAutoFilled("type")}
                   error={
-                    mustDeleteInstallers ? "설치 파일을 먼저 삭제해 주세요." : errors.type?.message
+                    mustDeleteInstallers ? DELETE_INSTALLERS_FIRST : errors.type?.message
                   }
                 >
                   {programTypes.map((value) => (
@@ -763,7 +777,13 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
                     />
                   ))}
                 </FieldGroup>
-                {mustDeleteInstallers && <div>{filesLink}</div>}
+                {mustDeleteInstallers && (
+                  <div className="flex flex-wrap gap-x-4">
+                    {hasInstallers && filesLink}
+                    {previousInstallers > 0 &&
+                      versionsLink(`변경 이력에서 ${previousInstallers}개 지우기`)}
+                  </div>
+                )}
                 <DroppedFields
                   control={control}
                   base={base}
@@ -816,32 +836,37 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
                   )}
                 />
               </div>
-              <FieldGroup
-                legend="공개 범위"
-                required
-                radio
-                row
-                help="관리자는 운영을 위해 비공개 프로그램도 볼 수 있습니다."
-                error={errors.visibility?.message}
-                note={
-                  importer.readSourceJob()?.isPrivate
-                    ? "비공개 저장소에서 정리한 내용이 들어 있습니다. 공개하기 전에 확인해 주세요."
-                    : undefined
-                }
-              >
-                {visibilities.map((value) => (
-                  <Choice
-                    key={value}
-                    type="radio"
-                    value={value}
-                    label={visibilityNames[value]}
-                    help={visibilityHelp[value]}
-                    {...register("visibility")}
-                    // 보낸 뒤에 바꾼 선택은 저장되지 않으므로 막는다.
-                    disabled={pending}
-                  />
-                ))}
-              </FieldGroup>
+              <div>
+                <FieldGroup
+                  legend="공개 범위"
+                  required
+                  radio
+                  row
+                  help="관리자는 운영을 위해 비공개 프로그램도 볼 수 있습니다."
+                  error={errors.visibility?.message}
+                  note={
+                    importer.readSourceJob()?.isPrivate
+                      ? "비공개 저장소에서 정리한 내용이 들어 있습니다. 공개하기 전에 확인해 주세요."
+                      : undefined
+                  }
+                >
+                  {visibilities.map((value) => (
+                    <Choice
+                      key={value}
+                      type="radio"
+                      value={value}
+                      label={visibilityNames[value]}
+                      help={visibilityHelp[value]}
+                      {...register("visibility")}
+                      // 보낸 뒤에 바꾼 선택은 저장되지 않으므로 막는다.
+                      disabled={pending}
+                    />
+                  ))}
+                </FieldGroup>
+                <p role="status" className="mt-2 text-caption text-warning empty:hidden">
+                  {describeWiderVersions(base, visibility, previousInstallers)}
+                </p>
+              </div>
             </Panel>
 
             {type === "" ? (
@@ -941,13 +966,24 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
                 />
               </div>
               <div className="grid items-start gap-5 md:grid-cols-2">
-                <TextField
-                  label="버전"
-                  help="예: 1.2.0"
-                  error={errors.version?.message}
-                  autoFilled={isAutoFilled("version")}
-                  {...register("version")}
-                />
+                <div>
+                  <TextField
+                    label="버전"
+                    help={
+                      base
+                        ? "지금 버전의 이름만 고칩니다. 새로 낼 때는 새 버전을 만들어 주세요."
+                        : "예: 1.2.0"
+                    }
+                    error={errors.version?.message}
+                    autoFilled={isAutoFilled("version")}
+                    {...register("version")}
+                  />
+                  {base && (
+                    <Link to={`/programs/${base.id}/versions/new`} className={textLinkClass}>
+                      새 버전 만들기
+                    </Link>
+                  )}
+                </div>
                 {base && githubField}
               </div>
             </Panel>
@@ -973,6 +1009,8 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
                 savedType={base.type}
                 selectedType={type}
                 control={fileControl}
+                version={base.version}
+                previousFilesLink={versionsLink("이전 버전의 파일 지우기")}
                 onInstallersCleared={() => clearErrors("type")}
                 headingRef={filesHeadingRef}
               />
@@ -1025,7 +1063,12 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
       {privateQuestion && (
         <ConfirmDialog
           title="비공개 저장소의 내용을 공개할까요?"
-          description={`이 프로그램에는 비공개 저장소에서 정리한 내용이 들어 있습니다. ${base ? "저장하면" : "등록하면"} ${privateQuestion.values.visibility === "public" ? "로그인하지 않은 사람도" : "로그인한 회원이"} 저장소 주소와 정리한 내용을 볼 수 있습니다.`}
+          description={[
+            `이 프로그램에는 비공개 저장소에서 정리한 내용이 들어 있습니다. ${base ? "저장하면" : "등록하면"} ${privateQuestion.values.visibility === "public" ? "로그인하지 않은 사람도" : "로그인한 회원이"} 저장소 주소와 정리한 내용을 볼 수 있습니다.`,
+            describeWiderVersions(base, privateQuestion.values.visibility, previousInstallers),
+          ]
+            .filter(Boolean)
+            .join(" ")}
           confirmLabel={base ? "확인하고 저장" : "확인하고 등록"}
           onConfirm={() => confirmPrivateSource(privateQuestion)}
           onCancel={cancelPrivateSource}
@@ -1034,6 +1077,20 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
       {leaveDialog}
     </div>
   );
+}
+
+/** 저장된 것보다 넓게 공개하면 이전 버전도 함께 보이게 됨을 알린다. */
+function describeWiderVersions(
+  base: Program | undefined,
+  visibility: Visibility,
+  previousInstallers: number,
+): string | undefined {
+  if (!base || base.version_count < 2) return undefined;
+  // 좁은 것부터 놓여 있다.
+  if (visibilities.indexOf(visibility) <= visibilities.indexOf(base.visibility)) return undefined;
+  return previousInstallers > 0
+    ? `이전 버전의 변경 내용과 설치 파일 ${previousInstallers}개도 함께 보이게 됩니다.`
+    : "이전 버전의 변경 내용도 함께 보이게 됩니다.";
 }
 
 /** 초안의 작업을 가리키는 입력란이 없으므로 그 문구를 양식 위 알림에 보여 준다. */

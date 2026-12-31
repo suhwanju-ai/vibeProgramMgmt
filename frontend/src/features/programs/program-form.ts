@@ -280,13 +280,34 @@ const fieldSchemas = {
     ),
 } satisfies Record<FieldKey, z.ZodType>;
 
+/** 양식의 바깥에서 정해지는 검사 규칙 */
+export interface ProgramFormContext {
+  /** 버전 기록이 있으면 지금 버전의 이름을 비울 수 없다 (6단계 API 계약 4.4). */
+  requiresVersion: boolean;
+}
+
+const requiredVersion = z
+  .string("버전을 입력해 주세요.")
+  .check(maxCharacters(limits.version));
+
 /** 종류에 맞는 항목만 검사한다. 보낼 값은 `inputFor`로 따로 만든다. */
-export const programResolver: Resolver<ProgramFormValues> = (values, context, options) => {
+export const programResolver: Resolver<ProgramFormValues, ProgramFormContext> = (
+  values,
+  context,
+  options,
+) => {
+  const schemas = {
+    ...fieldSchemas,
+    ...(context?.requiresVersion && { version: requiredVersion }),
+  };
   const schema = z.object(
-    Object.fromEntries(fieldsOf(values.type).map((key) => [key, fieldSchemas[key]])),
+    Object.fromEntries(fieldsOf(values.type).map((key) => [key, schemas[key]])),
   );
   const cleaned = { ...cleanValues(values), features: values.features };
-  const resolve = zodResolver(schema) as unknown as Resolver<ProgramFormValues>;
+  const resolve = zodResolver(schema) as unknown as Resolver<
+    ProgramFormValues,
+    ProgramFormContext
+  >;
   return resolve(cleaned as unknown as ProgramFormValues, context, options);
 };
 

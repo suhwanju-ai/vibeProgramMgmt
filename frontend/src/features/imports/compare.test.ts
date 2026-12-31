@@ -110,9 +110,9 @@ describe("비교할 항목", () => {
     const website = job({ type: "website", website_url: "https://example.com" });
     expect(findTypeBlock(saved, website)).toBeUndefined();
     const installer = { id: "f", kind: "installer" } as Program["installers"][number];
-    expect(findTypeBlock({ ...saved, installers: [installer] }, website)).toBe(
-      "설치 파일을 먼저 삭제해 주세요.",
-    );
+    const message = "이전 버전을 포함해 설치 파일을 먼저 삭제해 주세요.";
+    expect(findTypeBlock({ ...saved, installers: [installer] }, website)).toBe(message);
+    expect(findTypeBlock({ ...saved, previous_installer_count: 1 }, website)).toBe(message);
     expect(findTypeBlock(saved, job({ type: "app" }))).toBeUndefined();
   });
 });

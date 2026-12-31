@@ -1,4 +1,4 @@
-import type { Program, ProgramInput } from "../programs/program";
+import { DELETE_INSTALLERS_FIRST, type Program, type ProgramInput } from "../programs/program";
 import {
   cleanValues,
   differentKeys,
@@ -72,7 +72,9 @@ export function findTypeBlock(program: Program, source: CompareSource): string |
     return "접속 주소가 지워지므로 여기서는 종류를 바꿀 수 없습니다.";
   }
   if (draft.type !== "website" || program.type === "website") return undefined;
-  if (program.installers.length > 0) return "설치 파일을 먼저 삭제해 주세요.";
+  if (program.installers.length + program.previous_installer_count > 0) {
+    return DELETE_INSTALLERS_FIRST;
+  }
   if (!program.website_url && !draft.website_url) {
     return "접속 주소가 없어 여기서는 웹사이트로 바꿀 수 없습니다.";
   }
@@ -117,6 +119,10 @@ export function findChangedRows(before: Program, after: Program): CompareKey[] {
   const keys: FieldKey[] = differentKeys(toFormValues(before), toFormValues(after));
   return compareKeys.filter((key) => keys.includes(key));
 }
+
+/** 버전을 고르면 이름만 고칠지 새 버전으로 남길지 물어야 하는지. 나눌 것이 없으면 이름만 채운다. */
+export const needsVersionMode = (program: Program) =>
+  program.version !== null || program.installers.length > 0 || program.version_count > 0;
 
 /** 웹사이트로 바꾸는데 접속 주소를 고르지 않았는지 */
 export const needsWebsiteUrl = (program: Program, source: CompareSource, selected: Selection) =>

@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type Ref, useRef, useState } from "react";
+import { type ReactNode, type Ref, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { isNotFound, isOutcomeUnknown } from "../../api/errors";
@@ -43,6 +43,10 @@ interface FileManagerProps {
   savedType: ProgramType;
   selectedType: ProgramType | "";
   control: ProgramFilesControl;
+  /** 저장된 지금 버전의 이름 */
+  version: string | null;
+  /** 이전 버전의 파일을 지우러 가는 링크 */
+  previousFilesLink: ReactNode;
   /** 마지막 설치 파일을 지웠을 때 */
   onInstallersCleared: () => void;
   headingRef: Ref<HTMLHeadingElement>;
@@ -56,6 +60,8 @@ export function FileManager({
   savedType,
   selectedType,
   control,
+  version,
+  previousFilesLink,
   onInstallersCleared,
   headingRef,
 }: FileManagerProps) {
@@ -118,6 +124,22 @@ export function FileManager({
             ? "종류를 저장한 뒤 설치 파일을 올릴 수 있습니다."
             : undefined
         }
+        note={
+          kind === "installer" &&
+          savedType !== "website" && (
+            <div className="text-caption text-muted">
+              <p>
+                지금 버전{version !== null && <bdi>({version})</bdi>}의 파일입니다.
+              </p>
+              {files.length > 0 && (
+                <p>
+                  새 버전을 내는 것이라면 파일을 지우지 말고 새 버전을 만들어 주세요. 이전 파일이
+                  보관됩니다.
+                </p>
+              )}
+            </div>
+          )
+        }
         onPick={(picked) => {
           setDeleted("");
           control.add(kind, picked);
@@ -168,6 +190,16 @@ export function FileManager({
           uploads={uploads}
           control={control}
           onRemoved={() => headings.current[kind]?.focus()}
+          quotaNote={
+            control.previousInstallers > 0 && (
+              <div className="text-caption">
+                <p>
+                  이전 버전의 설치 파일 {control.previousInstallers}개도 용량에 들어갑니다.
+                </p>
+                {previousFilesLink}
+              </div>
+            )
+          }
         />
       </FileGroup>
     );

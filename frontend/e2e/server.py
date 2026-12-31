@@ -146,7 +146,10 @@ class FakeGithub(BaseHTTPRequestHandler):
 
 def read_rows(engine: Engine) -> dict[str, list[dict[str, object]]]:
     """프로그램과 이어진 표의 모든 열. API에 나오지 않는 열도 비교할 수 있게 그대로 읽는다."""
-    tables = ("programs", "program_tags", "tags", "program_files", "deleted_files", "categories")
+    tables = (
+        *("programs", "program_tags", "tags", "program_versions", "program_files"),
+        *("deleted_files", "categories"),
+    )
     with engine.connect() as connection:
         return {
             table: [

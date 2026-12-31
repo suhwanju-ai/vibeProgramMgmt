@@ -1,6 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { Link, useLocation, useParams } from "react-router";
+import { Link, useBlocker, useLocation, useParams } from "react-router";
 
 import { isNotFound } from "../api/errors";
 import { buttonClass } from "../components/button-class";
@@ -15,9 +15,12 @@ import { PageHeading } from "../components/PageHeading";
 import { StatusNotice } from "../components/StatusNotice";
 import { useAnnouncer } from "../components/use-announcer";
 import { formatDate } from "../datetime";
+import type { FormHandle } from "../features/admin/SaveNotice";
 import { loginPath } from "../features/auth/next-path";
-import { useRecheckMember, useSession } from "../features/auth/session";
+import { isSignedIn, useRecheckMember, useSession } from "../features/auth/session";
+import { LEAVE_FEEDBACK_TITLE } from "../features/feedback/FeedbackForm";
 import { ProgramFeedback } from "../features/feedback/ProgramFeedback";
+import { LeaveDialog } from "../features/feedback/unsent-input";
 import { StatusBadge, SuspendedOwnerBadge, VisibilityBadge } from "../features/programs/badges";
 import { DeleteProgram } from "../features/programs/DeleteProgram";
 import { favoriteMessages, useFavorite } from "../features/programs/favorites";
@@ -26,13 +29,16 @@ import { ProgramDownloads } from "../features/programs/ProgramDownloads";
 import { ProgramIcon } from "../features/programs/ProgramIcon";
 import { ProgramInfo } from "../features/programs/ProgramInfo";
 import {
+  asksForVersions,
   type Program,
   programQuery,
   type ProgramType,
   reportView,
   typeNames,
+  wasProgramDeleted,
 } from "../features/programs/program";
 import { UsageStats } from "../features/programs/UsageStats";
+import { LEAVE_VERSION_TITLE, VersionHistory } from "../features/versions/VersionHistory";
 import { usePageNotice } from "../page-notice";
 
 const typeEyebrows: Record<ProgramType, string> = {
@@ -146,19 +152,68 @@ function ProgramActions({ program, editPath }: { program: Program; editPath: str
   );
 }
 
+/**
+ * 저장하지 않은 의견이나 버전이 있을 때 떠나면 묻는다. 라우터는 이동을 막는 곳을 하나만 받으므로
+ * 양식마다 두지 않고 여기서 함께 본다.
+ */
+function useLeaveQuestion(id: string, writing: boolean) {
+  const queryClient = useQueryClient();
+  const feedbackRef = useRef<FormHandle>(null);
+  const versionRef = useRef<FormHandle>(null);
+  /** 막힌 순간에 잃을 것. 묻는 동안 글이 바뀌지 않게 한다. */
+  const title = useRef(LEAVE_VERSION_TITLE);
+
+  // 로그인이 끝나 옮길 때는 묻지 않는다. 입력은 양식이 남긴다.
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
+    if (currentLocation.pathname === nextLocation.pathname) return false;
+    if (wasProgramDeleted(nextLocation, id) || !isSignedIn(queryClient)) return false;
+    const losesVersion = versionRef.current?.isDirty() ?? false;
+    title.current = losesVersion ? LEAVE_VERSION_TITLE : LEAVE_FEEDBACK_TITLE;
+    return losesVersion || (feedbackRef.current?.isDirty() ?? false);
+  });
+  // 보내는 중에 떠나려다 멈춘 이동. 보내져서 양식이 닫혔으면 물을 것이 없으므로 이 화면에 남는다.
+  useEffect(() => {
+    if (!writing && blocker.state === "blocked") blocker.reset();
+  }, [writing, blocker]);
+
+  return {
+    feedbackRef,
+    versionRef,
+    leaveDialog: writing && blocker.state === "blocked" && (
+      <LeaveDialog
+        title={title.current}
+        onLeave={() => blocker.proceed()}
+        onStay={() => blocker.reset()}
+      />
+    ),
+  };
+}
+
 function ProgramDetail({ id }: { id: string }) {
   useRecheckMember();
   const session = useSession();
   const notice = usePageNotice();
   const expectHeading = useExpectHeading();
   const [writingFeedback, setWritingFeedback] = useState(false);
+  const [editingVersion, setEditingVersion] = useState(false);
+  const writing = writingFeedback || editingVersion;
+  const { feedbackRef, versionRef, leaveDialog } = useLeaveQuestion(id, writing);
+  const versionsHeadingRef = useRef<HTMLHeadingElement>(null);
+  const showVersions = () => versionsHeadingRef.current?.focus();
   const { data: program, error, refetch } = useQuery({
     ...programQuery(id),
-    // 그사이 지워졌으면 화면이 404로 바뀌어 쓰던 의견을 잃는다.
-    refetchOnWindowFocus: !writingFeedback,
-    refetchOnReconnect: !writingFeedback,
+    // 그사이 지워졌으면 화면이 404로 바뀌어 쓰던 글을 잃는다.
+    refetchOnWindowFocus: !writing,
+    refetchOnReconnect: !writing,
   });
   useViewReport(id, program !== undefined && !isNotFound(error));
+
+  // 수정 화면의 링크로 왔으면 h1 대신 변경 이력으로 간다. h1로 옮기는 것은 layout effect라 먼저 돈다.
+  const [wantsVersions] = useState(asksForVersions(useLocation()));
+  const received = program !== undefined;
+  useEffect(() => {
+    if (wantsVersions && received) versionsHeadingRef.current?.focus();
+  }, [wantsVersions, received]);
 
   // 보던 중에 지워지거나 볼 수 없게 됐으면 받아 둔 내용도 보여 주지 않는다.
   if (isNotFound(error)) return <ProgramNotFound focusOnMount={program !== undefined} />;
@@ -175,7 +230,7 @@ function ProgramDetail({ id }: { id: string }) {
     );
   }
 
-  const canEdit = program.can_edit && session.status === "member";
+  const editor = program.can_edit && session.status === "member" ? session.me : undefined;
   const editPath = `/programs/${program.id}/edit`;
 
   return (
@@ -215,15 +270,31 @@ function ProgramDetail({ id }: { id: string }) {
       </div>
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_17.5rem]">
         <div className="flex min-w-0 flex-col gap-4">
-          <ProgramDownloads program={program} />
-          <ProgramAbout program={program} editPath={canEdit ? editPath : undefined} />
-          <ProgramFeedback program={program} onWritingChange={setWritingFeedback} />
+          <ProgramDownloads program={program} onShowVersions={showVersions} />
+          <ProgramAbout program={program} editPath={editor && editPath} />
+          {(program.version_count > 0 || editor) && (
+            <VersionHistory
+              // 다른 탭에서 사람이 바뀌면 이전 사람이 입력하던 내용도 버린다.
+              key={editor?.id ?? ""}
+              program={program}
+              editorId={editor?.id}
+              headingRef={versionsHeadingRef}
+              formRef={versionRef}
+              onEditingChange={setEditingVersion}
+            />
+          )}
+          <ProgramFeedback
+            program={program}
+            formRef={feedbackRef}
+            onWritingChange={setWritingFeedback}
+          />
         </div>
         <div className="flex min-w-0 flex-col gap-4">
           <UsageStats program={program} />
-          <ProgramInfo program={program} />
+          <ProgramInfo program={program} onShowVersions={showVersions} />
         </div>
       </div>
+      {leaveDialog}
     </div>
   );
 }

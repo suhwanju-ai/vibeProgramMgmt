@@ -183,3 +183,9 @@ describe("보여 줄 것이 없는 글", () => {
     expect(show("---").querySelector("hr")).toBeInTheDocument();
   });
 });
+
+it("h3까지 쓰는 화면에서는 글의 제목을 h4부터 쓴다", () => {
+  render(<SafeMarkdown topHeading={4}>{"# 하나\n## 둘\n### 셋\n###### 여섯"}</SafeMarkdown>);
+  const levels = screen.getAllByRole("heading").map(({ tagName }) => tagName);
+  expect(levels).toEqual(["H4", "H5", "H6", "H6"]);
+});

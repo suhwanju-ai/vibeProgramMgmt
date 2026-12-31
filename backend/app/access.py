@@ -10,7 +10,16 @@ from sqlalchemy.orm import Session, load_only
 
 from app.db import SessionDep
 from app.errors import AppError, ErrorCode
-from app.models import Feedback, ImportJob, Program, ProgramFile, User, UserStatus, utcnow
+from app.models import (
+    Feedback,
+    ImportJob,
+    Program,
+    ProgramFile,
+    ProgramVersion,
+    User,
+    UserStatus,
+    utcnow,
+)
 from app.services.sessions import find_session_user, read_session_cookie
 
 IMPORT_LIFETIME = timedelta(days=30)
@@ -184,6 +193,30 @@ def require_visible_program(
 
 
 VisibleProgram = Annotated[Program, Depends(require_visible_program)]
+
+
+def find_program_version(
+    session: Session, program: Program, version_id: uuid.UUID
+) -> ProgramVersion:
+    """확인을 마친 `program`의 버전. 다른 프로그램의 버전이면 없는 것과 똑같이 404."""
+    record = session.scalar(
+        select(ProgramVersion).where(
+            ProgramVersion.id == version_id, ProgramVersion.program_id == program.id
+        )
+    )
+    if not record:
+        raise AppError(ErrorCode.NOT_FOUND)
+    return record
+
+
+def require_editable_version(
+    version_id: uuid.UUID, program: EditableProgram, session: SessionDep
+) -> uuid.UUID:
+    """본문을 검사하기 전에 401, 404, 403으로 답한다. 쓰기 전에 트랜잭션 안에서 다시 확인한다."""
+    return find_program_version(session, program, version_id).id
+
+
+EditableVersionId = Annotated[uuid.UUID, Depends(require_editable_version)]
 
 
 # --- 의견 (5단계 계약 2장, 4장) ---

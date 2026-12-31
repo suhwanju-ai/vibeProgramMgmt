@@ -16,9 +16,11 @@ export interface PickedFile {
 export interface Problem {
   reason: string;
   retryable: boolean;
+  /** 저장 공간이 모자란 것이면 켠다. 이전 버전의 파일을 지우면 풀릴 수 있다. */
+  overQuota?: true;
 }
 
-/** 프로그램마다 올릴 수 있는 수 (API 계약 5.1). 아이콘은 다시 올리면 바뀐다. */
+/** 종류마다 올릴 수 있는 수 (API 계약 5.1). 설치 파일은 버전마다 센다. 아이콘은 다시 올리면 바뀐다. */
 export const FILE_COUNT_LIMIT = 10;
 
 const imageExtensions = ["png", "jpg", "jpeg", "webp"];
@@ -131,6 +133,7 @@ export function checkFiles(
         return {
           reason: `저장 공간이 부족합니다. 남은 공간은 ${left}입니다.`,
           retryable: true,
+          overQuota: true,
         };
       }
       remaining -= file.size;
@@ -159,7 +162,7 @@ export function describeFailure(
       return { reason, retryable: false, stops: "none" };
     }
     case "QUOTA_EXCEEDED":
-      return { reason: message, retryable: true, stops: "none" };
+      return { reason: message, retryable: true, overQuota: true, stops: "none" };
     case "FILE_COUNT_EXCEEDED":
       return { reason: message, retryable: true, stops: "same-kind" };
   }

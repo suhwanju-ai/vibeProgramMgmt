@@ -4,14 +4,17 @@ import type { useProgramDeletion } from "./use-program-deletion";
 
 const FEEDBACK_LOSS = "받은 의견과 답변도 모두 지워집니다. 되돌릴 수 없습니다.";
 
-function describeLoss({ icon, screenshots, installers }: Program): string {
+function describeLoss(program: Program): string {
+  const { icon, screenshots, installers, previous_installer_count: previous } = program;
   const images = screenshots.length + (icon ? 1 : 0);
+  const total = installers.length + previous;
   const parts = [
     images > 0 && `이미지 ${images}장`,
-    installers.length > 0 && `설치 파일 ${installers.length}개`,
+    total > 0 && `설치 파일 ${total}개${previous > 0 ? `(이전 버전 ${previous}개 포함)` : ""}`,
   ].filter(Boolean);
   const files = parts.length > 0 ? `${parts.join("과 ")}도 함께 지워집니다. ` : "";
-  return `${files}${FEEDBACK_LOSS}`;
+  const versions = program.version_count > 0 ? "변경 이력도 모두 지워집니다. " : "";
+  return `${files}${versions}${FEEDBACK_LOSS}`;
 }
 
 interface DeleteProgramDialogProps {

@@ -91,6 +91,21 @@ export interface ProgramStats {
   favorite_count: number;
 }
 
+/** 웹사이트로 바꿀 수 없는 까닭. 서버의 문구와 같다 (6단계 API 계약 4.5). */
+export const DELETE_INSTALLERS_FIRST =
+  "이전 버전을 포함해 설치 파일을 먼저 삭제해 주세요.";
+
+/** 이름을 적지 않고 쓰던 버전 */
+export const UNNAMED_VERSION = "이름 없는 버전";
+
+/** 새 버전을 만들면 설치 파일이 지워질 버전 (6단계 API 계약 4.5). `size`는 그 파일들의 합계다. */
+export interface RemovedVersion {
+  id: string;
+  version: string | null;
+  file_count: number;
+  size: number;
+}
+
 /** API 계약 3.1. 분류는 ID로 보내고, 이름과 함께 받는다. */
 export interface Program extends Omit<ProgramInput, "category_id"> {
   id: string;
@@ -99,7 +114,14 @@ export interface Program extends Omit<ProgramInput, "category_id"> {
   category: { id: string; name: string } | null;
   icon: ProgramFile | null;
   screenshots: ProgramFile[];
+  /** 지금 버전의 것만 있다. 이전 버전의 파일은 변경 이력에 있다. */
   installers: ProgramFile[];
+  /** 기록한 버전의 수. 새 버전을 만든 적이 없으면 0이다. */
+  version_count: number;
+  /** 이전 버전에 남아 있는 설치 파일의 수 */
+  previous_installer_count: number;
+  /** 고칠 수 없는 사람에게는 `null`이다. */
+  next_removed_version: RemovedVersion | null;
   can_edit: boolean;
   is_owner: boolean;
   /** 방문자에게는 항상 `false`다. */
@@ -259,6 +281,12 @@ export const programDeletedState = (id: string) => ({ deletedProgramId: id });
 
 export const wasProgramDeleted = ({ state }: { state: unknown }, id: string): boolean =>
   (state as Partial<ReturnType<typeof programDeletedState>> | null)?.deletedProgramId === id;
+
+/** 상세의 변경 이력으로 바로 가는 링크에 붙인다. */
+export const versionHistoryState = { showVersions: true };
+
+export const asksForVersions = ({ state }: { state: unknown }): boolean =>
+  (state as Partial<typeof versionHistoryState> | null)?.showVersions === true;
 
 /** 상세를 열었다고 알린다. 세지 못해도 화면에는 영향이 없다 (5단계 API 계약 3.4). */
 export function reportView(id: string) {
