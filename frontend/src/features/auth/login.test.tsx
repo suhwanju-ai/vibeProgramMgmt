@@ -246,7 +246,7 @@ describe("시작할 때", () => {
 });
 
 describe("로그아웃", () => {
-  it("성공하면 캐시를 비우고 로그인 화면에 알리며, 새 오류가 나면 알림을 지운다", async () => {
+  it("성공하면 캐시를 비우고 첫 화면에 방문자로 남아 알린다", async () => {
     const { calls } = stubApi({
       "GET /api/me": [signedIn],
       "POST /api/auth/logout": [noContent],
@@ -257,18 +257,16 @@ describe("로그아웃", () => {
 
     await userEvent.click(logoutButton());
 
-    expect(await heading("로그인")).toHaveFocus();
+    const notice = await screen.findByText("로그아웃했습니다.");
+    await waitFor(() => expect(notice).toHaveFocus());
+    expect(router.state.location.pathname).toBe("/");
     expect(calls.filter(([, init]) => init?.method === "POST").map(([path]) => path)).toEqual([
       "/api/auth/logout",
     ]);
     expect(router.state.location.search).toBe("");
-    expect(screen.getByText("로그아웃했습니다.")).toBeInTheDocument();
     expect(queryClient.getQueryData(["programs"])).toBeUndefined();
     expect(queryClient.getQueryData(["me"])).toBeNull();
-
-    await userEvent.click(screen.getByRole("button", { name: "로그인" }));
-    await waitFor(() => expect(emailInput()).toHaveFocus());
-    expect(screen.queryByText("로그아웃했습니다.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "로그아웃" })).not.toBeInTheDocument();
   });
 
   it("알림은 다시 열면 나오지 않는다", async () => {
@@ -279,10 +277,54 @@ describe("로그아웃", () => {
     await screen.findByText("로그아웃했습니다.");
 
     await act(() => router.navigate("/signup"));
-    await act(() => router.navigate("/login"));
+    await act(() => router.navigate("/"));
+
+    await heading("프로그램");
+    expect(screen.queryByText("로그아웃했습니다.")).not.toBeInTheDocument();
+  });
+
+  it("로그아웃한 뒤 회원 화면을 열면 로그인 화면으로 보낸다", async () => {
+    stubApi({ "GET /api/me": [signedIn], "POST /api/auth/logout": [noContent] });
+    const { router } = renderApp("/secret", memberRoutes);
+    await heading("회원 화면");
+    await userEvent.click(logoutButton());
+    await screen.findByText("로그아웃했습니다.");
+
+    await act(() => router.navigate("/secret"));
 
     await heading("로그인");
-    expect(screen.queryByText("로그아웃했습니다.")).not.toBeInTheDocument();
+    expect(router.state.location.search).toBe("?next=%2Fsecret");
+    expect(screen.queryByText(/로그인이 끝났습니다/)).not.toBeInTheDocument();
+  });
+
+  it("첫 화면에서 다시 로그인했다가 또 로그아웃해도 알림을 남기지 않는다", async () => {
+    stubApi({
+      "GET /api/me": [signedIn, signedIn],
+      "POST /api/auth/logout": [noContent],
+    });
+    const { queryClient, router } = renderApp("/", memberRoutes);
+    await heading("프로그램");
+    await userEvent.click(logoutButton());
+    await screen.findByText("로그아웃했습니다.");
+
+    // 다른 탭에서 로그인한 것을 알게 된다.
+    await act(() => queryClient.refetchQueries({ queryKey: ["me"] }));
+    await waitFor(() => expect(screen.queryByText("로그아웃했습니다.")).not.toBeInTheDocument());
+    await userEvent.click(logoutButton());
+    await screen.findByText("로그아웃했습니다.");
+    await act(() => router.navigate("/secret"));
+
+    await heading("로그인");
+  });
+
+  it.each(["/login", "/signup"])("%s의 둘러보기 링크는 첫 화면으로 간다", async (path) => {
+    stubApi();
+    const { router } = renderApp(path);
+
+    await userEvent.click(await screen.findByRole("link", { name: "로그인 없이 둘러보기" }));
+
+    await heading("프로그램");
+    expect(router.state.location.pathname).toBe("/");
   });
 
   it("회원 화면에서 로그아웃하면 next 없이 옮긴다", async () => {
@@ -293,7 +335,7 @@ describe("로그아웃", () => {
     await userEvent.click(logoutButton());
 
     await screen.findByText("로그아웃했습니다.");
-    expect(router.state.location.search).toBe("");
+    expect(router.state.location).toMatchObject({ pathname: "/", search: "" });
   });
 
   it("실패하면 로그인 상태를 유지하고 알린다", async () => {

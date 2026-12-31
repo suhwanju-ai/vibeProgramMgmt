@@ -43,7 +43,7 @@ export function AppShell() {
   const endSession = useEndSession();
   const logout = useMutation({
     mutationFn: () => api.post("/api/auth/logout"),
-    onSuccess: () => endSession("logged-out", "/login"),
+    onSuccess: () => endSession("logged-out", "/"),
   });
   const { reset: resetLogout } = logout;
 

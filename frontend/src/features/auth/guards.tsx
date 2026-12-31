@@ -48,6 +48,10 @@ function useLoginRedirect(always: boolean): boolean {
   const queryClient = useQueryClient();
   const [wasMember, setWasMember] = useState(false);
   if (session.status === "member" && !wasMember) setWasMember(true);
+  // 직접 로그아웃한 사람은 세션이 끊긴 것이 아니다. 첫 화면으로 옮기는 것은 로그아웃을 처리하는 쪽이 한다.
+  if (wasMember && session.status === "visitor" && getLoginNotice(queryClient) === "logged-out") {
+    setWasMember(false);
+  }
 
   const redirecting = session.status === "visitor" && (always || wasMember);
   useEffect(() => {

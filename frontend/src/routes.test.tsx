@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 
@@ -51,8 +51,9 @@ it("로그아웃한 직후 홈에 갔다가 돌아와도 내 설정이 빈 채�
   await screen.findByRole("heading", { level: 1, name: "내 설정" });
 
   await userEvent.click(screen.getAllByRole("button", { name: "로그아웃" })[0]!);
-  await waitFor(() => expect(queryClient.getQueryData(["me"])).toBeNull());
-  await act(() => router.navigate("/"));
+  // 로그아웃하면 첫 화면으로 간다. 뒤로 가면 회원 화면은 로그인을 요구한다.
+  await screen.findByText("로그아웃했습니다.");
+  expect(queryClient.getQueryData(["me"])).toBeNull();
   await act(() => router.navigate(-1));
 
   expect(

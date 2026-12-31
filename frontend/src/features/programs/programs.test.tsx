@@ -638,6 +638,8 @@ describe("로그인이 끝났을 때", () => {
     });
     await userEvent.type(field("이름 필수"), "MyTool");
     await userEvent.click(screen.getAllByRole("button", { name: "로그아웃" })[0]!);
+    await screen.findByText("로그아웃했습니다.");
+    await userEvent.click(within(screen.getByRole("banner")).getByRole("link", { name: "로그인" }));
     await login();
 
     await userEvent.click((await screen.findAllByRole("link", { name: "프로그램 등록" }))[0]!);
