@@ -7,7 +7,8 @@ import { Panel } from "../../components/Panel";
 import { formatDate } from "../../datetime";
 import { externalUrl } from "../../external-url";
 import { programsPath } from "./conditions";
-import { osNames, type Program } from "./program";
+import { osNames, type Program, UNNAMED_VERSION } from "./program";
+import { VersionsLink } from "./ProgramDownloads";
 
 /** 회원이 넣은 글이 여럿이면 쉼표가 든 항목과 헷갈리지 않게 하나씩 나눠 보여 준다. */
 function Items({ children }: { children: ReactNode }) {
@@ -16,11 +17,28 @@ function Items({ children }: { children: ReactNode }) {
 const itemClass = "min-w-0 rounded-control bg-tile px-2 py-1 font-mono text-caption";
 
 /** 분류 말고는 값이 없으면 줄을 뺀다 (UX 스펙 5.3). */
-export function ProgramInfo({ program }: { program: Program }) {
+export function ProgramInfo({
+  program,
+  onShowVersions,
+}: {
+  program: Program;
+  /** 변경 이력으로 초점을 옮긴다. */
+  onShowVersions: () => void;
+}) {
   const { version, category, supported_os, tech_stack, tags, github_url } = program;
   const rows: [name: string, value: ReactNode][] = [
     ["등록자", <bdi>{program.owner.name}</bdi>],
-    ["버전", version && <bdi>{version}</bdi>],
+    [
+      "버전",
+      (version || program.version_count > 0) && (
+        <span className="flex flex-wrap items-center gap-x-4">
+          <bdi>{version ?? UNNAMED_VERSION}</bdi>
+          {program.version_count > 0 && (
+            <VersionsLink onClick={onShowVersions}>변경 이력</VersionsLink>
+          )}
+        </span>
+      ),
+    ],
     ["분류", category ? <bdi>{category.name}</bdi> : "분류 없음"],
     ["지원 OS", supported_os.map((os) => osNames[os]).join(", ")],
     [

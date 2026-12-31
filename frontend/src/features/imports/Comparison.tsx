@@ -5,6 +5,7 @@ import { Link, useNavigate } from "react-router";
 
 import { ApiError, isOutcomeUnknown } from "../../api/errors";
 import { buttonClass, textLinkClass } from "../../components/button-class";
+import { Choice, FieldGroup } from "../../components/ChoiceGroup";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { FormAlert } from "../../components/FormAlert";
 import { RegionError } from "../../components/RegionError";
@@ -23,6 +24,7 @@ import {
   visibilityNames,
 } from "../programs/program";
 import { fieldLabels, fieldListWithParticle } from "../programs/program-form";
+import { newVersionPath, newVersionState } from "../versions/versions";
 import {
   changesOf,
   compareDraft,
@@ -33,6 +35,7 @@ import {
   isApplied,
   isReadme,
   keepSelectable,
+  needsVersionMode,
   needsWebsiteUrl,
   type Selection,
   valuesToCompare,
@@ -51,13 +54,34 @@ class ConflictError extends Error {
   }
 }
 
+type VersionMode = "new" | "rename";
+
+/** 새 버전으로 남기면 이름은 새 버전 화면이 보낸다. 지금 파일에 새 이름이 붙지 않게 한다. */
+const keysToSend = ({ keys, versionMode }: ApplyRequest) =>
+  versionMode === "new" ? keys.filter((key) => key !== "version") : keys;
+
 interface ApplyRequest {
   keys: CompareKey[];
+  /** 버전을 골랐을 때 새 버전으로 남길지. 그러면 버전은 빼고 적용한 뒤 새 버전 화면으로 간다. */
+  versionMode: VersionMode | undefined;
   /** 같은 GitHub 주소를 써도 된다고 확인했는지 */
   duplicateConfirmed: boolean;
   /** 비공개 저장소의 내용을 더해도 된다고 확인했는지 */
   privateConfirmed: boolean;
 }
+
+const versionModes: { value: VersionMode; label: string; help: string }[] = [
+  {
+    value: "new",
+    label: "새 버전으로 기록",
+    help: "다른 항목을 적용한 뒤 새 버전 화면으로 갑니다. 지금 설치 파일은 이전 버전으로 보관됩니다.",
+  },
+  {
+    value: "rename",
+    label: "이름만 고치기",
+    help: "지금 설치 파일에 새 이름이 붙습니다.",
+  },
+];
 
 const hasFields = (error: unknown): error is ApiError =>
   error instanceof ApiError && ["VALIDATION_ERROR", "GITHUB_URL_INVALID"].includes(error.code);
@@ -148,7 +172,8 @@ function CompareForm({
   const [selected, setSelected] = useState<Selection>(new Set());
   /** 충돌한 뒤 기존 값이 바뀐 항목. 충돌한 적이 없으면 없다. */
   const [justChanged, setJustChanged] = useState<CompareKey[]>();
-  const [problem, setProblem] = useState<"nothing" | "website_url">();
+  const [problem, setProblem] = useState<"nothing" | "website_url" | "version">();
+  const [versionMode, setVersionMode] = useState<VersionMode>();
   /** 종류를 고르거나 풀어 비교 항목이 바뀐 것 */
   const [rowChange, setRowChange] = useState("");
   const [asksType, setAsksType] = useState(false);
@@ -156,6 +181,7 @@ function CompareForm({
 
   const headingRef = useRef<HTMLHeadingElement>(null);
   const conflictRef = useRef<HTMLParagraphElement>(null);
+  const versionModeRef = useRef<HTMLDivElement>(null);
   const applyRef = useRef<HTMLButtonElement>(null);
   const checkboxes = useRef(new Map<CompareKey, HTMLInputElement>());
   /** 다시 그리기 전에 연달아 눌러도 한 번만 보낸다. 적용한 뒤에는 옮길 때까지 풀지 않는다. */
@@ -167,7 +193,8 @@ function CompareForm({
   const mutation = useMutation({
     mutationKey: applyImportKey(program.id),
     mutationFn: async (request: ApplyRequest): Promise<Program> => {
-      const { keys, duplicateConfirmed, privateConfirmed } = request;
+      const { duplicateConfirmed, privateConfirmed } = request;
+      const keys = keysToSend(request);
       await assertSameMember(queryClient, memberId);
       try {
         return await updateProgram(program.id, {
@@ -188,8 +215,8 @@ function CompareForm({
           if (!isConflict) throw error;
           throw isOutcomeUnknown(reason) ? new ConflictError(undefined, error) : reason;
         }
-        // 적용됐는데 응답만 잃은 것이다.
-        if (isApplied(latest, source, keys)) return latest;
+        // 적용됐는데 응답만 잃은 것이다. 바꾼 값이 없으면 알 수 없으므로 다시 보내게 한다.
+        if (keys.length > 0 && isApplied(latest, source, keys)) return latest;
         throw isConflict ? new ConflictError(latest, error) : error;
       }
     },
@@ -201,6 +228,8 @@ function CompareForm({
   const { rows, untouched, erased } = compareDraft(program, source, selected);
   const { saved, drafted } = valuesToCompare(program, source);
   const typeBlock = findTypeBlock(program, source);
+  const asksVersion = selected.has("version") && needsVersionMode(program);
+  const makesVersion = asksVersion && versionMode === "new";
   const editPath = `/programs/${program.id}/edit`;
 
   function focusRow(key: CompareKey | undefined) {
@@ -209,6 +238,8 @@ function CompareForm({
 
   function select(next: Selection) {
     setSelected(next);
+    // 풀었다가 다시 고르면 새로 정한다.
+    if (!next.has("version")) setVersionMode(undefined);
     setProblem(undefined);
     // 앞의 안내와 확인은 고치기 전의 선택에 관한 것이다.
     if (!mutation.isPending) mutation.reset();
@@ -241,6 +272,18 @@ function CompareForm({
     applyRef.current?.focus();
     mutation.mutate(request, {
       onSuccess: (result) => {
+        if (request.versionMode === "new") {
+          const count = keysToSend(request).length;
+          setPageNotice(queryClient, {
+            memberId,
+            message: `${count > 0 ? `고른 항목 ${count}개를 적용했습니다. ` : ""}이어서 새 버전을 만들어 주세요.`,
+          });
+          void navigate(newVersionPath(result.id), {
+            replace: true,
+            state: newVersionState(drafted.version ?? ""),
+          });
+          return;
+        }
         setPageNotice(queryClient, {
           memberId,
           message: `고른 항목 ${request.keys.length}개를 적용했습니다.`,
@@ -258,10 +301,15 @@ function CompareForm({
   /** 최신 내용으로 비교를 새로 만든다. 저절로 다시 보내지 않는다. */
   function rebase(latest: Program) {
     const changed = findChangedRows(program, latest);
-    const kept = new Set([...selected].filter((key) => !changed.includes(key)));
+    const kept = keepSelectable(
+      latest,
+      source,
+      new Set([...selected].filter((key) => !changed.includes(key))),
+    );
     flushSync(() => {
       setProgram(latest);
-      setSelected(keepSelectable(latest, source, kept));
+      setSelected(kept);
+      if (!kept.has("version")) setVersionMode(undefined);
       setJustChanged(changed);
       setRowChange("");
       mutation.reset();
@@ -277,7 +325,9 @@ function CompareForm({
         ? "nothing"
         : needsWebsiteUrl(program, source, selected)
           ? "website_url"
-          : undefined;
+          : asksVersion && !versionMode
+            ? "version"
+            : undefined;
     // 오류가 설명으로 읽히도록 그린 뒤에 초점을 옮긴다.
     flushSync(() => {
       setProblem(issue);
@@ -285,13 +335,24 @@ function CompareForm({
     });
     if (issue === "nothing") {
       focusRow(rows.find((key) => !(key === "type" && typeBlock)));
+    } else if (issue === "version") {
+      versionModeRef.current?.querySelector("input")?.focus();
     } else if (issue) {
       focusRow(issue);
     } else if (selected.has("type") && erased.length > 0) {
       setAsksType(true);
     } else {
-      send({ keys, duplicateConfirmed: false, privateConfirmed: false });
+      sendSelected();
     }
+  }
+
+  function sendSelected() {
+    send({
+      keys: rows.filter((key) => selected.has(key)),
+      versionMode: asksVersion ? versionMode : undefined,
+      duplicateConfirmed: false,
+      privateConfirmed: false,
+    });
   }
 
   function closeTypeDialog() {
@@ -400,7 +461,39 @@ function CompareForm({
               </Link>
             )
           }
-        />
+        >
+          {key === "version" && asksVersion && (
+            <div ref={versionModeRef}>
+              <FieldGroup
+                legend="버전을 어떻게 바꿀까요?"
+                required
+                radio
+                error={
+                  problem === "version" ? "버전을 어떻게 바꿀지 골라 주세요." : undefined
+                }
+              >
+                {versionModes.map(({ value, label, help }) => (
+                  <Choice
+                    key={value}
+                    type="radio"
+                    name="version_mode"
+                    value={value}
+                    label={label}
+                    help={help}
+                    checked={versionMode === value}
+                    disabled={blocked}
+                    onChange={() => {
+                      setVersionMode(value);
+                      setProblem(undefined);
+                      // 앞의 안내와 확인은 고치기 전의 선택에 관한 것이다.
+                      if (!mutation.isPending) mutation.reset();
+                    }}
+                  />
+                ))}
+              </FieldGroup>
+            </div>
+          )}
+        </CompareRow>
       ))}
       {untouched.length > 0 && (
         <p className="text-muted">
@@ -429,7 +522,7 @@ function CompareForm({
               className={`${buttonClass("primary")} aria-disabled:cursor-default aria-disabled:opacity-70`}
               onClick={apply}
             >
-              {pending ? "적용 중…" : "고른 항목 적용"}
+              {pending ? "적용 중…" : makesVersion ? "적용하고 새 버전 만들기" : "고른 항목 적용"}
             </button>
             <Link to={`/programs/${program.id}`} className={buttonClass("secondary")}>
               적용하지 않고 돌아가기
@@ -444,11 +537,7 @@ function CompareForm({
           confirmLabel="바꿔서 적용"
           onConfirm={() => {
             closeTypeDialog();
-            send({
-              keys: rows.filter((key) => selected.has(key)),
-              duplicateConfirmed: false,
-              privateConfirmed: false,
-            });
+            sendSelected();
           }}
           onCancel={closeTypeDialog}
         />

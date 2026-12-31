@@ -1,9 +1,17 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import {
+  type FormEvent,
+  type Ref,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 import { useForm, useWatch } from "react-hook-form";
-import { useBlocker } from "react-router";
 
 import { isFieldError, showFieldErrors } from "../../api/field-errors";
 import { buttonClass } from "../../components/button-class";
@@ -12,9 +20,10 @@ import { FormAlert } from "../../components/FormAlert";
 import { StatusNotice } from "../../components/StatusNotice";
 import { SubmitButton } from "../../components/SubmitButton";
 import { TextAreaField } from "../../components/TextAreaField";
+import type { FormHandle } from "../admin/SaveNotice";
 import { countCharacters } from "../auth/fields";
-import { isSignedIn, MemberChangedError } from "../auth/session";
-import { describeLostProgram, wasProgramDeleted } from "../programs/program";
+import { MemberChangedError } from "../auth/session";
+import { describeLostProgram } from "../programs/program";
 import {
   cleanText,
   feedbackKinds,
@@ -30,7 +39,14 @@ import { LeaveDialog, useKeepInput, useRestoredInput, useUnloadWarning } from ".
 
 const fieldNames = ["kind", "body"] as const;
 
+export const LEAVE_FEEDBACK_TITLE = "보내지 않고 나갈까요?";
+
+/** 상세에는 버전을 고치는 양식도 있어 남긴 입력을 나눈다. */
+const DRAFT_PART = "feedback";
+
 interface FeedbackFormProps {
+  /** 화면을 떠날 때는 상세가 묻는다. */
+  ref: Ref<FormHandle>;
   memberId: string;
   programId: string;
   /** 양식을 열고 닫을 때 */
@@ -39,9 +55,15 @@ interface FeedbackFormProps {
 }
 
 /** `의견 남기기` 버튼과, 누르면 그 자리에 열리는 양식 (5단계 UX 스펙 5.2) */
-export function FeedbackForm({ memberId, programId, onOpenChange, onSent }: FeedbackFormProps) {
+export function FeedbackForm({
+  ref,
+  memberId,
+  programId,
+  onOpenChange,
+  onSent,
+}: FeedbackFormProps) {
   const queryClient = useQueryClient();
-  const draft = useRestoredInput<Partial<NewFeedback>>(memberId);
+  const draft = useRestoredInput<Partial<NewFeedback>>(memberId, DRAFT_PART);
   const [open, setOpen] = useState(draft !== undefined);
   /** 되살린 입력이 아직 양식에 있는지 */
   const [restored, setRestored] = useState(draft !== undefined);
@@ -58,21 +80,9 @@ export function FeedbackForm({ memberId, programId, onOpenChange, onSent }: Feed
   const body = useWatch({ control, name: "body" });
 
   const hasInput = () => open && cleanText(getValues("body")) !== "";
-  // 로그인이 끝나 옮길 때는 묻지 않는다. 입력은 아래에서 남긴다.
-  const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) =>
-      currentLocation.pathname !== nextLocation.pathname &&
-      !wasProgramDeleted(nextLocation, programId) &&
-      isSignedIn(queryClient) &&
-      hasInput(),
-  );
-  // 보내는 중에 떠나려다 멈춘 이동. 보내져서 양식이 닫혔으면 물을 것이 없으므로 이 화면에 남는다.
-  const leaving = open && blocker.state === "blocked";
-  useEffect(() => {
-    if (!open && blocker.state === "blocked") blocker.reset();
-  }, [open, blocker]);
+  useImperativeHandle(ref, () => ({ isDirty: hasInput }));
   useUnloadWarning(hasInput);
-  useKeepInput(memberId, () => (hasInput() ? getValues() : undefined));
+  useKeepInput(memberId, () => (hasInput() ? getValues() : undefined), DRAFT_PART);
   const reportOpen = useEffectEvent(onOpenChange);
   useEffect(() => reportOpen(open), [open]);
 
@@ -209,17 +219,11 @@ export function FeedbackForm({ memberId, programId, onOpenChange, onSent }: Feed
           </div>
         </form>
       )}
-      {(asking || leaving) && (
+      {asking && (
         <LeaveDialog
-          title="보내지 않고 나갈까요?"
-          onLeave={() => {
-            if (blocker.state === "blocked") blocker.proceed();
-            else discard();
-          }}
-          onStay={() => {
-            setAsking(false);
-            if (blocker.state === "blocked") blocker.reset();
-          }}
+          title={LEAVE_FEEDBACK_TITLE}
+          onLeave={discard}
+          onStay={() => setAsking(false)}
         />
       )}
     </div>

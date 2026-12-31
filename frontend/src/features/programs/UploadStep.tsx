@@ -10,7 +10,25 @@ import type { Program } from "./program";
 import type { ProgramFilesControl } from "./program-files";
 import { UploadAnnouncement, UploadList } from "./UploadList";
 
+export interface UploadStepTexts {
+  title: string;
+  /** 일부를 올리지 못했을 때 이미 끝난 일 */
+  kept: string;
+  /** 다 끝나고 상세에 보여 줄 알림. 올린 파일이 없을 수도 있다. */
+  done: (count: number) => string;
+}
+
+const createdTexts: UploadStepTexts = {
+  title: "프로그램을 등록했습니다",
+  kept: "프로그램은 등록되었습니다.",
+  done: (count) =>
+    count > 0
+      ? `프로그램을 등록하고 파일 ${count}개를 올렸습니다.`
+      : "프로그램을 등록했습니다.",
+};
+
 interface UploadStepProps {
+  texts?: UploadStepTexts;
   memberId: string;
   program: Program;
   control: ProgramFilesControl;
@@ -18,8 +36,14 @@ interface UploadStepProps {
   paused: boolean;
 }
 
-/** 등록한 뒤의 올리기 단계 (UX 스펙 8.2). 두 번 등록하지 않게 양식을 대신한다. */
-export function UploadStep({ memberId, program, control, paused }: UploadStepProps) {
+/** 등록하거나 새 버전을 만든 뒤의 올리기 단계 (UX 스펙 8.2). 두 번 만들지 않게 양식을 대신한다. */
+export function UploadStep({
+  texts = createdTexts,
+  memberId,
+  program,
+  control,
+  paused,
+}: UploadStepProps) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -36,23 +60,20 @@ export function UploadStep({ memberId, program, control, paused }: UploadStepPro
     leaving.current = true;
     setPageNotice(queryClient, {
       memberId,
-      message:
-        done > 0
-          ? `프로그램을 등록하고 파일 ${done}개를 올렸습니다.`
-          : "프로그램을 등록했습니다.",
+      message: texts.done(done),
     });
     void navigate(`/programs/${program.id}`, { replace: true });
-  }, [finished, done, memberId, program.id, navigate, queryClient]);
+  }, [finished, done, texts, memberId, program.id, navigate, queryClient]);
 
   return (
     <div className="flex max-w-settings flex-col gap-6">
       <div className="flex flex-col gap-2">
-        <PageHeading ref={headingRef} screenName="프로그램을 등록했습니다" focusOnMount>
-          프로그램을 등록했습니다
+        <PageHeading ref={headingRef} screenName={texts.title} focusOnMount>
+          {texts.title}
         </PageHeading>
         <p>
           {settled && missing > 0
-            ? `파일 ${missing}개를 올리지 못했습니다. 프로그램은 등록되었습니다.`
+            ? `파일 ${missing}개를 올리지 못했습니다. ${texts.kept}`
             : `파일 ${uploads.length}개를 올리는 중입니다. 다 올릴 때까지 이 화면을 닫지 마세요.`}
         </p>
       </div>

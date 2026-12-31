@@ -198,12 +198,33 @@ class ProgramTag(Base):
     )
 
 
+class ProgramVersion(Base):
+    """`seq`가 가장 큰 것이 지금 버전이다. 새 버전을 만든 적이 없는 프로그램에는 행이 없다."""
+
+    __tablename__ = "program_versions"
+    __table_args__ = (
+        Index("ux_versions_seq", "program_id", "seq", unique=True),
+        Index("ux_versions_name", "program_id", "version", unique=True),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
+    program_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("programs.id", name="fk_versions_program", ondelete="CASCADE")
+    )
+    seq: Mapped[int] = mapped_column(mysql.INTEGER(unsigned=True))
+    version: Mapped[str | None] = mapped_column(String(50))
+    notes: Mapped[str] = mapped_column(Text)
+    released_at: Mapped[datetime | None]  # 이 기능 전부터 있던 버전은 None
+    files_removed_at: Mapped[datetime | None]  # 보관 한도로 파일을 지운 때
+
+
 class ProgramFile(Base):
     __tablename__ = "program_files"
     __table_args__ = (
         Index("ux_files_stored", "stored_name", unique=True),
         Index("ux_files_one_icon", "program_id", "icon_slot", unique=True),
         Index("ix_files_program", "program_id", "kind", "sort_order"),
+        Index("ix_files_version", "version_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
@@ -220,6 +241,10 @@ class ProgramFile(Base):
     # 프로그램당 아이콘을 1개로 제한하는 가상 열
     icon_slot: Mapped[bool | None] = mapped_column(
         Computed("IF(kind = 'icon', 1, NULL)", persisted=False)
+    )
+    # 이미지와, 버전 기록이 없는 프로그램의 설치 파일은 None
+    version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("program_versions.id", name="fk_files_version", ondelete="CASCADE")
     )
 
 

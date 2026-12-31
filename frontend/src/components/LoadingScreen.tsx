@@ -10,6 +10,7 @@ const placeholders: [path: string, heights: string[]][] = [
   ["/programs/new", ["h-96", "h-56"]],
   ["/programs/:id/edit", ["h-96", "h-56"]],
   ["/programs/:id/reimport", ["h-56"]],
+  ["/programs/:id/versions/new", ["h-96"]],
   ["/programs/:id", ["h-40", "h-72"]],
 ];
 

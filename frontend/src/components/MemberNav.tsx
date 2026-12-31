@@ -39,6 +39,7 @@ const otherScreens: [path: string, label: string][] = [
   ["/programs/new", "프로그램 등록"],
   ["/programs/:id/edit", "프로그램 수정"],
   ["/programs/:id/reimport", "다시 정리"],
+  ["/programs/:id/versions/new", "새 버전"],
   ["/programs/:id", "프로그램 상세"],
 ];
 

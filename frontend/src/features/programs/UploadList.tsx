@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 
 import { buttonClass } from "../../components/button-class";
@@ -52,9 +52,10 @@ interface UploadRowProps {
   upload: Upload;
   control: ProgramFilesControl;
   onRemoved: () => void;
+  quotaNote: ReactNode;
 }
 
-function UploadRow({ upload, control, onRemoved }: UploadRowProps) {
+function UploadRow({ upload, control, onRemoved, quotaNote }: UploadRowProps) {
   const { key, file, state } = upload;
   const ref = useRef<HTMLLIElement>(null);
   // 상태가 바뀌어 누른 버튼이 사라지면 초점을 이 줄에 남긴다.
@@ -82,6 +83,7 @@ function UploadRow({ upload, control, onRemoved }: UploadRowProps) {
           <bdi>{file.name}</bdi>
         </p>
         <UploadStatus {...upload} />
+        {state.status === "failed" && state.overQuota && quotaNote}
       </div>
       {state.status === "uploading" && action("취소", () => control.cancel(key))}
       {canRetry && action("다시 시도", () => control.retry(key))}
@@ -99,15 +101,23 @@ interface UploadListProps {
   control: ProgramFilesControl;
   /** 줄이 사라진 뒤 초점을 옮길 때 */
   onRemoved: () => void;
+  /** 저장 공간이 모자라 올리지 못한 이유 아래에 덧붙인다. */
+  quotaNote?: ReactNode;
 }
 
 /** 올리는 파일의 상태 (UX 스펙 8.4) */
-export function UploadList({ uploads, control, onRemoved }: UploadListProps) {
+export function UploadList({ uploads, control, onRemoved, quotaNote }: UploadListProps) {
   if (uploads.length === 0) return null;
   return (
     <ul aria-label="올리는 파일" className={fileListClass}>
       {uploads.map((upload) => (
-        <UploadRow key={upload.key} upload={upload} control={control} onRemoved={onRemoved} />
+        <UploadRow
+          key={upload.key}
+          upload={upload}
+          control={control}
+          onRemoved={onRemoved}
+          quotaNote={quotaNote}
+        />
       ))}
     </ul>
   );

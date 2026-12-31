@@ -31,6 +31,8 @@ interface FileGroupProps {
   onPick: (files: File[]) => void;
   /** 고를 수 없는 이유. 있으면 버튼 대신 보여 준다. */
   unavailable?: string;
+  /** 제목 바로 아래의 안내 */
+  note?: ReactNode;
   /** 코드로 초점을 옮길 때 쓴다. */
   headingRef?: Ref<HTMLHeadingElement>;
   children?: ReactNode;
@@ -43,6 +45,7 @@ export function FileGroup({
   count,
   onPick,
   unavailable,
+  note,
   headingRef,
   children,
 }: FileGroupProps) {
@@ -55,6 +58,7 @@ export function FileGroup({
       <h3 id={id} ref={headingRef} tabIndex={-1} className="text-label">
         {titles[kind]}
       </h3>
+      {note}
       {children}
       {unavailable ? (
         <p className="text-muted">{unavailable}</p>

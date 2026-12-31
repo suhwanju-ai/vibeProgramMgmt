@@ -119,11 +119,19 @@ describe("describeFailure", () => {
   it.each([
     [413, "FILE_TOO_LARGE", false, "none"],
     [415, "FILE_TYPE_NOT_ALLOWED", false, "none"],
-    [413, "QUOTA_EXCEEDED", true, "none"],
     [409, "FILE_COUNT_EXCEEDED", true, "same-kind"],
     [403, "FORBIDDEN", true, "all"],
   ])("%d %s", (status, code, retryable, stops) => {
     expect(failure(status, code)).toEqual({ reason: "문구", retryable, stops });
+  });
+
+  it("저장 공간이 모자란 것은 따로 표시한다", () => {
+    expect(failure(413, "QUOTA_EXCEEDED")).toEqual({
+      reason: "문구",
+      retryable: true,
+      overQuota: true,
+      stops: "none",
+    });
   });
 
   it("입력 오류는 입력란의 문구를 쓴다", () => {

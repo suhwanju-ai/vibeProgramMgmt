@@ -136,6 +136,7 @@ LINE_BREAK = re.compile("[\n\v\f\r\x1c-\x1e\x85\u2028\u2029]")
 BAD_AUTHORITY = re.compile(r"[@\\\"<>^`{|}%]")
 URL_MESSAGE = "http:// 또는 https://로 시작하는 주소를 입력해 주세요."
 NO_CATEGORY = "없는 분류입니다. 다시 골라 주세요."
+NO_VERSION = "버전을 입력해 주세요."
 NO_IMPORT = "자동 정리 결과를 찾을 수 없습니다. 다시 정리해 주세요."
 
 
@@ -150,6 +151,13 @@ def _check_summary(value: str) -> str:
     value = _one_line(value, 120)
     if is_blank(value):
         raise FieldError("한 줄 소개를 입력해 주세요.")
+    return value
+
+
+def _check_version_name(value: str) -> str:
+    value = _nfc(value.strip(), 50)
+    if is_blank(value):
+        raise FieldError(NO_VERSION)
     return value
 
 
@@ -261,6 +269,8 @@ Tags = Annotated[list[str], _check_items(10, 30, "태그는 10개까지 넣을 �
 Version = Annotated[
     Annotated[str, AfterValidator(_text(50))] | None, BeforeValidator(_blank_as_null)
 ]
+# 버전 기록의 이름. 프로그램의 `Version`과 달리 비울 수 없다 (6단계 계약 4.3).
+VersionName = Annotated[str, BeforeValidator(_null_as_empty), AfterValidator(_check_version_name)]
 WebUrl = Annotated[str | None, BeforeValidator(_blank_as_null), AfterValidator(_check_url)]
 SupportedOs = Annotated[
     list[Literal["windows", "macos", "linux", "android", "ios"]], AfterValidator(_unique)

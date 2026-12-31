@@ -114,7 +114,7 @@ def test_downgrade_and_upgrade_again() -> None:
     with admin.begin() as connection:
         connection.execute(text(f"CREATE DATABASE {name}"))
     try:
-        for target, tables in (("head", 16), ("base", 1), ("head", 16)):
+        for target, tables in (("head", 17), ("base", 1), ("head", 17)):
             with engine.connect() as connection:
                 if target == "base":
                     command.downgrade(alembic_config(connection), target)

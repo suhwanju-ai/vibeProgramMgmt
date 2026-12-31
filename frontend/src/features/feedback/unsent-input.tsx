@@ -6,11 +6,21 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { dropFormDraft, getFormDraft, keepFormDraft } from "../auth/form-draft";
 import { isSessionLost } from "../auth/session";
 
-/** 로그인이 끝나기 전에 이 화면에서 입력하던 내용. 한 번만 쓴다. */
-export function useRestoredInput<T>(memberId: string): T | undefined {
+/** 양식이 둘인 화면에서 남긴 내용. 이름마다 양식 하나의 입력이다. */
+type Parts = Record<string, unknown>;
+
+/**
+ * 로그인이 끝나기 전에 이 화면에서 입력하던 내용. 한 번만 쓴다.
+ * 한 화면에 양식이 둘이면 `part`로 나눈다. 둘 다 화면을 열 때 함께 불러야 한다.
+ */
+export function useRestoredInput<T>(memberId: string, part?: string): T | undefined {
   const queryClient = useQueryClient();
   const { pathname } = useLocation();
-  const [draft] = useState(() => getFormDraft<T>(queryClient, memberId, pathname));
+  const [draft] = useState(() =>
+    part === undefined
+      ? getFormDraft<T>(queryClient, memberId, pathname)
+      : (getFormDraft<Parts>(queryClient, memberId, pathname)?.[part] as T | undefined),
+  );
   useEffect(() => {
     if (draft) dropFormDraft(queryClient);
   }, [draft, queryClient]);
@@ -18,7 +28,7 @@ export function useRestoredInput<T>(memberId: string): T | undefined {
 }
 
 /** 로그인이 끝나 양식이 사라질 때 입력을 남긴다. 남길 것이 없으면 `readInput`이 `undefined`를 준다. */
-export function useKeepInput(memberId: string, readInput: () => unknown) {
+export function useKeepInput(memberId: string, readInput: () => unknown, part?: string) {
   const queryClient = useQueryClient();
   const { pathname } = useLocation();
   const [path] = useState(pathname);
@@ -26,8 +36,13 @@ export function useKeepInput(memberId: string, readInput: () => unknown) {
   useLayoutEffect(() => {
     keep.current = () => {
       if (!isSessionLost(queryClient)) return;
-      const content = readInput();
-      if (content !== undefined) keepFormDraft(queryClient, { memberId, path, content });
+      const input = readInput();
+      if (input === undefined) return;
+      const content =
+        part === undefined
+          ? input
+          : { ...getFormDraft<Parts>(queryClient, memberId, path), [part]: input };
+      keepFormDraft(queryClient, { memberId, path, content });
     };
   });
   useLayoutEffect(() => () => keep.current(), []);

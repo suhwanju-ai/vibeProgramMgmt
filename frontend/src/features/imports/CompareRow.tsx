@@ -46,6 +46,8 @@ interface CompareRowProps {
   note?: ReactNode;
   /** 안내 아래의 링크 */
   action?: ReactNode;
+  /** 이 항목을 고른 뒤에 정할 것 */
+  children?: ReactNode;
 }
 
 /** 달라진 항목 하나 (UX 스펙 7.2) */
@@ -61,6 +63,7 @@ export function CompareRow({
   checkboxRef,
   note,
   action,
+  children,
 }: CompareRowProps) {
   const id = useId();
   const label = fieldLabels[name];
@@ -132,6 +135,7 @@ export function CompareRow({
         )}
         {action}
       </div>
+      {children}
       <div ref={contentRef} className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6">
         {columns.map(([title, values, columnId]) => (
           <div key={title} id={columnId} className="min-w-0">

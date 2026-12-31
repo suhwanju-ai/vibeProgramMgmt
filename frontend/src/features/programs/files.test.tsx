@@ -615,7 +615,7 @@ describe("파일 삭제", () => {
   it("설치 파일이 있으면 웹사이트로 저장하지 않고, 지우면 풀린다", async () => {
     const { server, calls } = await open(EDIT, { ...files, screenshots: [] });
     await userEvent.click(screen.getByRole("radio", { name: "웹사이트" }));
-    const error = "오류: 설치 파일을 먼저 삭제해 주세요.";
+    const error = "오류: 이전 버전을 포함해 설치 파일을 먼저 삭제해 주세요.";
     expect(screen.getByText(error)).toBeInTheDocument();
     await userEvent.type(field("접속 주소 필수"), "https://example.com");
     await userEvent.click(button("저장"));

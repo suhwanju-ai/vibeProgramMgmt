@@ -55,7 +55,7 @@ from app.models import (
 )
 from app.outputs import Page, UtcTime
 from app.security import ClientIpDep, RateLimiterDep
-from app.services import programs, usage
+from app.services import programs, usage, versions
 from app.services.programs import ListedProgram, ProgramSort
 
 router = APIRouter(prefix="/api/programs")
@@ -154,6 +154,17 @@ class ProgramStatsInfo(BaseModel):
     favorite_count: int
 
 
+class RemovedVersionInfo(BaseModel):
+    """새 버전을 만들면 설치 파일이 지워질 버전 (6단계 계약 4.5)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    version: str | None
+    file_count: int
+    size: int
+
+
 class _UsageFields(BaseModel):
     """상세와 목록에 똑같이 더하는 항목 (5단계 계약 3.3)."""
 
@@ -184,7 +195,10 @@ class ProgramDetail(_UsageFields):
     github_url: str | None
     icon: ProgramFileItem | None
     screenshots: list[ProgramFileItem]
-    installers: list[ProgramFileItem]
+    installers: list[ProgramFileItem]  # 지금 버전의 것
+    version_count: int
+    previous_installer_count: int
+    next_removed_version: RemovedVersionInfo | None  # 고칠 수 없으면 null
     can_edit: bool
     is_owner: bool
     created_at: UtcTime
@@ -243,6 +257,8 @@ def describe_program(session: Session, viewer: User | None, program: Program) ->
         .where(ProgramFile.program_id == program.id)
         .order_by(ProgramFile.sort_order, ProgramFile.id)
     ).all()
+    summary = versions.summarize(session, program.id, files)
+    next_removed = summary.next_removed if can_edit(viewer, program) else None
     used = usage.read_usage(session, viewer, [program])[program.id]
     return ProgramDetail(
         id=program.id,
@@ -267,7 +283,12 @@ def describe_program(session: Session, viewer: User | None, program: Program) ->
         github_url=program.github_url,
         icon=next((describe_file(file) for file in files if file.kind == "icon"), None),
         screenshots=[describe_file(file) for file in files if file.kind == "screenshot"],
-        installers=[describe_file(file) for file in files if file.kind == "installer"],
+        installers=[describe_file(file) for file in summary.installers],
+        version_count=summary.count,
+        previous_installer_count=summary.previous_installer_count,
+        next_removed_version=(
+            RemovedVersionInfo.model_validate(next_removed) if next_removed else None
+        ),
         can_edit=can_edit(viewer, program),
         is_owner=viewer is not None and viewer.id == program.owner_id,
         is_favorite=used.is_favorite,

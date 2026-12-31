@@ -43,6 +43,8 @@ const button = (page: Page | Locator, name: string) =>
   page.getByRole("button", { name, exact: true });
 const row = (page: Page, name: string) =>
   page.getByRole("checkbox", { name: `${name} 바꾸기`, exact: true });
+/** 버전을 고르면 새 버전으로 남길지도 골라야 한다 (6단계 UX 스펙 3.5). */
+const renameOnly = (page: Page) => page.getByRole("radio", { name: "이름만 고치기" }).check();
 const compared = (page: Page) => page.getByRole("heading", { level: 2, name: /^달라진 항목/ });
 const applied = (page: Page, count: number) =>
   expect(page.getByText(`고른 항목 ${count}개를 적용했습니다.`)).toBeVisible();
@@ -240,6 +242,7 @@ test("항목을 하나씩 적용하면 그 열만 바뀌고, 같아진 항목은
 
     const rows = await readRows();
     await row(page, label).check();
+    if (column === "version") await renameOnly(page);
     await button(page, "고른 항목 적용").click();
     await applied(page, 1);
     if (column === "tags") {
@@ -286,7 +289,7 @@ test("종류를 바꾸면 알린 값만 지워지고, 고르지 않은 항목은
 
   // 설치 파일이 있으면 웹사이트로 바꿀 수 없다.
   await expect(row(page, "종류")).toBeDisabled();
-  await expect(page.getByText("설치 파일을 먼저 삭제해 주세요.")).toBeVisible();
+  await expect(page.getByText("이전 버전을 포함해 설치 파일을 먼저 삭제해 주세요.")).toBeVisible();
   const { id: fileId } = (await file.json()) as { id: string };
   expect((await page.request.delete(`/api/files/${fileId}`, { headers })).status()).toBe(204);
   await page.goto(comparison);
@@ -339,6 +342,7 @@ test("비공개 저장소: 비교하는 사이 공개되면 충돌, 다시 고�
   await reimport(page, program.id, true);
   await row(page, "한 줄 소개").check();
   await row(page, "버전").check();
+  await renameOnly(page);
 
   await patchElsewhere(page, program, { visibility: "members", version: "0.2" });
   const rows = await readRows();
@@ -566,6 +570,7 @@ test("ModelDock이 실패하면 GitHub 기본 정보만 비교하고, 없는 항
   ).toBeVisible();
   const rows = await readRows();
   await row(page, "버전").check();
+  await renameOnly(page);
   await button(page, "고른 항목 적용").click();
   await applied(page, 1);
   await expectOnly(rows, program.id, ["version"]);

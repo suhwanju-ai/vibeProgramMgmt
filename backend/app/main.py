@@ -29,6 +29,7 @@ from app.routers import (
     integrations,
     me,
     programs,
+    versions,
 )
 from app.security import OriginMiddleware, RateLimiter, SecretBox
 from app.services.cleanup import FileCleaner
@@ -189,6 +190,7 @@ def create_app(
     app.include_router(integrations.router)
     app.include_router(categories.router)
     app.include_router(programs.router)
+    app.include_router(versions.router)
     app.include_router(feedback.router)
     app.include_router(files.router)
     app.include_router(imports.router)

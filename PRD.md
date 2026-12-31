@@ -51,6 +51,11 @@ Kenneth와 회원이 각자 가진 웹사이트, 로컬 프로그램, 앱을 한
 | 프로그램 수정, 삭제, 다시 정리 | X | X | O | O |
 | 즐겨찾기 (볼 수 있는 프로그램) | X | O | O | O |
 | 조회수, 다운로드 수, 즐겨찾기 수 보기 | X | X | O | O |
+| 변경 이력 보기, 이전 버전 다운로드 | 전체 공개만 | 볼 수 있는 프로그램 | O | O |
+| 새 버전 만들기, 버전 고치기, 이전 파일 삭제 | X | X | O | O |
+| 저장소 변경 알림과 접속 상태 보기 | X | X | O | O |
+| 저장소 변경 알림 넘기기 | X | X | O | X |
+| 사내 주소의 접속 점검 허용 | X | X | X | O |
 | 의견과 개선 요청 남기기 (볼 수 있는 프로그램) | X | O | O | O |
 | 받은 의견 보기, 상태 변경, 답변 | X | X | O | O |
 | 의견 삭제 | X | 본인이 쓴 것 | 본인이 쓴 것 | O |
@@ -65,10 +70,12 @@ Kenneth와 회원이 각자 가진 웹사이트, 로컬 프로그램, 앱을 한
 
 **첫 버전 뒤에 더한 것:** 즐겨찾기, 조회수와 다운로드 통계(5.6), 의견과 개선 요청 접수(5.7)
 
-**다음 버전 (제안):**
-- 웹사이트 접속 상태 자동 점검과 장애 알림
-- 버전별 변경 이력과 이전 파일 보관
-- 저장소 변경을 감지해 자동으로 다시 정리 (첫 버전은 버튼으로 직접 실행)
+**6단계에서 더하는 것:**
+- 버전별 변경 이력과 이전 파일 보관(5.8)
+- 저장소가 바뀌면 소유자에게 알림. 소유자가 확인하고 고른 항목만 적용한다(5.9)
+- 웹사이트 접속 상태 자동 점검과 장애 표시(5.10)
+
+**다음 버전:** 지금 정해 둔 것이 없습니다.
 
 **하지 않는 것:** 결제와 판매, 로컬 프로그램의 원격 실행, 소스 코드 호스팅, GitHub 외 저장소(GitLab 등) 연동
 
@@ -134,7 +141,7 @@ C-3을 구현하는 핵심 기능입니다. 기능 자체는 확정이고, 아�
 | G-4 | ModelDock이 한 줄 소개, 상세 소개, 주요 기능, 기술 스택, 설치와 실행 방법, 태그, 종류를 한국어 초안으로 만든다 |
 | G-5 | 초안은 양식에만 채워진다. 사용자가 확인하고 저장하기 전에는 프로그램 정보가 바뀌지 않는다 |
 | G-6 | 이미 등록한 프로그램에서 '다시 정리'를 누르면 기존 내용과 새 초안을 항목별로 비교하고, 바꿀 항목만 골라 적용한다 |
-| G-7 | 회원마다 본인의 GitHub 토큰을 등록하면 본인의 비공개 저장소도 읽는다. 토큰은 등록한 본인의 작업에만 쓰고, 다른 회원이나 관리자의 작업에는 쓰지 않는다 |
+| G-7 | 회원마다 본인의 GitHub 토큰을 등록하면 본인의 비공개 저장소도 읽는다. 토큰은 등록한 본인의 작업에만 쓰고, 다른 회원이나 관리자의 작업에는 쓰지 않는다. 본인이 누르지 않아도 쓰는 예외는 하나다: 내 설정에서 허용한 회원의 토큰은 그 회원이 소유한 프로그램의 저장소가 바뀌었는지 확인하는 데 쓴다(R-4). 기본은 꺼짐이다 |
 | G-8 | 비공개 저장소는 내용을 ModelDock으로 보내기 전에 그 사실을 알리고 동의를 받는다 |
 | G-9 | ModelDock이 실패하면 GitHub 기본 정보만 채우고, 직접 이어서 등록하게 한다 |
 | G-10 | 진행 상태(저장소 읽는 중, 정리하는 중, 완료, 실패)를 보여 주고, 실패하면 이유와 다시 시도 버튼을 보여 준다 |
@@ -186,6 +193,35 @@ C-3을 구현하는 핵심 기능입니다. 기능 자체는 확정이고, 아�
 | O-7 | 의견과 답변은 2,000자까지의 일반 글이고, 회원마다 1시간에 10건까지 남긴다 | 제안(승인) |
 | O-8 | 아직 '접수' 상태인 받은 의견의 수를 메뉴에 표시한다. 메일 알림은 없다 | 제안(승인) |
 
+### 5.8 버전별 변경 이력과 이전 파일
+
+| ID | 요구 | 근거 |
+|---|---|---|
+| V-1 | 소유자와 관리자가 버전 이름과 변경 내용을 적어 새 버전을 만든다. 버전 칸을 고치거나 파일을 올리는 것만으로는 새 버전이 생기지 않는다 | 제안(승인) |
+| V-2 | 지금 버전을 포함해 최근 5개 버전의 설치 파일을 보관한다. 더 오래된 버전은 파일을 지우고 글은 남긴다. 지운 파일은 되살릴 수 없으므로 지워질 버전을 새 버전을 만들기 전에 보여 준다. 이전 버전의 파일도 회원 용량(P-8)에 들어간다 | Kenneth 결정(2026-12-31), 세는 법은 제안(승인) |
+| V-3 | 프로그램을 볼 수 있는 사람은 변경 이력을 보고 이전 버전의 파일을 받는다 | Kenneth 결정(2026-12-31) |
+| V-4 | 소유자와 관리자는 버전 이름과 변경 내용을 고치고, 이전 버전의 파일을 직접 지운다 | 제안(승인) |
+
+### 5.9 저장소 변경 알림
+
+| ID | 요구 | 근거 |
+|---|---|---|
+| R-1 | 등록한 GitHub 저장소의 기본 브랜치에 새 커밋이 생기면 소유자에게 화면으로 알린다. 하루에 한 번 확인한다 | Kenneth 결정(2026-12-31), 주기와 기준은 제안(승인) |
+| R-2 | 알리기만 한다. 소유자가 '다시 정리'를 눌러 고른 항목만 적용한다(G-6) | Kenneth 결정(2026-12-31) |
+| R-3 | 확인 작업은 초안을 만들거나, ModelDock을 부르거나, 프로그램을 바꾸지 않는다 | Kenneth 결정(2026-12-31) |
+| R-4 | 비공개 저장소는 소유자가 내 설정에서 허용했을 때만 소유자의 토큰으로 확인한다. 커밋 번호만 저장한다 | 제안(승인) |
+| R-5 | 다시 정리해 적용하거나 소유자가 '이번 변경 넘기기'를 누르면 알림이 사라진다 | 제안(승인) |
+
+### 5.10 웹사이트 접속 상태 점검
+
+| ID | 요구 | 근거 |
+|---|---|---|
+| W-1 | 운영 중인 웹사이트의 접속 주소를 10분마다 점검한다. 3번 이어서 실패하면 장애, 한 번 성공하면 정상이다 | Kenneth 결정(2026-12-31), 주기와 기준은 제안(승인) |
+| W-2 | 장애는 화면에만 표시한다. 메일은 보내지 않는다 | Kenneth 결정(2026-12-31) |
+| W-3 | 소유자와 관리자의 메뉴에 장애 건수를 표시한다. 소유자는 본인 것, 관리자는 전체다 | Kenneth 결정(2026-12-31), 범위는 제안(승인) |
+| W-4 | 상세 화면에서 소유자와 관리자가 상태, 마지막 점검 시각, 장애 이유를 본다 | Kenneth 결정(2026-12-31), 세부는 제안(승인) |
+| W-5 | 공인 주소만 자동으로 점검한다. 사내 주소는 관리자가 프로그램마다 허용한 주소와 IP만 점검한다 | 제안(승인) |
+
 ## 6. 화면 목록 (제안)
 
 | 화면 | 경로 | 접근 |
@@ -196,10 +232,11 @@ C-3을 구현하는 핵심 기능입니다. 기능 자체는 확정이고, 아�
 | 프로그램 등록 | `/programs/new` | 회원 |
 | 다시 정리 | `/programs/:id/reimport` | 소유자, 관리자 |
 | 프로그램 수정 | `/programs/:id/edit` | 소유자, 관리자 |
+| 새 버전 | `/programs/:id/versions/new` | 소유자, 관리자 |
 | 내 프로그램 | `/my/programs` | 회원 |
 | 내 즐겨찾기 | `/my/favorites` | 회원 |
 | 의견함 | `/my/feedback` | 회원 |
-| 내 설정 (GitHub 토큰) | `/my/settings` | 회원 |
+| 내 설정 (GitHub 토큰, 자동 확인 허용) | `/my/settings` | 회원 |
 | 회원 관리 | `/admin/members` | 관리자 |
 | 프로그램 관리 | `/admin/programs` | 관리자 |
 | 분류 관리 | `/admin/categories` | 관리자 |
@@ -281,12 +318,15 @@ GitHub와 ModelDock은 백엔드만 호출합니다. 브라우저에는 키와 �
 | `categories` | id, name(고유), sort_order |
 | `programs` | id, owner_id, category_id, name, type, summary, description, features, usage_guide, install_guide, tech_stack, version, status, visibility, website_url, download_url, store_urls, supported_os, github_url, created_at, updated_at |
 | `tags`, `program_tags` | 태그 이름(고유), 프로그램과 태그의 연결 |
-| `program_files` | id, program_id, kind(icon, screenshot, installer), original_name, stored_name, size, sha256, sort_order |
+| `program_files` | id, program_id, kind(icon, screenshot, installer), original_name, stored_name, size, sha256, sort_order, version_id |
+| `program_versions` | id, program_id, seq, version, notes, released_at, files_removed_at |
+| `program_repo_checks` | program_id(고유), github_url, baseline_sha, latest_sha, changed_at, checked_at, error_code, next_check_at |
+| `program_site_checks` | program_id(고유), website_url, state, state_since, checked_at, error_code, approved_url, approved_ip, next_check_at |
 | `program_favorites` | user_id, program_id(둘을 합쳐 고유), created_at |
 | `program_stats` | program_id(고유), view_count, download_count |
 | `feedback` | id, program_id, author_id, kind(opinion, improvement), body, status(open, in_progress, done, declined), reply, created_at, updated_at |
-| `import_jobs` | id, program_id(새 등록이면 없음), requested_by, github_url, is_private, consented_at, status, draft(JSON), error_code, created_at, finished_at |
-| `github_tokens` | user_id(고유), encrypted_token, last4, updated_at |
+| `import_jobs` | id, program_id(새 등록이면 없음), requested_by, github_url, is_private, consented_at, status, draft(JSON), error_code, head_sha, created_at, finished_at |
+| `github_tokens` | user_id(고유), encrypted_token, last4, allow_background, updated_at |
 | `settings` | key, value, is_secret, updated_at |
 
 `owner_id`는 프로그램을 등록한 회원이며, 수정과 삭제 권한을 이 값으로 판단합니다. 자동 정리 횟수는 `import_jobs`의 `requested_by`와 `created_at`으로 셉니다.
@@ -301,10 +341,16 @@ GitHub와 ModelDock은 백엔드만 호출합니다. 브라우저에는 키와 �
 | `GET /api/me/programs` | 내 프로그램 목록 | 회원 |
 | `GET /api/me/favorites` | 내 즐겨찾기 | 회원 |
 | `PUT`, `DELETE /api/me/github-token` | 본인 GitHub 토큰 등록, 교체, 삭제 | 회원 |
+| `PATCH /api/me/github-token` | 저장소 확인에 토큰 쓰기 허용 | 회원 |
+| `GET /api/me/alerts` | 메뉴의 건수(바뀐 저장소, 접속 장애) | 회원 |
 | `GET /api/programs` | 목록, 검색, 필터, 페이지 나누기 | 공개 범위에 따름 |
 | `GET /api/programs/{id}` | 상세 | 공개 범위에 따름 |
 | `POST /api/programs` | 등록 | 회원 |
 | `PATCH`, `DELETE /api/programs/{id}` | 수정, 삭제 | 소유자, 관리자 |
+| `GET /api/programs/{id}/versions` | 변경 이력과 버전별 파일 | 공개 범위에 따름 |
+| `POST /api/programs/{id}/versions`, `PATCH /api/programs/{id}/versions/{version_id}` | 새 버전, 버전 고치기 | 소유자, 관리자 |
+| `POST /api/programs/{id}/repository-check/dismiss` | 이번 저장소 변경 넘기기 | 소유자 |
+| `PUT`, `DELETE /api/programs/{id}/site-check/approval` | 사내 주소 점검 허용, 취소 | 관리자 |
 | `PUT`, `DELETE /api/programs/{id}/favorite` | 즐겨찾기 추가, 해제 | 회원 |
 | `POST /api/programs/{id}/views` | 상세 화면을 연 것을 알림 | 공개 범위에 따름 |
 | `POST /api/programs/{id}/feedback` | 의견 남기기 | 볼 수 있는 회원 |
@@ -395,6 +441,10 @@ GitHub와 ModelDock은 백엔드만 호출합니다. 브라우저에는 키와 �
 | 2026-12-25 | 데이터베이스는 MariaDB를 쓴다 (C-5) |
 | 2026-12-31 | 통계는 소유자와 관리자만 보고, 누적 합계만 둔다 (S-3) |
 | 2026-12-31 | 의견은 프로그램별로 받고, 의견마다 답변 한 칸을 둔다 (O-1, O-5) |
+| 2026-12-31 | 최근 5개 버전의 설치 파일을 보관한다. 지금 버전도 5개에 들어간다 (V-2) |
+| 2026-12-31 | 저장소가 바뀌면 자동으로 다시 정리하지 않고 알리기만 한다. 소유자가 확인하고 적용한다 (R-2) |
+| 2026-12-31 | 회원의 토큰은 본인이 허용했을 때만 저장소 확인에 쓴다 (G-7의 예외, R-4) |
+| 2026-12-31 | 접속 장애는 화면에만 표시하고, 사내 주소는 관리자가 허용한 것만 점검한다 (W-2, W-5) |
 
 ## 14. 참고 자료
 

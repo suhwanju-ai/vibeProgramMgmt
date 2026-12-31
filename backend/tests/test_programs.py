@@ -137,6 +137,9 @@ def test_minimal_program(client: TestClient, session_factory: SessionFactory) ->
         "icon": None,
         "screenshots": [],
         "installers": [],
+        "version_count": 0,
+        "previous_installer_count": 0,
+        "next_removed_version": None,
         "can_edit": True,
         "is_owner": True,
         "is_favorite": False,
@@ -573,7 +576,8 @@ def test_change_type(client: TestClient, session_factory: SessionFactory) -> Non
     add_file(session_factory, program["id"], "screenshot")
     website = {"type": "website", "website_url": "https://example.com"}
     installer = add_file(session_factory, program["id"])
-    assert_invalid(patch(client, program, **website), type="설치 파일을 먼저 삭제해 주세요.")
+    message = "이전 버전을 포함해 설치 파일을 먼저 삭제해 주세요."
+    assert_invalid(patch(client, program, **website), type=message)
     with session_factory.begin() as session:
         session.delete(
             session.scalars(select(ProgramFile).where(ProgramFile.stored_name == installer)).one()
