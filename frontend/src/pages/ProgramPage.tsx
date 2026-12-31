@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router";
 
 import { isNotFound } from "../api/errors";
@@ -17,6 +17,7 @@ import { useAnnouncer } from "../components/use-announcer";
 import { formatDate } from "../datetime";
 import { loginPath } from "../features/auth/next-path";
 import { useRecheckMember, useSession } from "../features/auth/session";
+import { ProgramFeedback } from "../features/feedback/ProgramFeedback";
 import { StatusBadge, SuspendedOwnerBadge, VisibilityBadge } from "../features/programs/badges";
 import { DeleteProgram } from "../features/programs/DeleteProgram";
 import { favoriteMessages, useFavorite } from "../features/programs/favorites";
@@ -150,7 +151,13 @@ function ProgramDetail({ id }: { id: string }) {
   const session = useSession();
   const notice = usePageNotice();
   const expectHeading = useExpectHeading();
-  const { data: program, error, refetch } = useQuery(programQuery(id));
+  const [writingFeedback, setWritingFeedback] = useState(false);
+  const { data: program, error, refetch } = useQuery({
+    ...programQuery(id),
+    // 그사이 지워졌으면 화면이 404로 바뀌어 쓰던 의견을 잃는다.
+    refetchOnWindowFocus: !writingFeedback,
+    refetchOnReconnect: !writingFeedback,
+  });
   useViewReport(id, program !== undefined && !isNotFound(error));
 
   // 보던 중에 지워지거나 볼 수 없게 됐으면 받아 둔 내용도 보여 주지 않는다.
@@ -210,6 +217,7 @@ function ProgramDetail({ id }: { id: string }) {
         <div className="flex min-w-0 flex-col gap-4">
           <ProgramDownloads program={program} />
           <ProgramAbout program={program} editPath={canEdit ? editPath : undefined} />
+          <ProgramFeedback program={program} onWritingChange={setWritingFeedback} />
         </div>
         <div className="flex min-w-0 flex-col gap-4">
           <UsageStats program={program} />

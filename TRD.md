@@ -74,7 +74,7 @@ backend/
     errors.py        오류 코드와 응답 형식
     security.py      해시, 세션, Origin 검사, 암호화, 횟수 제한
     access.py        공개 범위와 권한 판단 (한곳에만 둠)
-    routers/         auth, me, programs, files, imports, categories, admin
+    routers/         auth, me, programs, feedback, files, imports, categories, admin
     services/        github, modeldock, importer, storage, mailer
     cli.py           create-admin, backup-files, verify-files
     serve.py         운영 서버의 시작 (12.1)
@@ -108,7 +108,7 @@ deploy/
 
 ### 5.2 스키마
 
-아래 스키마는 MariaDB 10.11.14에서 실행해 생성과 제약 조건을 확인했습니다. 12.3에서는 1단계에서 다시 확인합니다. `program_favorites`와 `program_stats`는 나중에 더했고 12.1.2에서 확인했습니다.
+아래 스키마는 MariaDB 10.11.14에서 실행해 생성과 제약 조건을 확인했습니다. 12.3에서는 1단계에서 다시 확인합니다. `program_favorites`, `program_stats`, `feedback`은 나중에 더했고 12.1.2에서 확인했습니다.
 
 ```sql
 CREATE TABLE users (
@@ -233,6 +233,22 @@ CREATE TABLE program_stats (               -- 누적 합계. 행이 없으면 0
   CONSTRAINT fk_stats_program FOREIGN KEY (program_id) REFERENCES programs(id) ON DELETE CASCADE
 );
 
+CREATE TABLE feedback (
+  id UUID NOT NULL PRIMARY KEY,
+  program_id UUID NOT NULL,
+  author_id UUID NOT NULL,
+  kind ENUM('opinion','improvement') NOT NULL,
+  body VARCHAR(2000) NOT NULL CHECK (CHAR_LENGTH(body) >= 1),
+  status ENUM('open','in_progress','done','declined') NOT NULL DEFAULT 'open',
+  reply VARCHAR(2000) NULL,                -- 답변이 없으면 NULL
+  created_at DATETIME(3) NOT NULL,
+  updated_at DATETIME(3) NOT NULL,
+  KEY ix_feedback_program (program_id, created_at),
+  KEY ix_feedback_author (author_id, created_at),
+  CONSTRAINT fk_feedback_program FOREIGN KEY (program_id) REFERENCES programs(id) ON DELETE CASCADE,
+  CONSTRAINT fk_feedback_author FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
 CREATE TABLE deleted_files (
   stored_name CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
   deleted_at DATETIME(3) NOT NULL
@@ -323,12 +339,13 @@ CREATE TABLE settings (
 | 로그인 시도 전체 | IP 15분에 100회 (비밀번호가 맞아도 셈). 비밀번호 해싱은 동시 4개, 대기 16개·5초까지 |
 | 가입 | IP 1시간에 5회 |
 | 재설정 요청 | 이메일 1시간에 3회, IP 1시간에 10회 |
+| 의견 남기기 | 회원 1시간에 10건. 저장하지 못한 요청은 세지 않음 |
 
 메모리에 저장하므로 서버를 다시 시작하면 초기화됩니다. 클라이언트 IP는 Caddy가 전달한 값만 믿습니다.
 
 ### 6.5 접근 판단
 
-목록, 상세, 파일, 중복 주소 확인, 즐겨찾기, 조회 알림은 모두 `access.py`의 같은 조건을 씁니다. 라우터에서 공개 범위를 따로 비교하지 않습니다.
+목록, 상세, 파일, 중복 주소 확인, 즐겨찾기, 조회 알림, 의견은 모두 `access.py`의 같은 조건을 씁니다. 라우터에서 공개 범위를 따로 비교하지 않습니다.
 
 | 보는 사람 | 볼 수 있는 프로그램 |
 |---|---|
@@ -339,6 +356,8 @@ CREATE TABLE settings (
 볼 수 없으면 `404`, 볼 수는 있지만 고칠 권한이 없으면 `403`입니다. 즐겨찾기 해제만 예외로, 볼 수 없거나 없는 프로그램이어도 `204`로 같습니다.
 
 통계는 소유자와 관리자만 봅니다(`can_see_stats`).
+
+의견은 프로그램을 볼 수 있는 사람 중 작성자, 소유자, 관리자만 봅니다(`feedback_visible_to`). 상태 변경과 답변은 소유자와 관리자, 삭제는 작성자와 관리자가 합니다. 볼 수 없게 된 프로그램의 의견은 작성자에게도 `404`이고 목록과 개수에서 빠집니다.
 
 ### 6.6 비밀 값 암호화
 
@@ -661,6 +680,17 @@ GitHub와 ModelDock 오류는 HTTP 오류가 아니라 작업의 `error_code`로
 `program_id`가 있으면 다시 정리입니다. 그 프로그램을 볼 수 없으면 `404`, 볼 수만 있으면 `403`이고, `github_url`이 저장된 주소와 다르면(대소문자 무시) `422`입니다. 이 순서로 검사합니다.
 
 작업 오류 코드는 7.3의 GitHub 코드, 7.4의 ModelDock 코드, `MODELDOCK_NOT_CONFIGURED`, `INTERRUPTED`, `INTERNAL_ERROR`입니다. `message`는 `error_code`가 있을 때 화면에 그대로 보여 줄 문장이고, `draft`의 `null`과 `[]`는 확인되지 않았다는 뜻입니다. `usage_guide`가 생기기 전에 저장한 초안도 `null`로 답합니다. 관리자는 횟수 제한을 받지 않으므로 `remaining_today`가 `null`입니다.
+
+### 8.4 의견
+
+요구는 PRD 5.7(O-1~O-8)입니다.
+
+- `POST /api/programs/{id}/feedback`은 `kind`와 `body`만 받습니다. 상태는 `open`, 답변은 `null`로 시작합니다.
+- `GET /api/feedback`은 `box`(`received` 기본, `sent`, `all`), `program_id`, `status`, `kind`, `page`, `size`를 받습니다. `all`은 관리자만 쓸 수 있고 회원에게는 `403`입니다. 최근에 쓴 순서입니다. 없거나 볼 수 없는 `program_id`는 똑같이 빈 목록입니다.
+- `PATCH /api/feedback/{id}`는 보낸 `status`, `reply`만 바꿉니다. 의견 행을 잠그고 다시 읽어 실제로 바뀐 열만 저장하며, 그때만 `updated_at`이 바뀝니다.
+- `body`와 `reply`는 일반 글입니다. 줄바꿈을 `\n`으로 맞춘 뒤 2,000자까지 받고, HTML이나 Markdown으로 해석하지 않습니다. 보이는 글자가 없는 `reply`는 답변 삭제(`null`)입니다.
+- 응답에는 작성자의 이름만 있고 회원 ID와 이메일은 없습니다. 화면은 `can_respond`, `can_delete`로 버튼을 정합니다.
+- 본문과 답변은 로그에 남기지 않습니다.
 
 ## 9. 파일
 

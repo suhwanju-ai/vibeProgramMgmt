@@ -74,11 +74,11 @@ test("분류를 추가하고 고치고 지우면 프로그램이 분류 없음�
     await page.goto("/");
     const menu = page.getByRole("navigation", { name: "주 메뉴" });
     if (testInfo.project.name === "360px") {
-      await expect(menu.getByRole("link")).toHaveCount(3);
+      await expect(menu.getByRole("link")).toHaveCount(4);
       await menu.getByRole("button", { name: "관리" }).click();
     }
     // 즐겨찾기는 사이드바에만 있다.
-    await expect(menu.getByRole("link")).toHaveCount(testInfo.project.name === "360px" ? 7 : 8);
+    await expect(menu.getByRole("link")).toHaveCount(testInfo.project.name === "360px" ? 8 : 9);
     await expectNoHorizontalScroll(page);
     await menu.getByRole("link", { name: "분류 관리" }).click();
     await expect(heading(page, "분류 관리")).toBeFocused();

@@ -39,6 +39,8 @@ ImportStatus = Literal[
     "failed",
     "cancelled",
 ]
+FeedbackKind = Literal["opinion", "improvement"]
+FeedbackStatus = Literal["open", "in_progress", "done", "declined"]
 
 
 def utcnow() -> datetime:
@@ -74,6 +76,8 @@ class Base(DeclarativeBase):
         Visibility: Enum(*get_args(Visibility)),
         FileKind: Enum(*get_args(FileKind)),
         ImportStatus: Enum(*get_args(ImportStatus)),
+        FeedbackKind: Enum(*get_args(FeedbackKind)),
+        FeedbackStatus: Enum(*get_args(FeedbackStatus)),
     }
 
 
@@ -247,6 +251,28 @@ class ProgramStats(Base):
     download_count: Mapped[int] = mapped_column(
         mysql.BIGINT(unsigned=True), default=0, server_default=text("0")
     )
+
+
+class Feedback(Base):
+    __tablename__ = "feedback"
+    __table_args__ = (
+        Index("ix_feedback_program", "program_id", "created_at"),
+        Index("ix_feedback_author", "author_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
+    program_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("programs.id", name="fk_feedback_program", ondelete="CASCADE")
+    )
+    author_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", name="fk_feedback_author", ondelete="CASCADE")
+    )
+    kind: Mapped[FeedbackKind]
+    body: Mapped[str] = mapped_column(String(2000))
+    status: Mapped[FeedbackStatus] = mapped_column(default="open", server_default="open")
+    reply: Mapped[str | None] = mapped_column(String(2000))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
 class DeletedFile(Base):

@@ -18,7 +18,18 @@ from app.config import Settings
 from app.db import make_engine, make_session_factory
 from app.errors import AppError, ErrorCode, error_response, register_error_handlers
 from app.logs import configure_logging, request_id_var
-from app.routers import admin, auth, categories, files, health, imports, integrations, me, programs
+from app.routers import (
+    admin,
+    auth,
+    categories,
+    feedback,
+    files,
+    health,
+    imports,
+    integrations,
+    me,
+    programs,
+)
 from app.security import OriginMiddleware, RateLimiter, SecretBox
 from app.services.cleanup import FileCleaner
 from app.services.importer import ImportWorker
@@ -178,6 +189,7 @@ def create_app(
     app.include_router(integrations.router)
     app.include_router(categories.router)
     app.include_router(programs.router)
+    app.include_router(feedback.router)
     app.include_router(files.router)
     app.include_router(imports.router)
 

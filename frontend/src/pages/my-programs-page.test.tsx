@@ -103,12 +103,14 @@ describe("내 프로그램", () => {
       ["프로그램", "/"],
       ["즐겨찾기", "/my/favorites"],
       ["내 프로그램", PATH],
+      ["의견함", "/my/feedback"],
       ["내 설정", "/my/settings"],
     ]);
     // 좁은 화면의 탭에는 즐겨찾기를 두지 않는다.
     expect(links(menus[1]!)).toEqual([
       ["프로그램", "/"],
       ["내 프로그램", PATH],
+      ["의견함", "/my/feedback"],
       ["내 설정", "/my/settings"],
     ]);
     await userEvent.click(within(menus[0]!).getByRole("link", { name: "내 프로그램" }));

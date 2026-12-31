@@ -13,6 +13,8 @@ interface MenuItem {
   label: string;
   icon: IconName;
   sidebarOnly?: boolean;
+  /** 새 의견 수를 함께 보여 준다. */
+  showsNewFeedback?: boolean;
 }
 
 const memberMenu: MenuItem[] = [
@@ -20,6 +22,7 @@ const memberMenu: MenuItem[] = [
   // 좁은 화면에는 자리가 모자라 탭 대신 프로그램 화면 위의 링크로 연다(5단계 UX 스펙 2장).
   { to: "/my/favorites", label: "즐겨찾기", icon: "star", sidebarOnly: true },
   { to: "/my/programs", label: "내 프로그램", icon: "folder" },
+  { to: "/my/feedback", label: "의견함", icon: "message", showsNewFeedback: true },
   { to: "/my/settings", label: "내 설정", icon: "person" },
 ];
 
@@ -107,7 +110,30 @@ function UsageBox({ me: { imports, storage } }: { me: Me }) {
   );
 }
 
-function MenuGroup({ title, label, items }: { title: string; label: string; items: MenuItem[] }) {
+/** 새 의견이 있을 때만 메뉴의 낭독 이름에 수를 더한다. */
+const describeNewFeedback = (label: string, count: number) =>
+  count > 0 ? `${label}, 새 의견 ${count.toLocaleString("ko-KR")}건` : undefined;
+
+/** 뜻은 메뉴의 낭독 이름이 전한다. */
+function CountBadge({ count, className }: { count: number; className: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`min-w-5 rounded-full whitespace-nowrap bg-accent px-1 text-center text-caption font-bold text-side ${className}`}
+    >
+      {count > 99 ? "99+" : count}
+    </span>
+  );
+}
+
+interface MenuGroupProps {
+  title: string;
+  label: string;
+  items: MenuItem[];
+  newFeedback?: number;
+}
+
+function MenuGroup({ title, label, items, newFeedback = 0 }: MenuGroupProps) {
   return (
     <div>
       <p
@@ -117,29 +143,41 @@ function MenuGroup({ title, label, items }: { title: string; label: string; item
         {title}
       </p>
       <ul aria-label={label} className="flex flex-col gap-1">
-        {items.map(({ to, label, icon }) => (
-          <li key={to}>
-            <NavLink
-              to={to}
-              end={to === "/"}
-              className="group flex min-h-11 items-center gap-3 rounded-control px-3 text-label transition-colors hover:bg-side-active hover:text-white aria-[current=page]:bg-side-active aria-[current=page]:text-white"
-            >
-              <Icon name={icon} />
-              {label}
-              <span
-                aria-hidden="true"
-                className="ml-auto hidden size-1.5 rounded-full bg-accent group-aria-[current=page]:block"
-              />
-            </NavLink>
-          </li>
-        ))}
+        {items.map(({ to, label, icon, showsNewFeedback }) => {
+          const count = showsNewFeedback ? newFeedback : 0;
+          return (
+            <li key={to}>
+              <NavLink
+                to={to}
+                end={to === "/"}
+                aria-label={describeNewFeedback(label, count)}
+                className="group flex min-h-11 items-center gap-3 rounded-control px-3 text-label transition-colors hover:bg-side-active hover:text-white aria-[current=page]:bg-side-active aria-[current=page]:text-white"
+              >
+                <Icon name={icon} />
+                {label}
+                {count > 0 ? (
+                  <CountBadge count={count} className="ml-auto" />
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className="ml-auto hidden size-1.5 rounded-full bg-accent group-aria-[current=page]:block"
+                  />
+                )}
+              </NavLink>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
 }
 
 /** 768px 이상 */
-export function Sidebar({ me, ...logout }: { me: Me } & LogoutProps) {
+export function Sidebar({
+  me,
+  newFeedback,
+  ...logout
+}: { me: Me; newFeedback: number } & LogoutProps) {
   return (
     <aside
       aria-label="메뉴와 내 계정"
@@ -149,7 +187,7 @@ export function Sidebar({ me, ...logout }: { me: Me } & LogoutProps) {
         <Brand inverted />
       </div>
       <nav aria-label="주 메뉴" className="flex flex-1 flex-col justify-between gap-6">
-        <MenuGroup title="WORKSPACE" label="작업 공간" items={memberMenu} />
+        <MenuGroup title="WORKSPACE" label="작업 공간" items={memberMenu} newFeedback={newFeedback} />
         {me.role === "admin" && (
           <MenuGroup title="MANAGE" label="운영 관리" items={adminMenu} />
         )}
@@ -271,25 +309,35 @@ function AdminTab() {
 }
 
 /** 768px 미만의 아래쪽 탭 */
-export function MobileTabs({ me }: { me: Me }) {
+export function MobileTabs({ me, newFeedback }: { me: Me; newFeedback: number }) {
   return (
     <nav
       aria-label="주 메뉴"
       className="fixed inset-x-0 bottom-0 z-1 border-t border-side-line bg-side pb-[env(safe-area-inset-bottom)] text-side-text md:hidden"
     >
       <ul className="flex h-16 gap-1 p-1.5">
-        {memberMenu.filter(({ sidebarOnly }) => !sidebarOnly).map(({ to, label, icon }) => (
-          <li key={to} className="flex-1">
-            <NavLink
-              to={to}
-              end={to === "/"}
-              className={`${tabClass} aria-[current=page]:bg-side-active aria-[current=page]:font-bold aria-[current=page]:text-white`}
-            >
-              <Icon name={icon} />
-              {label}
-            </NavLink>
-          </li>
-        ))}
+        {memberMenu.filter(({ sidebarOnly }) => !sidebarOnly).map((item) => {
+          const { to, label, icon, showsNewFeedback } = item;
+          const count = showsNewFeedback ? newFeedback : 0;
+          return (
+            <li key={to} className="flex-1">
+              <NavLink
+                to={to}
+                end={to === "/"}
+                aria-label={describeNewFeedback(label, count)}
+                className={`${tabClass} aria-[current=page]:bg-side-active aria-[current=page]:font-bold aria-[current=page]:text-white`}
+              >
+                <span className="relative">
+                  <Icon name={icon} />
+                  {count > 0 && (
+                    <CountBadge count={count} className="absolute -top-1 left-3 leading-4" />
+                  )}
+                </span>
+                {label}
+              </NavLink>
+            </li>
+          );
+        })}
         {me.role === "admin" && <AdminTab />}
       </ul>
     </nav>

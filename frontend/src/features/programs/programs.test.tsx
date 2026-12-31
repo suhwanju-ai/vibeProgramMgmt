@@ -787,7 +787,9 @@ describe("삭제", () => {
   it("확인하기 전에는 지우지 않고, Esc로 닫으면 삭제 버튼으로 돌아간다", async () => {
     const { dialog, calls } = await openDialog();
     expect(within(dialog).getByRole("button", { name: "취소" })).toHaveFocus();
-    expect(dialog).toHaveAccessibleDescription("되돌릴 수 없습니다.");
+    expect(dialog).toHaveAccessibleDescription(
+      "받은 의견과 답변도 모두 지워집니다. 되돌릴 수 없습니다.",
+    );
 
     await userEvent.keyboard("{Escape}");
 

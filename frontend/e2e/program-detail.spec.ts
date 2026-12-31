@@ -95,6 +95,7 @@ test("소개를 안전하게 보여 주고 설치 파일을 내려받는다", as
     "스크린샷",
     "설치와 실행 방법",
     "사용법",
+    "의견과 개선 요청",
     "이용 통계",
     "프로그램 정보",
   ]);
@@ -117,8 +118,14 @@ test("소개를 안전하게 보여 주고 설치 파일을 내려받는다", as
   await expect(about.getByRole("link")).toHaveAttribute("href", "https://example.com/a");
   const code = about.getByRole("region", { name: "코드" });
   await code.focus();
-  await page.keyboard.press("ArrowRight");
-  await expect.poll(() => code.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  // 초점이 화면을 옮기는 중에 누른 키는 브라우저가 버리기도 한다. 초점은 그대로 두고 다시 누른다.
+  await expect(async () => {
+    await expect(code).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect
+      .poll(() => code.evaluate((element) => element.scrollLeft), { timeout: 1000 })
+      .toBeGreaterThan(0);
+  }).toPass({ timeout: 5000 });
 
   const picture = page.getByAltText(`${name} 스크린샷 2`);
   await picture.scrollIntoViewIfNeeded();

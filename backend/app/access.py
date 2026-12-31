@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends, Request
 from sqlalchemy import ColumnElement, Select, and_, or_, select, true
@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, load_only
 
 from app.db import SessionDep
 from app.errors import AppError, ErrorCode
-from app.models import ImportJob, Program, ProgramFile, User, UserStatus, utcnow
+from app.models import Feedback, ImportJob, Program, ProgramFile, User, UserStatus, utcnow
 from app.services.sessions import find_session_user, read_session_cookie
 
 IMPORT_LIFETIME = timedelta(days=30)
@@ -174,6 +174,103 @@ def require_editable_program(
 
 
 EditableProgram = Annotated[Program, Depends(require_editable_program)]
+
+
+def require_visible_program(
+    program_id: uuid.UUID, member: CurrentMember, session: SessionDep
+) -> Program:
+    """회원이 볼 수 있는 프로그램. 본문을 검사하기 전에 401, 404로 답한다."""
+    return find_visible_program(session, member, program_id)
+
+
+VisibleProgram = Annotated[Program, Depends(require_visible_program)]
+
+
+# --- 의견 (5단계 계약 2장, 4장) ---
+
+type FoundFeedback = tuple[Feedback, Program, str]
+
+
+def feedback_visible_to(viewer: User) -> ColumnElement[bool]:
+    """`viewer`가 볼 수 있는 `Feedback`의 조건. `Program`과 조인해서 쓴다.
+
+    볼 수 없게 된 프로그램의 의견은 본인이 쓴 것도 빠진다.
+    """
+    if viewer.role == "admin":
+        return true()
+    involved = or_(Feedback.author_id == viewer.id, Program.owner_id == viewer.id)
+    return and_(visible_to(viewer), involved)
+
+
+def select_feedback(viewer: User) -> Select[Feedback, Program, str]:
+    """볼 수 있는 의견, 그 프로그램, 작성자 이름. 프로그램은 ID, 이름, 소유자만 읽는다."""
+    return (
+        select(Feedback, Program, User.name)
+        .join(Program, Program.id == Feedback.program_id)
+        .join(User, User.id == Feedback.author_id)
+        .where(feedback_visible_to(viewer))
+        .options(load_only(Program.name, Program.owner_id, raiseload=True))
+    )
+
+
+def find_visible_feedback(session: Session, viewer: User, feedback_id: uuid.UUID) -> FoundFeedback:
+    """없거나 볼 수 없으면 똑같이 404. 조인한 행을 잠그면 잠금 순서가 엇갈리므로 잠그지 않는다."""
+    row = session.execute(select_feedback(viewer).where(Feedback.id == feedback_id)).one_or_none()
+    if not row:
+        raise AppError(ErrorCode.NOT_FOUND)
+    feedback, program, author_name = row
+    return feedback, program, author_name
+
+
+def can_respond_to_feedback(viewer: User, program: Program) -> bool:
+    """상태를 바꾸고 답변을 쓸 수 있는지. 소유자와 관리자다."""
+    return can_edit(viewer, program)
+
+
+def can_delete_feedback(viewer: User, feedback: Feedback) -> bool:
+    """작성자와 관리자만 지운다. 소유자가 불리한 의견을 지울 수 없다 (K-68)."""
+    return viewer.role == "admin" or viewer.id == feedback.author_id
+
+
+def find_respondable_feedback(
+    session: Session, member: User, feedback_id: uuid.UUID
+) -> FoundFeedback:
+    found = find_visible_feedback(session, member, feedback_id)
+    if not can_respond_to_feedback(member, found[1]):
+        raise AppError(ErrorCode.FORBIDDEN)
+    return found
+
+
+def find_deletable_feedback(
+    session: Session, member: User, feedback_id: uuid.UUID
+) -> FoundFeedback:
+    found = find_visible_feedback(session, member, feedback_id)
+    if not can_delete_feedback(member, found[0]):
+        raise AppError(ErrorCode.FORBIDDEN)
+    return found
+
+
+def require_respondable_feedback(
+    feedback_id: uuid.UUID, member: CurrentMember, session: SessionDep
+) -> uuid.UUID:
+    """본문을 검사하기 전에 401, 404, 403으로 답한다. 쓰기 전에 트랜잭션 안에서 다시 확인한다."""
+    find_respondable_feedback(session, member, feedback_id)
+    return feedback_id
+
+
+RespondableFeedbackId = Annotated[uuid.UUID, Depends(require_respondable_feedback)]
+
+FeedbackBox = Literal["received", "sent", "all"]
+
+
+def require_feedback_box(member: CurrentMember, box: FeedbackBox = "received") -> FeedbackBox:
+    """전체 의견함은 관리자만 연다. 다른 쿼리를 검사하기 전에 403으로 답한다."""
+    if box == "all" and member.role != "admin":
+        raise AppError(ErrorCode.FORBIDDEN)
+    return box
+
+
+AllowedFeedbackBox = Annotated[FeedbackBox, Depends(require_feedback_box)]
 
 
 # --- 자동 정리 작업 (3단계 계약 4.3) ---
