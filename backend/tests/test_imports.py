@@ -203,16 +203,35 @@ def test_empty_items_are_null_and_saved_as_empty_text(
     mock_repo(outside)
     mock(outside, reply({"summary": "사진 정리", "program_type": "local"}))
     draft = portal.finish()["draft"]
-    assert (draft["description"], draft["install_guide"], draft["features"]) == (None, None, [])
+    guides = ("description", "install_guide", "usage_guide")
+    assert [draft[name] for name in (*guides, "features")] == [None, None, None, []]
     body = draft | {"status": "developing"}
     assert_error(
         portal.member.post(PROGRAMS, json=body),
         422,
         "VALIDATION_ERROR",
-        dict.fromkeys(("description", "install_guide"), "입력값이 올바르지 않습니다."),
+        dict.fromkeys(guides, "입력값이 올바르지 않습니다."),
     )
-    body |= {"description": "", "install_guide": ""}
+    body |= dict.fromkeys(guides, "")
     assert portal.member.post(PROGRAMS, json=body).status_code == 201
+
+
+def test_draft_saved_before_usage_guide(portal: Portal) -> None:
+    """`usage_guide`가 생기기 전에 저장한 초안도 읽을 수 있고, 그 항목은 null이다."""
+    old = {
+        "name": "mytool",
+        "type": "local",
+        "summary": "사진 정리",
+        "description": None,
+        "features": [],
+        "tech_stack": ["Python"],
+        "install_guide": "설치",
+        "tags": [],
+        "version": None,
+        "website_url": None,
+    }
+    job_id = portal.add_job("succeeded", draft=old)
+    assert portal.read(job_id)["draft"] == old | {"usage_guide": None}
 
 
 def test_renamed_repository(portal: Portal, outside: respx.MockRouter) -> None:
@@ -384,13 +403,15 @@ def assert_registers_by_hand(portal: Portal, done: dict[str, Any], code: str) ->
         "features": [],
         "tech_stack": draft["tech_stack"],
         "install_guide": None,
+        "usage_guide": None,
         "tags": draft["tags"],
         "version": "1.2.0",
         "website_url": "https://mytool.example.com",
     }
     assert "Python" in draft["tech_stack"]
     assert portal.count(Program) == 0
-    by_hand = {"type": "local", "description": "", "install_guide": "", "status": "developing"}
+    guides = dict.fromkeys(("description", "install_guide", "usage_guide"), "")
+    by_hand = {"type": "local", "status": "developing"} | guides
     saved = portal.member.post(PROGRAMS, json=draft | by_hand | {"github_url": URL})
     assert saved.status_code == 201, saved.text
     assert (saved.json()["name"], saved.json()["version"]) == ("mytool", "1.2.0")

@@ -230,8 +230,8 @@ export function useImportJob({
     });
   }
 
-  /** 보던 작업을 놓고 `message`를 알린다. */
-  function release(message: string) {
+  /** 보던 작업을 놓는다. `message`가 있으면 알린다. */
+  function release(message?: string) {
     follow(undefined);
     mutation.reset();
     setNotice(message);

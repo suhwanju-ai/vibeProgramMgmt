@@ -125,11 +125,9 @@ function ProgramDetail({ id }: { id: string }) {
                 <Link to={editPath} className={buttonClass("secondary")}>
                   수정
                 </Link>
-                {program.github_url !== null && (
-                  <Link to={`/programs/${program.id}/reimport`} className={buttonClass("secondary")}>
-                    다시 정리
-                  </Link>
-                )}
+                <Link to={`/programs/${program.id}/reimport`} className={buttonClass("secondary")}>
+                  다시 정리
+                </Link>
                 {/* 잘못 누르지 않게 떨어뜨린다. */}
                 <div className="mt-3 md:mt-0 md:ml-6">
                   <DeleteProgram memberId={member.id} program={program} />

@@ -561,7 +561,7 @@ test("ModelDock이 실패하면 GitHub 기본 정보만 비교하고, 없는 항
   await expect(page.getByRole("checkbox")).toHaveCount(5);
   await expect(
     page.getByText(
-      "저장소에서 확인하지 못해 그대로 두는 항목: 종류, 설치와 실행 방법, 상세 소개, 주요 기능",
+      "저장소에서 확인하지 못해 그대로 두는 항목: 종류, 설치와 실행 방법, 상세 소개, 주요 기능, 사용법",
     ),
   ).toBeVisible();
   const rows = await readRows();
@@ -605,4 +605,62 @@ test("적용할 때 프로그램이 지워졌으면 그렇게 알린다", async 
   // 잠깐 나왔다가 사라지지 않는지 본다.
   await page.waitForTimeout(1_500);
   await expect(page.getByText("삭제되었거나 볼 수 없는 프로그램입니다.")).toBeVisible();
+});
+
+const chooseReadme = (page: Page, text: string) =>
+  page
+    .locator("[data-kind=readme]")
+    .setInputFiles({ name: "README.md", mimeType: "text/markdown", buffer: Buffer.from(text) });
+
+test("README.md로 등록하고, GitHub 주소가 없어도 다시 정리해 고른 항목만 바꾼다", async ({
+  page,
+}) => {
+  test.slow();
+  answer.usage_guide = "1. 폴더를 고릅니다.";
+  await page.goto("/programs/new");
+  await chooseReadme(page, "# 사진 정리");
+  await expect(page.getByRole("textbox", { name: "사용법" })).toHaveValue("1. 폴더를 고릅니다.");
+  await expect(page.getByRole("textbox", { name: "상세 소개" })).toHaveValue("새 상세");
+  await expect(page.getByRole("textbox", { name: "주요 기능" })).toHaveValue("새 기능 하나\n새 기능 둘");
+  await page.getByRole("textbox", { name: "버전" }).fill("3.0");
+  await page.getByLabel("상태").selectOption({ label: "운영 중" });
+  await button(page, "프로그램 등록").click();
+  await expect(page.getByRole("heading", { level: 1, name: "사진 정리" })).toBeVisible();
+  const id = new URL(page.url()).pathname.split("/").at(-1)!;
+  expect(await stored(id)).toMatchObject({
+    description: "새 상세",
+    usage_guide: "1. 폴더를 고릅니다.",
+    install_guide: "새 설치",
+    github_url: null,
+  });
+
+  Object.assign(answer, { usage_guide: "바뀐 사용법", description: "바뀐 상세", install_guide: null });
+  const patches = watchPatches(page);
+  await page.getByRole("link", { name: "다시 정리" }).click();
+  const rows = await readRows();
+  await chooseReadme(page, "# 사진 정리");
+  await expect(compared(page)).toHaveText("달라진 항목 2개");
+  await expect(compared(page)).toBeFocused();
+  await expect(
+    page.getByText("README에서 확인하지 못해 그대로 두는 항목: 설치와 실행 방법"),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+  expect(diffRows(rows, await readRows())).toEqual([]);
+  await row(page, "사용법").check();
+  await button(page, "고른 항목 적용").click();
+  await applied(page, 1);
+  await expectOnly(rows, id, ["usage_guide"]);
+  expect(patches.map(({ body }) => Object.keys(body).sort())).toEqual([
+    ["expected_updated_at", "usage_guide"],
+  ]);
+
+  // ModelDock이 실패하면 까닭만 보여 주고 아무것도 바꾸자고 하지 않는다.
+  modelStatus = 500;
+  await page.goto(`/programs/${id}/reimport`);
+  await chooseReadme(page, "# 사진 정리");
+  await expect(page.getByRole("button", { name: "다시 시도" })).toBeVisible();
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await expect(compared(page)).toHaveCount(0);
 });

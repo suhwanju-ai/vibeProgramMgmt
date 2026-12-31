@@ -27,6 +27,7 @@ type DraftErrorCode = ModelDockCode | Literal["MODELDOCK_NOT_CONFIGURED"]
 # 입력 상한과 앞 답의 문제를 받아 모델에 보낼 글을 만든다.
 type _Build = Callable[[int, tuple[str, ...]], list[dict[str, str]]]
 
+# 늘리면 문맥이 짧은 서버가 거절하고 느린 서버는 제한 시간을 넘긴다. 지시문의 글자 수와 맞춘다.
 MAX_TOKENS = 4_000
 README_KEEP = 4_000  # 다른 자료를 없애기 전에는 README를 이보다 짧게 줄이지 않는다.
 TREE_LEVELS = 2
@@ -40,7 +41,14 @@ INSTRUCTIONS = """\
 {"summary": "120자 이하 한 줄 소개", "description": "Markdown 상세 소개",
  "features": ["주요 기능"], "tech_stack": ["기술 이름"],
  "install_guide": "Markdown 설치와 실행 방법 또는 null",
+ "usage_guide": "Markdown 사용법 또는 null",
  "tags": ["짧은 태그"], "program_type": "website, local, app 중 하나 또는 null"}
+같은 내용을 여러 항목에 되풀이하지 말고 아래처럼 나누세요.
+- description: 무엇을 하는 프로그램이고 누구에게 왜 필요한지. 기능 목록, 설치, 사용 순서는 쓰지 않음
+- features: 할 수 있는 일. 한 항목에 기능 하나를 짧게
+- install_guide: 준비물, 설치, 설정, 처음 실행하기까지
+- usage_guide: 실행하거나 접속한 뒤의 사용 순서, 화면 조작, 명령과 옵션의 예
+글은 간결하게 쓰고, 답 전체를 3,000자 안으로 맞추세요.
 표, 이미지, HTML은 쓰지 마세요.
 website는 브라우저로 접속하는 서비스, local은 PC에 설치하거나 실행하는 프로그램,
 app은 휴대폰이나 태블릿 앱입니다."""
@@ -56,6 +64,7 @@ class Draft(BaseModel):
     features: list[str] = []
     tech_stack: list[str] = []
     install_guide: str | None = None
+    usage_guide: str | None = None  # 이 항목이 생기기 전에 저장한 초안에는 없다.
     tags: list[str] = []
     version: str | None = None
     website_url: str | None = None
@@ -276,6 +285,9 @@ class ModelDraft(BaseModel):
     features: Annotated[list[_Line200], Field(max_length=20), _list(200, 20, _clean_line)] = []
     tech_stack: Annotated[list[_Line50], Field(max_length=30), _list(50, 30, _clean_line)] = []
     install_guide: Annotated[
+        Annotated[str, Field(max_length=10_000)] | None, _text(10_000, _clean_text)
+    ] = None
+    usage_guide: Annotated[
         Annotated[str, Field(max_length=10_000)] | None, _text(10_000, _clean_text)
     ] = None
     tags: Annotated[list[_Tag], Field(max_length=10), _list(30, 10, _clean_tag)] = []

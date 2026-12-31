@@ -27,10 +27,11 @@ import {
   changesOf,
   compareDraft,
   type CompareKey,
-  type FinishedJob,
+  type CompareSource,
   findChangedRows,
   findTypeBlock,
   isApplied,
+  isReadme,
   keepSelectable,
   needsWebsiteUrl,
   type Selection,
@@ -88,7 +89,7 @@ function describePrivateSource(visibility: Program["visibility"]): string {
 
 interface ComparisonProps {
   memberId: string;
-  job: FinishedJob;
+  source: CompareSource;
   /** 새 정리를 시작하는 중 */
   locked: boolean;
 }
@@ -98,10 +99,10 @@ export function Comparison({
   programId,
   ...props
 }: ComparisonProps & { programId: string }) {
-  const { job } = props;
+  const { source } = props;
   const headingRef = useRef<HTMLHeadingElement>(null);
   const { data, error, errorUpdatedAt, refetch } = useQuery({
-    queryKey: ["program-to-compare", programId, job.id],
+    queryKey: ["program-to-compare", programId, source.id],
     queryFn: ({ client, signal }) => fetchProgram(client, programId, signal),
     // 저절로 바뀌면 남의 수정을 말없이 덮어쓰게 된다.
     staleTime: Infinity,
@@ -136,7 +137,7 @@ export function Comparison({
 
 function CompareForm({
   memberId,
-  job,
+  source,
   locked,
   program: loaded,
 }: ComparisonProps & { program: Program }) {
@@ -170,10 +171,11 @@ function CompareForm({
       await assertSameMember(queryClient, memberId);
       try {
         return await updateProgram(program.id, {
-          ...changesOf(program, job, keys),
+          ...changesOf(program, source, keys),
           ...(duplicateConfirmed && { confirm_duplicate: true as const }),
           ...(privateConfirmed && { confirm_private_source: true as const }),
-          import_job_id: job.id,
+          // README 초안은 서버에 작업이 없다.
+          ...(!isReadme(source) && { import_job_id: source.id }),
           expected_updated_at: program.updated_at,
         });
       } catch (error) {
@@ -187,7 +189,7 @@ function CompareForm({
           throw isOutcomeUnknown(reason) ? new ConflictError(undefined, error) : reason;
         }
         // 적용됐는데 응답만 잃은 것이다.
-        if (isApplied(latest, job, keys)) return latest;
+        if (isApplied(latest, source, keys)) return latest;
         throw isConflict ? new ConflictError(latest, error) : error;
       }
     },
@@ -196,9 +198,9 @@ function CompareForm({
   const pending = mutation.isPending || mutation.isSuccess;
   const blocked = pending || locked;
 
-  const { rows, untouched, erased } = compareDraft(program, job, selected);
-  const { saved, drafted } = valuesToCompare(program, job);
-  const typeBlock = findTypeBlock(program, job);
+  const { rows, untouched, erased } = compareDraft(program, source, selected);
+  const { saved, drafted } = valuesToCompare(program, source);
+  const typeBlock = findTypeBlock(program, source);
   const editPath = `/programs/${program.id}/edit`;
 
   function focusRow(key: CompareKey | undefined) {
@@ -216,8 +218,8 @@ function CompareForm({
     if (blocked) return;
     const next = new Set(selected);
     if (!next.delete(key)) next.add(key);
-    const kept = keepSelectable(program, job, next);
-    const after = compareDraft(program, job, kept).rows;
+    const kept = keepSelectable(program, source, next);
+    const after = compareDraft(program, source, kept).rows;
     const added = after.filter((row) => !rows.includes(row));
     const removed = rows.filter((row) => !after.includes(row));
     const particles = ["을", "를"] as const;
@@ -259,7 +261,7 @@ function CompareForm({
     const kept = new Set([...selected].filter((key) => !changed.includes(key)));
     flushSync(() => {
       setProgram(latest);
-      setSelected(keepSelectable(latest, job, kept));
+      setSelected(keepSelectable(latest, source, kept));
       setJustChanged(changed);
       setRowChange("");
       mutation.reset();
@@ -273,7 +275,7 @@ function CompareForm({
     const issue =
       keys.length === 0
         ? "nothing"
-        : needsWebsiteUrl(program, job, selected)
+        : needsWebsiteUrl(program, source, selected)
           ? "website_url"
           : undefined;
     // 오류가 설명으로 읽히도록 그린 뒤에 초점을 옮긴다.
@@ -402,7 +404,7 @@ function CompareForm({
       ))}
       {untouched.length > 0 && (
         <p className="text-muted">
-          저장소에서 확인하지 못해 그대로 두는 항목:{" "}
+          {isReadme(source) ? "README" : "저장소"}에서 확인하지 못해 그대로 두는 항목:{" "}
           {untouched.map((key) => fieldLabels[key]).join(", ")}
         </p>
       )}

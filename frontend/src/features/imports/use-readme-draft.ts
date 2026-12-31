@@ -8,19 +8,17 @@ import {
   recheckMember,
   updateRemainingImports,
 } from "../auth/session";
-import type { DraftKey, FillReport } from "./fill";
-import { type ImportDraft, isDailyLimit } from "./import-job";
+import { isDailyLimit } from "./import-job";
 import {
-  coveredKeys,
   draftFromReadme,
   ReadmeFileError,
   type ReadmeResult,
   readReadme,
-  toImportDraft,
 } from "./readme-draft";
 import { usePanelFocus } from "./use-panel-focus";
 
-export type ReadmeView =
+/** `report`는 결과를 화면에 옮긴 뒤 화면마다 보여 줄 내용이다. */
+export type ReadmeView<T> =
   | { kind: "idle" }
   | { kind: "waiting"; fileName: string }
   /** 회원이 결과를 기다리지 않기로 했다. */
@@ -29,29 +27,29 @@ export type ReadmeView =
   | { kind: "invalid"; message: string }
   | { kind: "limit"; message: string }
   | { kind: "error"; error: unknown }
-  | { kind: "filled"; file: File; result: ReadmeResult; report: FillReport };
+  | { kind: "filled"; file: File; result: ReadmeResult; report: T };
 
 const resultKinds = ["filled"];
 
 const isInProgress = (error: unknown) =>
   error instanceof ApiError && error.code === "IMPORT_IN_PROGRESS";
 
-interface ReadmeDraftOptions {
+interface ReadmeDraftOptions<T> {
   memberId: string;
-  /** 저장하는 중에는 채우지 않는다. */
+  /** 저장하는 중에는 시작하거나 결과를 옮기지 않는다. */
   paused: boolean;
-  /** 초안을 양식에 옮긴다. */
-  onDraft: (draft: ImportDraft, covered: readonly DraftKey[]) => FillReport;
+  /** 결과를 화면에 옮긴다. 결과마다 한 번만 부른다. */
+  onResult: (result: ReadmeResult) => T;
 }
 
 /**
- * README.md로 초안 만들기 (F25). 작업을 확인하는 주소가 없어 응답을 끝까지 기다리고,
+ * README.md로 초안 만들기 (F25). 등록과 다시 정리가 함께 쓴다. 작업을 확인하는 주소가 없어 응답을 끝까지 기다리고,
  * 화면을 떠나면 결과를 받을 수 없다.
  */
-export function useReadmeDraft({ memberId, paused, onDraft }: ReadmeDraftOptions) {
+export function useReadmeDraft<T>({ memberId, paused, onResult }: ReadmeDraftOptions<T>) {
   const queryClient = useQueryClient();
   const [stopped, setStopped] = useState(false);
-  const [applied, setApplied] = useState<{ result: ReadmeResult; report: FillReport }>();
+  const [applied, setApplied] = useState<{ result: ReadmeResult; report: T }>();
   /** 기다리는 요청. 다시 그리기 전에 연달아 골라도 한 번만 보낸다. */
   const running = useRef<AbortController>(undefined);
 
@@ -104,15 +102,20 @@ export function useReadmeDraft({ memberId, paused, onDraft }: ReadmeDraftOptions
     recheckMember(queryClient);
   }
 
+  /** 끝난 결과의 안내를 지운다. */
+  function clear() {
+    if (!waiting) mutation.reset();
+  }
+
   useEffect(() => {
     if (paused || !result || applied?.result === result) return;
-    setApplied({ result, report: onDraft(toImportDraft(result), coveredKeys(result)) });
+    setApplied({ result, report: onResult(result) });
   });
 
   // 화면을 떠나면 결과를 쓸 곳이 없다.
   useEffect(() => () => running.current?.abort(), []);
 
-  function findView(): ReadmeView {
+  function findView(): ReadmeView<T> {
     if (waiting) return { kind: "waiting", fileName: variables!.file.name };
     if (stopped) return { kind: "stopped" };
     if (result) return { kind: "filled", file: variables!.file, result, report: applied!.report };
@@ -127,5 +130,7 @@ export function useReadmeDraft({ memberId, paused, onDraft }: ReadmeDraftOptions
   const view = findView();
   const { headingRef, panelProps } = usePanelFocus(view.kind, resultKinds, false);
 
-  return { view, waiting, start, stop, headingRef, panelProps };
+  return { view, waiting, start, stop, clear, headingRef, panelProps };
 }
+
+export type ReadmeDraftControl<T> = ReturnType<typeof useReadmeDraft<T>>;

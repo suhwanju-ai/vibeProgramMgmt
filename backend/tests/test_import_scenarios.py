@@ -70,6 +70,7 @@ def test_readme_that_tricks_the_model(portal: Portal, outside: respx.MockRouter)
         "features",
         "tech_stack",
         "install_guide",
+        "usage_guide",
         "tags",
         "version",
         "website_url",

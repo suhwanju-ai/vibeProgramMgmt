@@ -25,6 +25,8 @@ export interface ImportDraft {
   features: string[];
   tech_stack: string[];
   install_guide: string | null;
+  /** 이 항목이 생기기 전에 만든 초안도 서버가 `null`로 채워 준다. */
+  usage_guide: string | null;
   tags: string[];
   version: string | null;
   website_url: string | null;

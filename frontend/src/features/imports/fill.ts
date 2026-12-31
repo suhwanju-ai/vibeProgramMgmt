@@ -16,6 +16,7 @@ export const draftKeys = [
   "install_guide",
   "description",
   "features",
+  "usage_guide",
   "tags",
   "tech_stack",
   "version",
