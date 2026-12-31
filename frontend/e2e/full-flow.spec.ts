@@ -468,6 +468,7 @@ test("가입, 승인, 자동 정리, 공개, 내려받기, 다시 정리, 관리
     await expect(heading(visitor, "페이지를 찾을 수 없습니다")).toBeVisible();
     await button(page, "로그아웃").click();
     await expect(page.getByText("로그아웃했습니다.")).toBeVisible();
+    await expect(page).toHaveURL("/");
     await page.goto("/my/programs");
     await expect(heading(page, "로그인")).toBeVisible();
   });

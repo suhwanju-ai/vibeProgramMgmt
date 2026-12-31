@@ -51,7 +51,7 @@ export type Session =
   /** 로그인했는지 알 수 없다. 방문자로 단정하지 않는다. */
   | { status: "unknown"; error: unknown; retry: () => void };
 
-/** 로그인 화면으로 옮기며 전달하는 알림 */
+/** 로그인이 끝나 화면을 옮기며 전달하는 알림. `logged-out`은 첫 화면이, 나머지는 로그인 화면이 보여 준다. */
 export type LoginNotice = "logged-out" | "session-ended" | "password-changed";
 
 const loginNoticeKey = ["login-notice"];
@@ -212,7 +212,7 @@ export async function updateRemainingImports(
 
 /*
  * 알림은 주소 기록(history.state)이 아니라 메모리에 둔다. 새로고침하면 다시 나오지 않아야 한다.
- * 알림이 남아 있으면 이미 로그인 화면으로 옮기는 중이라는 뜻이다.
+ * 알림이 남아 있으면 로그인 화면이나 첫 화면으로 이미 옮기는 중이라는 뜻이다. 받은 화면이 지운다.
  */
 export function setLoginNotice(queryClient: QueryClient, notice: LoginNotice) {
   if (notice !== "session-ended") dropFormDraft(queryClient);
@@ -227,7 +227,7 @@ export function clearLoginNotice(queryClient: QueryClient) {
   queryClient.removeQueries({ queryKey: loginNoticeKey });
 }
 
-/** 로그인 정보를 지우고 로그인 화면으로 옮긴다. */
+/** 로그인 정보를 지우고 `to`로 옮긴다. */
 export function useEndSession() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();

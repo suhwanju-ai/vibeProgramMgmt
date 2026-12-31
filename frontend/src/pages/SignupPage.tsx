@@ -19,12 +19,19 @@ export function SignupPage() {
         <p className="text-muted">관리자가 승인하면 로그인할 수 있습니다.</p>
       </div>
       <SignupForm onSubmitted={() => setSubmitted(true)} />
-      <p>
-        이미 계정이 있나요?{" "}
-        <Link to="/login" className={textLinkClass}>
-          로그인
-        </Link>
-      </p>
+      <div>
+        <p>
+          이미 계정이 있나요?{" "}
+          <Link to="/login" className={textLinkClass}>
+            로그인
+          </Link>
+        </p>
+        <p>
+          <Link to="/" className={textLinkClass}>
+            로그인 없이 둘러보기
+          </Link>
+        </p>
+      </div>
     </AuthPanel>
   );
 }

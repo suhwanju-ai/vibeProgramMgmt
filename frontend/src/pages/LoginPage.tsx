@@ -10,10 +10,6 @@ import { LoginForm } from "../features/auth/LoginForm";
 import { clearLoginNotice, getLoginNotice } from "../features/auth/session";
 
 const notices = {
-  "logged-out": {
-    message: "로그아웃했습니다.",
-    className: "border-success bg-success-bg text-success",
-  },
   "password-changed": {
     message: "비밀번호를 바꿨습니다. 새 비밀번호로 로그인해 주세요.",
     className: "border-success bg-success-bg text-success",
@@ -35,7 +31,7 @@ export function LoginPage() {
     return <ApprovalNotice kind="pending" onBackToLogin={() => setView("returned")} />;
   }
 
-  const notice = noticeKind && notices[noticeKind];
+  const notice = noticeKind && noticeKind !== "logged-out" ? notices[noticeKind] : undefined;
 
   return (
     <AuthPanel>
@@ -61,6 +57,11 @@ export function LoginPage() {
           계정이 없나요?{" "}
           <Link to="/signup" className={textLinkClass}>
             가입 신청
+          </Link>
+        </p>
+        <p>
+          <Link to="/" className={textLinkClass}>
+            로그인 없이 둘러보기
           </Link>
         </p>
       </div>
