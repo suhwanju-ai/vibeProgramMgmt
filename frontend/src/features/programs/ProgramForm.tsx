@@ -883,6 +883,7 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
                     key="website_url"
                     label="접속 주소"
                     required
+                    help="운영 중이면 포털 서버가 10분마다 이 주소가 열리는지 점검합니다. 다른 주소로 옮겨지면 마지막 주소를 넣어 주세요."
                     error={errors.website_url?.message}
                     autoFilled={isAutoFilled("website_url")}
                     {...urlInput}

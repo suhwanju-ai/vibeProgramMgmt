@@ -61,7 +61,7 @@ export function ProgramCard({
   onTagClick,
   onFavorite,
 }: ProgramCardProps) {
-  const { tags } = program;
+  const { tags, alerts } = program;
   const favorite = useFavorite(program, onFavorite);
   return (
     <li
@@ -81,7 +81,12 @@ export function ProgramCard({
             <Icon name="star" filled={favorite.pressed} />
           </button>
         )}
-        {mine && program.alerts?.repository_changed && <Badge tone="info">저장소 변경됨</Badge>}
+        {mine && (alerts?.site_down || alerts?.repository_changed) && (
+          <div className="flex min-w-0 flex-wrap justify-end gap-2">
+            {alerts.site_down && <Badge tone="danger">접속 장애</Badge>}
+            {alerts.repository_changed && <Badge tone="info">저장소 변경됨</Badge>}
+          </div>
+        )}
       </div>
       <div>
         <p className="text-caption text-muted">{typeNames[program.type]}</p>

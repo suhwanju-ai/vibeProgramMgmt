@@ -23,6 +23,7 @@ from app.config import Settings
 from app.db import make_engine, make_session_factory
 from app.main import create_app
 from app.models import Base
+from app.services import site_client
 
 ORIGIN = {"Origin": "http://localhost"}
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -48,6 +49,16 @@ def outside() -> Iterator[respx.MockRouter]:
     """GitHub와 ModelDock. 모의하지 않은 외부 요청은 실패하므로 실제 서버를 부르지 않는다."""
     with respx.mock(assert_all_called=False) as router:
         yield router
+
+
+@pytest.fixture(autouse=True)
+def no_dns(monkeypatch: pytest.MonkeyPatch) -> None:
+    """접속 점검이 실제 DNS에 묻지 않게 한다. 점검하는 시험은 이름표로 바꿔 끼운다."""
+
+    def fail(host: str, port: int) -> list[str]:
+        raise OSError("시험에서는 이름을 찾지 않습니다.")
+
+    monkeypatch.setattr(site_client, "resolve", fail)
 
 
 @pytest.fixture(scope="session")

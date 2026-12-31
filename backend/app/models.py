@@ -39,6 +39,7 @@ ImportStatus = Literal[
     "failed",
     "cancelled",
 ]
+SiteCheckState = Literal["pending", "up", "down", "blocked"]
 FeedbackKind = Literal["opinion", "improvement"]
 FeedbackStatus = Literal["open", "in_progress", "done", "declined"]
 
@@ -76,6 +77,7 @@ class Base(DeclarativeBase):
         Visibility: Enum(*get_args(Visibility)),
         FileKind: Enum(*get_args(FileKind)),
         ImportStatus: Enum(*get_args(ImportStatus)),
+        SiteCheckState: Enum(*get_args(SiteCheckState)),
         FeedbackKind: Enum(*get_args(FeedbackKind)),
         FeedbackStatus: Enum(*get_args(FeedbackStatus)),
     }
@@ -328,6 +330,36 @@ class ProgramRepoCheck(Base):
     changed_at: Mapped[datetime | None]  # latest_sha를 처음 알아차린 때. 있으면 알림이 있다.
     checked_at: Mapped[datetime | None]
     error_code: Mapped[str | None] = mapped_column(String(50))
+    next_check_at: Mapped[datetime]
+
+
+class ProgramSiteCheck(Base):
+    """웹사이트 접속 점검의 기록 (6단계 계약 6장). 처음 점검할 때 생기고 주소를 바꾸면 지워진다.
+
+    IP는 관리자에게만 보여 준다.
+    """
+
+    __tablename__ = "program_site_checks"
+    __table_args__ = (Index("ix_site_checks_due", "next_check_at"),)
+
+    program_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("programs.id", name="fk_site_checks_program", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    website_url: Mapped[str] = mapped_column(String(2048))
+    state: Mapped[SiteCheckState]
+    state_since: Mapped[datetime]
+    checked_at: Mapped[datetime | None]
+    error_code: Mapped[str | None] = mapped_column(String(50))
+    http_status: Mapped[int | None] = mapped_column(mysql.SMALLINT(unsigned=True))
+    fail_count: Mapped[int] = mapped_column(
+        mysql.INTEGER(unsigned=True), default=0, server_default=text("0")
+    )
+    internal_ip: Mapped[str | None] = mapped_column(_ascii(45))  # 막힌 사내 주소의 IP
+    approved_url: Mapped[str | None] = mapped_column(
+        mysql.VARCHAR(2048, charset="utf8mb4", collation="utf8mb4_bin")
+    )
+    approved_ip: Mapped[str | None] = mapped_column(_ascii(45))
     next_check_at: Mapped[datetime]
 
 

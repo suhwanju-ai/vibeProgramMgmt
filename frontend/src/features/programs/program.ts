@@ -125,6 +125,28 @@ export type RepositoryCheck = CheckResult &
     | { state: "pending" | "unchanged" | "unavailable" | "off"; changed_at: string | null }
   );
 
+/** 관리자가 허용할(한) 사내 주소와 IP (6단계 API 계약 6.1) */
+export interface SiteApproval {
+  approved: boolean;
+  website_url: string;
+  ip: string;
+}
+
+/** 웹사이트가 열리는지 점검한 결과 (6단계 API 계약 6.1) */
+export type SiteCheck = CheckResult & {
+  /** `up`이면 마지막으로 성공한 응답, `down`이면 마지막 응답의 코드. 응답을 받지 못했으면 `null`이다. */
+  http_status: number | null;
+  /** 관리자에게만 있다. 사내 IP가 들어 있다. */
+  approval: SiteApproval | null;
+} & (
+    | {
+        state: "down";
+        /** 장애로 판단한 때 */
+        since: string;
+      }
+    | { state: "pending" | "up" | "blocked" | "off"; since: string | null }
+  );
+
 /** API 계약 3.1. 분류는 ID로 보내고, 이름과 함께 받는다. */
 export interface Program extends Omit<ProgramInput, "category_id"> {
   id: string;
@@ -143,6 +165,8 @@ export interface Program extends Omit<ProgramInput, "category_id"> {
   next_removed_version: RemovedVersion | null;
   /** GitHub 주소가 없거나 고칠 수 없는 사람에게는 `null`이다. */
   repository_check: RepositoryCheck | null;
+  /** 웹사이트가 아니거나 고칠 수 없는 사람에게는 `null`이다. */
+  site_check: SiteCheck | null;
   can_edit: boolean;
   is_owner: boolean;
   /** 방문자에게는 항상 `false`다. */
@@ -159,7 +183,7 @@ export interface ProgramItem
     Pick<Program, "is_favorite" | "stats"> {
   icon_id: string | null;
   /** 확인할 일이 있는지. 고칠 수 없는 프로그램이면 `null`이다 (6단계 API 계약 7.2). */
-  alerts: { repository_changed: boolean } | null;
+  alerts: { repository_changed: boolean; site_down: boolean } | null;
 }
 
 export interface ProgramList {

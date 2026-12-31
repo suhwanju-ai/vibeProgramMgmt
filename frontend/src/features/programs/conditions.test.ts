@@ -44,13 +44,18 @@ describe("주소의 조건", () => {
     expect(parseConditions(new URLSearchParams("owner_id=abc"), "admin")).toEqual(noConditions);
   });
 
-  it("알림 조건은 내 프로그램에서만 읽고, 모르는 값은 버린다", () => {
-    const params = new URLSearchParams("?attention=repository_changed");
-    const mine = parseConditions(params, "mine");
-    expect(programsPath(mine, "mine")).toBe("/my/programs?attention=repository_changed");
-    expect(parseConditions(params)).toEqual(noConditions);
-    expect(parseConditions(params, "admin")).toEqual(noConditions);
-    expect(parseConditions(new URLSearchParams("attention=x"), "mine")).toEqual(noConditions);
+  it.each([
+    ["repository_changed", ["mine"]],
+    ["site_down", ["mine", "admin"]],
+    ["site_blocked", ["admin"]],
+    ["x", []],
+  ])("알림 조건 %s는 %j에서만 읽는다", (attention, scopes) => {
+    const params = new URLSearchParams({ attention });
+    for (const scope of ["all", "mine", "admin"] as const) {
+      const conditions = parseConditions(params, scope);
+      const search = scopes.includes(scope) ? `?attention=${attention}` : "";
+      expect(toSearch(conditions)).toBe(search);
+    }
   });
 
   it("기본값은 쓰지 않는다", () => {

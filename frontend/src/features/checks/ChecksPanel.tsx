@@ -1,10 +1,17 @@
-import type { ReactNode } from "react";
+import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Panel } from "../../components/Panel";
+import { type Notice, NoticeRegion } from "../../components/StatusNotice";
 import { formatDateTime } from "../../datetime";
-import { Badge, type BadgeTone } from "../programs/badges";
+import type { Me } from "../auth/session";
+import type { BadgeTone } from "../programs/badges";
 import type { Program, RepositoryCheck } from "../programs/program";
+import { CheckRow } from "./CheckRow";
 import { RepositoryProblem } from "./RepositoryProblem";
+import { type SiteTarget, useSiteApproval, useSiteApprovalRemoval } from "./site-approval";
+import { SiteRow } from "./SiteRow";
 import { UrlConfirmation } from "./UrlConfirmation";
 
 const repositoryBadges: Record<RepositoryCheck["state"], { badge: string; tone: BadgeTone }> = {
@@ -52,36 +59,133 @@ function RepositoryRow({ memberId, check, program }: RepositoryRowProps) {
   );
 }
 
-interface CheckRowProps {
-  /** 무엇을 확인하는지 */
-  name: string;
-  /** 상태의 이름 */
-  badge: string;
-  tone: BadgeTone;
-  children: ReactNode;
+interface ChecksPanelProps {
+  /** 이 프로그램을 고칠 수 있는 사람 */
+  viewer: Pick<Me, "id" | "role">;
+  program: Program;
 }
 
-function CheckRow({ name, badge, tone, children }: CheckRowProps) {
-  return (
-    <div className="py-2.5 first:pt-0 last:pb-0">
-      <dt className="text-caption text-muted">{name}</dt>
-      <dd className="mt-1 flex flex-col items-start gap-1.5">
-        <Badge tone={tone}>{badge}</Badge>
-        {children}
-      </dd>
-    </div>
-  );
-}
+/**
+ * 상세의 `자동 확인` (6단계 UX 스펙 4.2, 5.1, 5.3). 볼 수 있는 사람에게만 서버가 값을 준다.
+ * 사내 주소의 허용은 관리자만 한다.
+ */
+export function ChecksPanel({ viewer, program }: ChecksPanelProps) {
+  const { repository_check: repository, site_check: site } = program;
+  const isAdmin = viewer.role === "admin";
+  const [notice, setNotice] = useState<Notice>();
+  /** 창에 보인 값. 묻는 사이에 상세가 바뀌어도 보인 것을 그대로 보낸다. */
+  const [asking, setAsking] = useState<SiteTarget>();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const noticeRef = useRef<HTMLDivElement>(null);
+  const allowRef = useRef<HTMLButtonElement>(null);
+  const allowing = useSiteApproval(viewer.id, program);
+  const removal = useSiteApprovalRemoval(viewer.id, program.id);
 
-/** 상세의 `자동 확인` (6단계 UX 스펙 4.2). 볼 수 있는 사람에게만 서버가 값을 준다. */
-export function ChecksPanel({ memberId, program }: { memberId: string; program: Program }) {
-  const { repository_check: repository } = program;
-  if (!repository) return null;
+  function ask(target: SiteTarget) {
+    allowing.reset();
+    setNotice(undefined);
+    setAsking(target);
+  }
+
+  function allow(target: SiteTarget) {
+    allowing.mutate(target, {
+      onSuccess: ({ approved }) => {
+        // 대화 상자가 닫혀야 뒤쪽이 초점을 받을 수 있다.
+        flushSync(() => {
+          setAsking(undefined);
+          setNotice(
+            approved
+              ? { message: "점검을 허용했습니다." }
+              : {
+                  message: "그사이 주소나 IP가 바뀌었습니다. 바뀐 값을 확인해 주세요.",
+                  tone: "info",
+                },
+          );
+        });
+        (approved ? headingRef : noticeRef).current?.focus();
+      },
+    });
+  }
+
+  function remove() {
+    setNotice(undefined);
+    removal.mutate(undefined, {
+      onSuccess: () => {
+        setNotice({ message: "허용을 취소했습니다." });
+        headingRef.current?.focus();
+      },
+    });
+  }
+
+  // 그사이 점검할 것이 없어졌어도 결과는 알린다.
+  if (!repository && !site && !notice && !asking) return null;
   return (
-    <Panel title="자동 확인" description="소유자와 관리자에게만 보입니다.">
-      <dl className="flex flex-col divide-y divide-line">
-        <RepositoryRow memberId={memberId} check={repository} program={program} />
-      </dl>
+    <Panel
+      title="자동 확인"
+      description="소유자와 관리자에게만 보입니다."
+      headingRef={headingRef}
+    >
+      <div>
+        {isAdmin && (
+          <div className={notice && "mb-4"}>
+            <NoticeRegion ref={noticeRef} notice={notice} />
+          </div>
+        )}
+        {(site || repository) && (
+          <dl className="flex flex-col divide-y divide-line">
+            {site && (
+              <SiteRow
+                check={site}
+                status={program.status}
+                approval={
+                  isAdmin
+                    ? {
+                        allowRef,
+                        onAllow: ask,
+                        onRemove: remove,
+                        removing: removal.isPending,
+                        failure: removal.failure,
+                      }
+                    : undefined
+                }
+              />
+            )}
+            {repository && (
+              <RepositoryRow memberId={viewer.id} check={repository} program={program} />
+            )}
+          </dl>
+        )}
+      </div>
+      {asking && (
+        <ConfirmDialog
+          title="이 사내 주소를 점검할까요?"
+          description={
+            <div className="flex flex-col gap-3">
+              <p>
+                주소 <span className="font-mono break-all">{asking.website_url}</span>
+              </p>
+              <p>
+                IP <span className="font-mono break-all">{asking.ip}</span>
+              </p>
+              <p>
+                이 주소로 서버가 10분마다 요청을 보냅니다. 열기만 해도 동작하는 주소(재부팅, 삭제
+                등)는 허용하지 마세요. 이 IP로만 연결하며, 주소를 바꾸거나 이름이 더는 이 IP를
+                가리키지 않으면 다시 허용해야 합니다.
+              </p>
+            </div>
+          }
+          confirmLabel="점검 허용"
+          confirmVariant="primary"
+          pendingLabel="허용하는 중…"
+          pending={allowing.isPending}
+          failure={allowing.failure}
+          onConfirm={() => allow(asking)}
+          onCancel={() => {
+            flushSync(() => setAsking(undefined));
+            (allowRef.current ?? headingRef.current)?.focus();
+          }}
+        />
+      )}
     </Panel>
   );
 }

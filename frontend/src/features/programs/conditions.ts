@@ -11,17 +11,19 @@ import {
 } from "./program";
 
 /** 확인할 일이 있는 프로그램만 보는 조건 (6단계 API 계약 7.2) */
-export type Attention = "repository_changed";
+export type Attention = "site_down" | "repository_changed" | "site_blocked";
 
 /** 목록마다 받는 값. 고칠 수 없는 프로그램이 섞이는 `/`에는 없다. */
 const attentionsOf: Record<ListScope, readonly Attention[]> = {
   all: [],
-  mine: ["repository_changed"],
-  admin: [],
+  mine: ["site_down", "repository_changed"],
+  admin: ["site_down", "site_blocked"],
 };
 
 export const attentionNames: Record<Attention, string> = {
+  site_down: "접속 장애",
   repository_changed: "저장소 변경됨",
+  site_blocked: "점검 허용 대기",
 };
 
 /** 목록의 조건 (UX 스펙 4.1). 주소 쿼리가 원본이고 이름은 API와 같다. */

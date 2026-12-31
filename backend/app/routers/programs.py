@@ -9,10 +9,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.access import (
+    ApprovableProgramId,
+    CurrentAdmin,
     CurrentMember,
     CurrentViewer,
     DismissibleProgramId,
     EditableProgram,
+    can_approve_site,
     can_edit,
     can_see_checks,
     find_visible_program,
@@ -25,6 +28,7 @@ from app.inputs import (
     Features,
     GithubUrlText,
     ImportJobId,
+    IpText,
     Markdown,
     PageNumber,
     PageSize,
@@ -33,6 +37,7 @@ from app.inputs import (
     ProgramSummary,
     ProgramTypeChoice,
     RequestModel,
+    RequiredWebUrl,
     SearchText,
     StoreUrls,
     SupportedOs,
@@ -57,11 +62,12 @@ from app.models import (
 )
 from app.outputs import Page, UtcTime
 from app.security import ClientIpDep, RateLimiterDep
-from app.services import programs, repo_checks, usage, versions
+from app.services import programs, repo_checks, site_checks, usage, versions
 from app.services.alerts import Attention
 from app.services.background import ChecksEnabledDep
 from app.services.programs import ListedProgram, ProgramSort
 from app.services.repo_checks import RepositoryState
+from app.services.site_checks import SiteState
 
 router = APIRouter(prefix="/api/programs")
 
@@ -125,6 +131,13 @@ class RepositoryDismissal(RequestModel):
     changed_at: AwareDatetime  # 화면에 보인 값
 
 
+class SiteApprovalRequest(RequestModel):
+    """관리자가 화면에서 확인한 값"""
+
+    website_url: RequiredWebUrl
+    ip: IpText
+
+
 # --- 응답 ---
 
 
@@ -186,10 +199,33 @@ class RepositoryCheckInfo(BaseModel):
     message: str | None
 
 
+class SiteApprovalInfo(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    approved: bool
+    website_url: str
+    ip: str
+
+
+class SiteCheckInfo(BaseModel):
+    """웹사이트 접속 점검의 상태 (6단계 계약 6.1)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    state: SiteState
+    since: UtcTime | None
+    checked_at: UtcTime | None
+    http_status: int | None
+    error_code: str | None
+    message: str | None
+    approval: SiteApprovalInfo | None  # 관리자가 아니면 null
+
+
 class ProgramAlerts(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     repository_changed: bool
+    site_down: bool
 
 
 class _UsageFields(BaseModel):
@@ -227,6 +263,7 @@ class ProgramDetail(_UsageFields):
     previous_installer_count: int
     next_removed_version: RemovedVersionInfo | None  # 고칠 수 없으면 null
     repository_check: RepositoryCheckInfo | None  # GitHub 주소가 없거나 고칠 수 없으면 null
+    site_check: SiteCheckInfo | None  # 웹사이트가 아니거나 고칠 수 없으면 null
     can_edit: bool
     is_owner: bool
     created_at: UtcTime
@@ -273,6 +310,10 @@ def describe_check(check: repo_checks.RepositoryCheck | None) -> RepositoryCheck
     return RepositoryCheckInfo.model_validate(check) if check else None
 
 
+def describe_site(check: site_checks.SiteCheck | None) -> SiteCheckInfo | None:
+    return SiteCheckInfo.model_validate(check) if check else None
+
+
 def describe_program(
     session: Session, viewer: User | None, program: Program, *, checks_enabled: bool
 ) -> ProgramDetail:
@@ -296,6 +337,17 @@ def describe_program(
     next_removed = summary.next_removed if can_edit(viewer, program) else None
     check = (
         repo_checks.read_check(session, program, owner_status, checks_enabled=checks_enabled)
+        if can_see_checks(viewer, program)
+        else None
+    )
+    site = (
+        site_checks.read_check(
+            session,
+            program,
+            owner_status,
+            checks_enabled=checks_enabled,
+            shows_approval=can_approve_site(viewer),
+        )
         if can_see_checks(viewer, program)
         else None
     )
@@ -330,6 +382,7 @@ def describe_program(
             RemovedVersionInfo.model_validate(next_removed) if next_removed else None
         ),
         repository_check=describe_check(check),
+        site_check=describe_site(site),
         can_edit=can_edit(viewer, program),
         is_owner=viewer is not None and viewer.id == program.owner_id,
         is_favorite=used.is_favorite,
@@ -472,6 +525,38 @@ def dismiss_repository_change(
     return describe_check(
         repo_checks.read_check(session, program, member.status, checks_enabled=checks_enabled)
     )
+
+
+@router.put("/{program_id}/site-check/approval")
+def approve_site(
+    body: SiteApprovalRequest,
+    target_id: ApprovableProgramId,
+    admin: CurrentAdmin,
+    session: SessionDep,
+    checks_enabled: ChecksEnabledDep,
+) -> SiteCheckInfo | None:
+    """사내 주소의 점검을 허용한다. 막혀 있지 않거나 그사이 주소나 IP가 바뀌었으면 409다."""
+    program = site_checks.approve_site(
+        session,
+        admin_id=admin.id,
+        program_id=target_id,
+        website_url=body.website_url,
+        ip=body.ip,
+        checks_enabled=checks_enabled,
+    )
+    # 막힌 프로그램은 소유자가 활성이다.
+    return describe_site(
+        site_checks.read_check(
+            session, program, "active", checks_enabled=checks_enabled, shows_approval=True
+        )
+    )
+
+
+@router.delete("/{program_id}/site-check/approval", status_code=204)
+def revoke_site_approval(
+    target_id: ApprovableProgramId, admin: CurrentAdmin, session: SessionDep
+) -> None:
+    site_checks.revoke_approval(session, admin_id=admin.id, program_id=target_id)
 
 
 @router.put("/{program_id}/favorite", status_code=204)

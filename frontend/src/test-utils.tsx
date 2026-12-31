@@ -53,6 +53,7 @@ export const program: Program = {
   previous_installer_count: 0,
   next_removed_version: null,
   repository_check: null,
+  site_check: null,
   can_edit: true,
   is_owner: true,
   is_favorite: false,
@@ -94,7 +95,7 @@ export function errorResponse(status: number, code: string, fields = {}, headers
 
 /** 개수만 세는 조회(`size=1`)와, 설정 화면 밖에서 요약에만 쓰는 연동 설정 */
 const summaryRequest =
-  /^GET \/api\/(programs\?(type=\w+&|owner_id=[\w-]+&|category_id=[\w-]+&)?size=1|admin\/users\?(status=pending&)?size=1|admin\/integrations)$/;
+  /^GET \/api\/(programs\?((type|attention)=\w+&|owner_id=[\w-]+&|category_id=[\w-]+&)?size=1|admin\/users\?(status=pending&)?size=1|admin\/integrations)$/;
 /** 메뉴의 새 의견 수와, 상세의 의견 패널이 부르는 수와 최근 의견 */
 const feedbackSummaryRequest = /^GET \/api\/feedback\?.*size=[13]$/;
 /** 메뉴의 확인할 일 수 */
@@ -108,6 +109,7 @@ const noSummary = () =>
     page: 1,
     size: 1,
     changed_repositories: 0,
+    down_sites: 0,
     modeldock: { base_url: null, model: null },
   });
 

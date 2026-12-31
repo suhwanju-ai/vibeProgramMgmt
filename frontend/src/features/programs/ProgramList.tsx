@@ -34,7 +34,9 @@ import { useSearchText } from "./use-search-text";
 
 /** 알림 조건만 걸었는데 비었을 때 */
 const noAttention: Record<Attention, string> = {
+  site_down: "접속 장애인 프로그램이 없습니다.",
   repository_changed: "저장소가 바뀐 프로그램이 없습니다.",
+  site_blocked: "허용을 기다리는 사내 주소가 없습니다.",
 };
 
 interface ProgramListProps {

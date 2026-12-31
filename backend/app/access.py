@@ -128,6 +128,11 @@ def can_dismiss_repository_change(viewer: User, program: Program) -> bool:
     return viewer.id == program.owner_id
 
 
+def can_approve_site(viewer: User | None) -> bool:
+    """사내 주소의 IP를 보고 점검을 허용할 수 있는지. 관리자만이다 (6단계 계약 K-69)."""
+    return viewer is not None and viewer.role == "admin"
+
+
 def allows_owner_token(program: Program) -> bool:
     """저장소 변경 확인에 소유자의 토큰을 써도 되는 주소인지. 토큰을 허용했는지는 따로 확인한다.
 
@@ -232,6 +237,16 @@ def require_dismissible_program(
 
 
 DismissibleProgramId = Annotated[uuid.UUID, Depends(require_dismissible_program)]
+
+
+def require_approvable_program(
+    program_id: uuid.UUID, admin: CurrentAdmin, session: SessionDep
+) -> uuid.UUID:
+    """본문을 검사하기 전에 401, 403, 404로 답한다. 관리자가 아니면 없는 ID도 403이다."""
+    return find_visible_program(session, admin, program_id).id
+
+
+ApprovableProgramId = Annotated[uuid.UUID, Depends(require_approvable_program)]
 
 
 def require_visible_program(
