@@ -131,8 +131,8 @@ export function uploadFile<T>(
 export const api = {
   get: <T>(path: `/api/${string}`, signal?: AbortSignal) =>
     request<T>("GET", path, { signal }),
-  post: <T = void>(path: `/api/${string}`, body?: unknown) =>
-    request<T>("POST", path, { body }),
+  post: <T = void>(path: `/api/${string}`, body?: unknown, signal?: AbortSignal) =>
+    request<T>("POST", path, { body, signal }),
   put: <T = void>(path: `/api/${string}`, body?: unknown) =>
     request<T>("PUT", path, { body }),
   patch: <T = void>(path: `/api/${string}`, body?: unknown) =>

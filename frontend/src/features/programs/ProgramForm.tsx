@@ -31,6 +31,7 @@ import {
 } from "../auth/session";
 import { ImportPanel, ImportStatusLine } from "../imports/ImportPanel";
 import { KeepFocusInPlace } from "../imports/KeepFocusInPlace";
+import { ReadmePanel, ReadmeStatusLine } from "../imports/ReadmePanel";
 import { type ImportedDraft, useImport } from "../imports/use-import";
 import { categoriesQuery } from "./category";
 import { CategorySelect } from "./CategorySelect";
@@ -638,7 +639,9 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
 
   return (
     <div className="flex max-w-settings flex-col gap-6">
-      <KeepFocusInPlace revision={JSON.stringify([importer.view, importer.quota])} />
+      <KeepFocusInPlace
+        revision={JSON.stringify([importer.view, importer.readme.view, importer.quota])}
+      />
       <div className="flex flex-col gap-2">
         <PageHeading ref={headingRef} screenName={title}>
           {title}
@@ -727,6 +730,7 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
         )}
 
         {!base && <ImportPanel importer={importer}>{githubField}</ImportPanel>}
+        {!base && <ReadmePanel importer={importer} />}
 
         <Panel title="기본 정보">
           <div className="flex flex-col gap-2">
@@ -949,6 +953,7 @@ export function ProgramForm({ memberId, storage, program }: ProgramFormProps) {
         )}
 
         {!base && <ImportStatusLine importer={importer} />}
+        {!base && <ReadmeStatusLine importer={importer} />}
         <div className="flex flex-col gap-3 md:flex-row md:items-center">
           <SubmitButton
             pending={pending}

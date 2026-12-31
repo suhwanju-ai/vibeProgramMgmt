@@ -1,17 +1,25 @@
-"""GitHub 자동 정리의 시작과 진행 상태 (3단계 API 계약 4장, TRD 8.3)."""
+"""GitHub 자동 정리의 시작과 진행 상태 (3단계 API 계약 4장, TRD 8.3), README로 초안 만들기 (F25)."""
 
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.access import CurrentMember, find_own_import
 from app.db import SessionDep
-from app.inputs import RequestModel, RequiredGithubUrlText
+from app.inputs import ReadmeText, RequestModel, RequiredGithubUrlText
 from app.models import ImportStatus
 from app.outputs import UtcTime
-from app.services.draft import Draft
-from app.services.importer import MESSAGES, ImportErrorCode, consent_import, start_import
+from app.services.draft import Draft, DraftErrorCode
+from app.services.importer import (
+    MESSAGES,
+    README_MESSAGES,
+    ImportErrorCode,
+    ImportWorker,
+    consent_import,
+    start_import,
+)
 
 router = APIRouter(prefix="/api/imports")
 
@@ -43,6 +51,18 @@ class ImportDetail(BaseModel):
     finished_at: UtcTime | None
 
 
+class ReadmeRequest(RequestModel):
+    readme: ReadmeText = Field(default="", validate_default=True)
+
+
+class ReadmeDraft(BaseModel):
+    status: Literal["succeeded", "partial"]
+    error_code: DraftErrorCode | None
+    message: str | None
+    draft: Draft
+    remaining_today: int | None  # 관리자는 제한이 없어 null이다.
+
+
 @router.post("", status_code=202)
 def create_import(
     body: ImportRequest, member: CurrentMember, session: SessionDep, request: Request
@@ -53,6 +73,23 @@ def create_import(
     )
     request.app.state.import_worker.wake()
     return StartedImport(id=job.id, status=job.status, remaining_today=remaining)
+
+
+@router.post("/readme")
+def create_readme_draft(
+    body: ReadmeRequest, member: CurrentMember, session: SessionDep, request: Request
+) -> ReadmeDraft:
+    """ModelDock의 답을 기다렸다가 초안을 바로 준다. README와 초안은 저장하지 않는다."""
+    worker: ImportWorker = request.app.state.import_worker
+    result, remaining = worker.summarize_readme(session, member_id=member.id, readme=body.readme)
+    code = result.error_code
+    return ReadmeDraft(
+        status="partial" if code else "succeeded",
+        error_code=code,
+        message=README_MESSAGES[code] if code else None,
+        draft=result.draft,
+        remaining_today=remaining,
+    )
 
 
 @router.post("/{import_id}/consent", status_code=202)
