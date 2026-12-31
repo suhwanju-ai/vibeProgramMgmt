@@ -9,7 +9,7 @@
   <env name="PYTHONUTF8" value="1"/>
   <env name="PYTHONUNBUFFERED" value="1"/>
   <env name="PYTHONDONTWRITEBYTECODE" value="1"/>
-  <!-- Ctrl+C를 보내고 이만큼 기다린 뒤 강제로 끝낸다. 앱은 요청 10초, 자동 정리·파일 정리·메일을 차례로 5초씩 기다린다. -->
+  <!-- Ctrl+C를 보내고 이만큼 기다린 뒤 강제로 끝낸다. 앱은 요청 10초, 자동 정리·파일 정리·메일을 차례로 5초씩, 주기 확인을 2초 기다린다. -->
   <stoptimeout>30 sec</stoptimeout>
   <logpath>{{ROOT}}\logs\app</logpath>
   <log mode="roll-by-size">

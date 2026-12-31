@@ -26,6 +26,7 @@ from app.db import DUPLICATE_ENTRY, run_transaction
 from app.errors import AppError, ErrorCode
 from app.models import ImportJob, ImportStatus, User, utcnow
 from app.security import SecretBox, SecretUnreadableError
+from app.services import github
 from app.services.draft import DraftErrorCode, DraftResult, make_draft, make_readme_draft
 from app.services.github import GithubCode, GithubError, Repository, read_contents, read_repository
 from app.services.github_tokens import load_requester_token
@@ -49,14 +50,7 @@ _NO_SERVER = (
     "자동 정리 서버를 쓸 수 없어 GitHub 기본 정보만 채웠습니다. 나머지는 직접 입력해 주세요."
 )
 # 회원에게 그대로 보여 주는 문구 (계약 5.4)
-MESSAGES: dict[ImportErrorCode, str] = {
-    "GITHUB_REPO_NOT_FOUND": "저장소가 없거나 볼 권한이 없습니다.",
-    "GITHUB_TOKEN_INVALID": (
-        "등록한 GitHub 토큰을 쓸 수 없습니다. 내 설정에서 토큰을 다시 등록해 주세요."
-    ),
-    "GITHUB_RATE_LIMITED": "GitHub 호출 한도를 넘었습니다.",
-    "GITHUB_FORBIDDEN": "GitHub가 이 저장소를 읽는 것을 허용하지 않았습니다.",
-    "GITHUB_UNAVAILABLE": "GitHub에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
+MESSAGES: dict[ImportErrorCode, str] = dict[ImportErrorCode, str](github.MESSAGES.items()) | {
     "INTERRUPTED": "서버가 다시 시작되어 중단되었습니다. 다시 시도해 주세요.",
     "INTERNAL_ERROR": "서버에서 문제가 생겼습니다. 잠시 뒤 다시 시도해 주세요.",
     "MODELDOCK_NOT_CONFIGURED": (
@@ -437,7 +431,8 @@ class ImportWorker:
             if not job.consented:
                 # 읽는 사이에 비공개로 바뀌었으면 읽은 내용을 버리고 동의를 받는다 (G-8).
                 repository = read_repository(repository.github_url, token)
-            if not self._record(job, "fetching", repository, "summarizing"):
+            head_sha = contents.head_sha if contents else None
+            if not self._record(job, "fetching", repository, "summarizing", head_sha=head_sha):
                 return
         except SecretUnreadableError:
             self._fail(job, "fetching", "GITHUB_TOKEN_INVALID")
@@ -495,6 +490,7 @@ class ImportWorker:
         current: ImportStatus,
         repository: Repository,
         following: ImportStatus,
+        **values: Any,
     ) -> bool:
         """읽은 결과를 적고 `following`으로 넘어간다. 동의가 필요하면 멈추고 False다."""
         needs_consent = repository.is_private and not job.consented
@@ -504,6 +500,7 @@ class ImportWorker:
             "awaiting_consent" if needs_consent else following,
             github_url=repository.github_url,
             is_private=repository.is_private,
+            **values,
         )
         return not needs_consent
 

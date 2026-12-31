@@ -106,6 +106,7 @@ class Settings(BaseSettings):
     max_image_bytes: int = Field(default=10 * 1024 * 1024, gt=0)
     max_installer_bytes: int = Field(default=500 * 1024 * 1024, gt=0)
     import_workers: int = Field(default=2, ge=1)
+    background_checks: bool = True  # 거짓이면 주기 확인을 하지 않고 상태는 `off`다 (TRD 7.8).
 
     smtp_host: str | None = None
     smtp_port: Port = 587

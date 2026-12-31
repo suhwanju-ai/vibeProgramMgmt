@@ -91,7 +91,12 @@ def test_login_returns_me_and_sets_cookie(
         "name": "홍길동",
         "role": "member",
         "created_at": "2026-12-25T09:15:30.120Z",
-        "github_token": {"registered": False, "last4": None, "updated_at": None},
+        "github_token": {
+            "registered": False,
+            "last4": None,
+            "updated_at": None,
+            "allow_background_check": False,
+        },
         "storage": {
             "used_bytes": 0,
             "quota_bytes": 2147483648,
@@ -147,6 +152,7 @@ def test_github_token_status(client: TestClient, session_factory: SessionFactory
         "registered": True,
         "last4": "a1B2",
         "updated_at": "2026-12-25T10:00:00.000Z",
+        "allow_background_check": False,
     }
     assert "sensitive" not in response.text
 

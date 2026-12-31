@@ -300,7 +300,7 @@ def test_branch_is_encoded(outside: respx.MockRouter, branch: str, path: str | N
     outside.route().respond(404)
     contents(Repository("example", "mytool", False, None, None, (), branch))
     expected = [f"/repos/example/mytool/git/trees/{path}"] if path else []
-    assert requested(outside)[3:] == expected
+    assert requested(outside)[:-3] == expected
 
 
 # --- 크기와 형식 ---

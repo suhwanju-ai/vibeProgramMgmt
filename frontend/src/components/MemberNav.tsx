@@ -7,14 +7,13 @@ import { formatBytes } from "../features/programs/file-rules";
 import { Avatar } from "./Avatar";
 import { Brand } from "./Brand";
 import { Icon, type IconName } from "./Icon";
+import { describeCounts, type MenuCounts, sumCounts } from "./menu-counts";
 
 interface MenuItem {
   to: string;
   label: string;
   icon: IconName;
   sidebarOnly?: boolean;
-  /** 새 의견 수를 함께 보여 준다. */
-  showsNewFeedback?: boolean;
 }
 
 const memberMenu: MenuItem[] = [
@@ -22,7 +21,7 @@ const memberMenu: MenuItem[] = [
   // 좁은 화면에는 자리가 모자라 탭 대신 프로그램 화면 위의 링크로 연다(5단계 UX 스펙 2장).
   { to: "/my/favorites", label: "즐겨찾기", icon: "star", sidebarOnly: true },
   { to: "/my/programs", label: "내 프로그램", icon: "folder" },
-  { to: "/my/feedback", label: "의견함", icon: "message", showsNewFeedback: true },
+  { to: "/my/feedback", label: "의견함", icon: "message" },
   { to: "/my/settings", label: "내 설정", icon: "person" },
 ];
 
@@ -111,10 +110,6 @@ function UsageBox({ me: { imports, storage } }: { me: Me }) {
   );
 }
 
-/** 새 의견이 있을 때만 메뉴의 낭독 이름에 수를 더한다. */
-const describeNewFeedback = (label: string, count: number) =>
-  count > 0 ? `${label}, 새 의견 ${count.toLocaleString("ko-KR")}건` : undefined;
-
 /** 뜻은 메뉴의 낭독 이름이 전한다. */
 function CountBadge({ count, className }: { count: number; className: string }) {
   return (
@@ -131,10 +126,10 @@ interface MenuGroupProps {
   title: string;
   label: string;
   items: MenuItem[];
-  newFeedback?: number;
+  counts: MenuCounts;
 }
 
-function MenuGroup({ title, label, items, newFeedback = 0 }: MenuGroupProps) {
+function MenuGroup({ title, label, items, counts }: MenuGroupProps) {
   return (
     <div>
       <p
@@ -144,14 +139,14 @@ function MenuGroup({ title, label, items, newFeedback = 0 }: MenuGroupProps) {
         {title}
       </p>
       <ul aria-label={label} className="flex flex-col gap-1">
-        {items.map(({ to, label, icon, showsNewFeedback }) => {
-          const count = showsNewFeedback ? newFeedback : 0;
+        {items.map(({ to, label, icon }) => {
+          const count = sumCounts(counts[to]);
           return (
             <li key={to}>
               <NavLink
                 to={to}
                 end={to === "/"}
-                aria-label={describeNewFeedback(label, count)}
+                aria-label={describeCounts(label, counts[to])}
                 className="group flex min-h-11 items-center gap-3 rounded-control px-3 text-label transition-colors hover:bg-side-active hover:text-white aria-[current=page]:bg-side-active aria-[current=page]:text-white"
               >
                 <Icon name={icon} />
@@ -174,11 +169,7 @@ function MenuGroup({ title, label, items, newFeedback = 0 }: MenuGroupProps) {
 }
 
 /** 768px 이상 */
-export function Sidebar({
-  me,
-  newFeedback,
-  ...logout
-}: { me: Me; newFeedback: number } & LogoutProps) {
+export function Sidebar({ me, counts, ...logout }: { me: Me; counts: MenuCounts } & LogoutProps) {
   return (
     <aside
       aria-label="메뉴와 내 계정"
@@ -188,9 +179,9 @@ export function Sidebar({
         <Brand inverted />
       </div>
       <nav aria-label="주 메뉴" className="flex flex-1 flex-col justify-between gap-6">
-        <MenuGroup title="WORKSPACE" label="작업 공간" items={memberMenu} newFeedback={newFeedback} />
+        <MenuGroup title="WORKSPACE" label="작업 공간" items={memberMenu} counts={counts} />
         {me.role === "admin" && (
-          <MenuGroup title="MANAGE" label="운영 관리" items={adminMenu} />
+          <MenuGroup title="MANAGE" label="운영 관리" items={adminMenu} counts={counts} />
         )}
       </nav>
       <div className="flex flex-col gap-4">
@@ -243,13 +234,24 @@ export function TopBar({ me, ...logout }: { me: Me } & LogoutProps) {
 const tabClass =
   "flex h-full w-full flex-col items-center justify-center gap-0.5 rounded-control text-caption -outline-offset-2 transition-colors";
 
+/** 글자의 너비를 쓰지 않게 숫자를 아이콘에 겹친다. */
+function TabIcon({ name, count }: { name: IconName; count: number }) {
+  return (
+    <span className="relative">
+      <Icon name={name} />
+      {count > 0 && <CountBadge count={count} className="absolute -top-1 left-3 leading-4" />}
+    </span>
+  );
+}
+
 /** 관리자 메뉴를 탭 바로 위에 펼치는 버튼 */
-function AdminTab() {
+function AdminTab({ counts }: { counts: MenuCounts }) {
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
   const listId = useId();
   const ref = useRef<HTMLLIElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const allCounts = adminMenu.flatMap(({ to }) => counts[to] ?? []);
 
   useEffect(() => {
     if (!open) return;
@@ -274,6 +276,7 @@ function AdminTab() {
       <button
         ref={buttonRef}
         type="button"
+        aria-label={describeCounts("관리", allCounts)}
         aria-expanded={open}
         aria-controls={listId}
         className={`${tabClass} cursor-pointer ${
@@ -281,7 +284,7 @@ function AdminTab() {
         }`}
         onClick={() => setOpen(!open)}
       >
-        <Icon name="sliders" />
+        <TabIcon name="sliders" count={sumCounts(allCounts)} />
         관리
       </button>
       <ul
@@ -293,6 +296,7 @@ function AdminTab() {
           <li key={to}>
             <NavLink
               to={to}
+              aria-label={describeCounts(label, counts[to])}
               className="flex min-h-11 items-center rounded-control px-3 text-label hover:bg-paper aria-[current=page]:bg-success-bg aria-[current=page]:font-bold aria-[current=page]:text-primary"
               onClick={() => {
                 // 저장하지 않은 내용이 있어 이동을 멈추면 사라진 링크 대신 버튼으로 초점이 돌아온다.
@@ -301,6 +305,9 @@ function AdminTab() {
               }}
             >
               {label}
+              {sumCounts(counts[to]) > 0 && (
+                <CountBadge count={sumCounts(counts[to])} className="ml-auto" />
+              )}
             </NavLink>
           </li>
         ))}
@@ -310,36 +317,27 @@ function AdminTab() {
 }
 
 /** 768px 미만의 아래쪽 탭 */
-export function MobileTabs({ me, newFeedback }: { me: Me; newFeedback: number }) {
+export function MobileTabs({ me, counts }: { me: Me; counts: MenuCounts }) {
   return (
     <nav
       aria-label="주 메뉴"
       className="fixed inset-x-0 bottom-0 z-1 border-t border-side-line bg-side pb-[env(safe-area-inset-bottom)] text-side-text md:hidden"
     >
       <ul className="flex h-16 gap-1 p-1.5">
-        {memberMenu.filter(({ sidebarOnly }) => !sidebarOnly).map((item) => {
-          const { to, label, icon, showsNewFeedback } = item;
-          const count = showsNewFeedback ? newFeedback : 0;
-          return (
-            <li key={to} className="flex-1">
-              <NavLink
-                to={to}
-                end={to === "/"}
-                aria-label={describeNewFeedback(label, count)}
-                className={`${tabClass} aria-[current=page]:bg-side-active aria-[current=page]:font-bold aria-[current=page]:text-white`}
-              >
-                <span className="relative">
-                  <Icon name={icon} />
-                  {count > 0 && (
-                    <CountBadge count={count} className="absolute -top-1 left-3 leading-4" />
-                  )}
-                </span>
-                {label}
-              </NavLink>
-            </li>
-          );
-        })}
-        {me.role === "admin" && <AdminTab />}
+        {memberMenu.filter(({ sidebarOnly }) => !sidebarOnly).map(({ to, label, icon }) => (
+          <li key={to} className="flex-1">
+            <NavLink
+              to={to}
+              end={to === "/"}
+              aria-label={describeCounts(label, counts[to])}
+              className={`${tabClass} aria-[current=page]:bg-side-active aria-[current=page]:font-bold aria-[current=page]:text-white`}
+            >
+              <TabIcon name={icon} count={sumCounts(counts[to])} />
+              {label}
+            </NavLink>
+          </li>
+        ))}
+        {me.role === "admin" && <AdminTab counts={counts} />}
       </ul>
     </nav>
   );

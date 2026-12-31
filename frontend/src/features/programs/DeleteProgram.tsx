@@ -6,6 +6,7 @@ import { useNavigate } from "react-router";
 import { buttonClass } from "../../components/button-class";
 import { setPageNotice } from "../../page-notice";
 import { isCurrentMember, recheckMember } from "../auth/session";
+import { refreshAlerts } from "../checks/alerts";
 import { refreshFeedback } from "../feedback/feedback";
 import { DeleteProgramDialog } from "./DeleteProgramDialog";
 import { type Program, programDeletedState, programQuery, programsKey } from "./program";
@@ -43,6 +44,7 @@ export function DeleteProgram({ memberId, program }: { memberId: string; program
     void queryClient.invalidateQueries({ queryKey: programsKey });
     // 받은 의견도 함께 지워졌다.
     refreshFeedback(queryClient);
+    refreshAlerts(queryClient);
     recheckMember(queryClient);
   }
 

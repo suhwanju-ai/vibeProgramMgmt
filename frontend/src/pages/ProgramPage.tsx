@@ -18,6 +18,8 @@ import { formatDate } from "../datetime";
 import type { FormHandle } from "../features/admin/SaveNotice";
 import { loginPath } from "../features/auth/next-path";
 import { isSignedIn, useRecheckMember, useSession } from "../features/auth/session";
+import { ChecksPanel } from "../features/checks/ChecksPanel";
+import { ProgramTodos } from "../features/checks/ProgramTodos";
 import { LEAVE_FEEDBACK_TITLE } from "../features/feedback/FeedbackForm";
 import { ProgramFeedback } from "../features/feedback/ProgramFeedback";
 import { LeaveDialog } from "../features/feedback/unsent-input";
@@ -268,6 +270,7 @@ function ProgramDetail({ id }: { id: string }) {
           )}
         </ul>
       </div>
+      {editor && <ProgramTodos key={editor.id} memberId={editor.id} program={program} />}
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_17.5rem]">
         <div className="flex min-w-0 flex-col gap-4">
           <ProgramDownloads program={program} onShowVersions={showVersions} />
@@ -290,6 +293,7 @@ function ProgramDetail({ id }: { id: string }) {
           />
         </div>
         <div className="flex min-w-0 flex-col gap-4">
+          {editor && <ChecksPanel key={editor.id} memberId={editor.id} program={program} />}
           <UsageStats program={program} />
           <ProgramInfo program={program} onShowVersions={showVersions} />
         </div>

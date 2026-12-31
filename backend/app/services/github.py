@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import Any, Literal, Never
 from urllib.parse import quote, urlsplit
 
 import httpx
@@ -27,6 +27,17 @@ type GithubCode = Literal[
     "GITHUB_FORBIDDEN",
     "GITHUB_UNAVAILABLE",
 ]
+
+# 회원에게 그대로 보여 주는 문구 (3단계 계약 5.4). 자동 정리와 저장소 변경 확인이 함께 쓴다.
+MESSAGES: dict[GithubCode, str] = {
+    "GITHUB_REPO_NOT_FOUND": "저장소가 없거나 볼 권한이 없습니다.",
+    "GITHUB_TOKEN_INVALID": (
+        "등록한 GitHub 토큰을 쓸 수 없습니다. 내 설정에서 토큰을 다시 등록해 주세요."
+    ),
+    "GITHUB_RATE_LIMITED": "GitHub 호출 한도를 넘었습니다.",
+    "GITHUB_FORBIDDEN": "GitHub가 이 저장소를 읽는 것을 허용하지 않았습니다.",
+    "GITHUB_UNAVAILABLE": "GitHub에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
+}
 
 API = "https://api.github.com"
 JSON_TYPE = "application/vnd.github+json"
@@ -54,6 +65,8 @@ DEPENDENCY_FILES = {
 
 _OWNER = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
 _REPO = re.compile(r"[A-Za-z0-9._-]{1,100}")
+_SHA = re.compile(r"[0-9a-f]{40,64}")
+_ETAG = re.compile(r"[\x21-\x7e]{1,200}")
 _SURROGATE = re.compile(r"[\ud800-\udfff]")
 
 
@@ -99,6 +112,16 @@ class RepositoryContents:
     release_tag: str | None
     tree: tuple[str, ...]  # 모든 단계의 경로. 폴더는 `/`로 끝난다.
     dependency_files: tuple[DependencyFile, ...]
+    head_sha: str | None = None  # 폴더 구조의 커밋(또는 트리) SHA
+
+
+@dataclass(frozen=True, repr=False)
+class Head:
+    """기본 브랜치의 최근 커밋. 커밋이 없는 저장소이면 `commit_sha`가 빈 글자다."""
+
+    commit_sha: str
+    tree_sha: str | None = None
+    etag: str | None = None
 
 
 def parse_github_url(raw: str) -> tuple[str, str]:
@@ -144,13 +167,14 @@ def read_contents(
     if repository.is_private and not consented:
         return None
     base = f"/repos/{repository.owner}/{repository.name}"
+    # 커밋을 먼저 읽는다. 나중에 읽으면 그사이 생긴 커밋을 정리한 것으로 잘못 안다 (R-5).
+    tree = None
+    if branch := _quote_path(repository.default_branch or ""):
+        tree = _optional(f"{base}/git/trees/{branch}?recursive=1", token, _tree)
+    entries = tree.entries if tree else []
     languages = _optional(f"{base}/languages", token, _languages)
     readme = _optional(f"{base}/readme", token, _readme, RAW_TYPE, MAX_TEXT_BYTES)
     release_tag = _optional(f"{base}/releases/latest", token, _release_tag)
-    entries: list[_Entry] = []
-    if branch := _quote_path(repository.default_branch or ""):
-        path = f"{base}/git/trees/{branch}?recursive=1"
-        entries = _optional(path, token, _tree_entries) or []
     files = []
     for path in _dependency_paths(entries):
         url_path = f"{base}/contents/{_quote_path(path)}"
@@ -163,7 +187,25 @@ def read_contents(
         release_tag=release_tag,
         tree=tuple(entry.path + "/" * entry.is_folder for entry in entries),
         dependency_files=tuple(files),
+        head_sha=tree.sha if tree else None,
     )
+
+
+def read_head(
+    github_url: str,
+    token: SecretStr | None,
+    *,
+    etag: str | None,
+    before_request: Callable[[], None],
+) -> Head | None:
+    """최근 커밋의 번호만 읽는다. `etag`를 받은 뒤로 바뀌지 않았으면 `None`이다 (6단계 계약 5.4).
+
+    커밋 글과 작성자는 꺼내지 않는다. `before_request`는 다시 시도와 리디렉션을 포함해 요청을 보내기
+    직전마다 부르고, 예외를 던지면 보내지 않는다. 다른 스레드에서 부른다.
+    """
+    owner, repo = parse_github_url(github_url)
+    options = _Options(etag=etag, before_request=before_request, accepted=(200, 304, 409))
+    return _get(f"/repos/{owner}/{repo}/commits?per_page=1", token, _head, options=options)
 
 
 def _quote_path(path: str) -> str | None:
@@ -201,13 +243,33 @@ class _Entry:
     size: int
 
 
-def _object(reply: _Reply) -> dict[str, Any]:
+@dataclass(frozen=True, repr=False)
+class _Tree:
+    sha: str | None
+    entries: list[_Entry]
+
+
+@dataclass(frozen=True, repr=False)
+class _Options:
+    etag: str | None = None
+    before_request: Callable[[], None] = lambda: None
+    accepted: tuple[int, ...] = (200,)  # 오류로 보지 않고 `parse`에 넘길 상태 코드
+
+
+_DEFAULT = _Options()
+
+
+def _json(reply: _Reply) -> Any:
     if reply.is_cut:
         raise GithubError("GITHUB_UNAVAILABLE")  # 다시 받아도 크기는 같다.
     try:
-        value = json.loads(reply.content)
+        return json.loads(reply.content)
     except ValueError, RecursionError:
         raise _UnreadableError from None
+
+
+def _object(reply: _Reply) -> dict[str, Any]:
+    value = _json(reply)
     if not isinstance(value, dict):
         raise _UnreadableError
     return value
@@ -266,8 +328,32 @@ def _release_tag(reply: _Reply) -> str | None:
     return _string(_object(reply).get("tag_name"))
 
 
-def _tree_entries(reply: _Reply) -> list[_Entry]:
-    items = _object(reply).get("tree")
+def _sha(value: object) -> str | None:
+    return value if isinstance(value, str) and _SHA.fullmatch(value) else None
+
+
+def _head(reply: _Reply) -> Head | None:
+    if reply.status == 304:
+        return None
+    if reply.status == 409:  # 빈 저장소
+        return Head("")
+    commits = _json(reply)
+    if commits == []:
+        return Head("")
+    try:
+        commit_sha = _sha(commits[0]["sha"])
+        tree_sha = _sha(commits[0]["commit"]["tree"]["sha"])
+    except KeyError, IndexError, TypeError:
+        raise _UnreadableError from None
+    if not commit_sha:
+        raise _UnreadableError
+    etag = reply.headers.get("etag", "")
+    return Head(commit_sha, tree_sha, etag if _ETAG.fullmatch(etag) else None)
+
+
+def _tree(reply: _Reply) -> _Tree:
+    data = _object(reply)
+    items = data.get("tree")
     if not isinstance(items, list):
         raise _UnreadableError
     entries = []
@@ -282,7 +368,7 @@ def _tree_entries(reply: _Reply) -> list[_Entry]:
                 size=size if isinstance(size, int) else 0,
             )
             entries.append(entry)
-    return entries
+    return _Tree(_sha(data.get("sha")), entries)
 
 
 def _dependency_paths(entries: list[_Entry]) -> list[str]:
@@ -325,25 +411,34 @@ def _get[T](
     parse: Callable[[_Reply], T],
     accept: str = JSON_TYPE,
     limit: int = MAX_JSON_BYTES,
+    options: _Options = _DEFAULT,
 ) -> T:
     """`path`는 이미 인코딩한 API 경로다. 읽을 수 없으면 한 번 더 한 뒤 `GithubError`를 던진다."""
 
     def send(trace: Trace) -> _Reply:
-        return _send(path, token, accept, limit, trace)
+        return _send(path, token, accept, limit, options, trace)
 
     for attempt in range(2):
         if attempt:
             time.sleep(RETRY_SECONDS)
         try:
             reply = run_within(TOTAL_SECONDS, send, name="github")
-            _check_status(reply)
+            if reply.status not in options.accepted:
+                _check_status(reply)
             return parse(reply)
         except OvertimeError, _UnreadableError:
             pass
     raise GithubError("GITHUB_UNAVAILABLE")
 
 
-def _send(path: str, token: SecretStr | None, accept: str, limit: int, trace: Trace) -> _Reply:
+def _send(
+    path: str,
+    token: SecretStr | None,
+    accept: str,
+    limit: int,
+    options: _Options,
+    trace: Trace,
+) -> _Reply:
     headers = {
         "Accept": accept,
         "Accept-Encoding": "identity",  # 압축으로 크기를 속이지 못하게 한다.
@@ -352,12 +447,15 @@ def _send(path: str, token: SecretStr | None, accept: str, limit: int, trace: Tr
     }
     if token:
         headers["Authorization"] = f"Bearer {token.get_secret_value()}"
+    if options.etag:
+        headers["If-None-Match"] = options.etag
     timeout = httpx.Timeout(TOTAL_SECONDS, connect=min(CONNECT_SECONDS, TOTAL_SECONDS))
     try:
         url = httpx.URL(API + path)
         # 환경의 프록시와 netrc를 쓰면 토큰이 다른 곳으로 가거나 바뀔 수 있다.
         with httpx.Client(trust_env=False, follow_redirects=False, timeout=timeout) as client:
             for _ in range(MAX_REDIRECTS + 1):
+                options.before_request()
                 with client.stream(
                     "GET", url, headers=headers, extensions={"trace": trace}
                 ) as response:
@@ -393,10 +491,9 @@ def _read(response: httpx.Response, limit: int) -> _Reply:
     return _Reply(reply.status, reply.headers, bytes(content))
 
 
-def _check_status(reply: _Reply) -> None:
+def _check_status(reply: _Reply) -> Never:
+    """받아들일 수 없는 상태 코드를 오류로 바꾼다."""
     status, headers = reply.status, reply.headers
-    if status == 200:
-        return
     if status == 401:
         raise GithubError("GITHUB_TOKEN_INVALID")
     if status == 429 or (status == 403 and ("retry-after" in headers or _is_used_up(headers))):

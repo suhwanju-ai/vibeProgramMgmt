@@ -315,6 +315,8 @@ def main() -> None:
                 "DB_USER": settings.db_user,
                 "DB_PASSWORD": settings.db_password.get_secret_value(),
                 "DATA_DIR": Path(folder).as_posix(),
+                # 켜 두면 아래에서 넣은 저장소 주소를 실제 GitHub에 묻는다.
+                "BACKGROUND_CHECKS": "false",
             }
             env_file = Path(folder, "portal.env")
             lines = [f"{key}={value}\n" for key, value in values.items()]

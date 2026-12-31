@@ -32,9 +32,11 @@ from app.routers import (
     versions,
 )
 from app.security import OriginMiddleware, RateLimiter, SecretBox
+from app.services.background import BackgroundRunner
 from app.services.cleanup import FileCleaner
 from app.services.importer import ImportWorker
 from app.services.mailer import MailQueue
+from app.services.repo_checks import RepositoryChecker
 from app.services.storage import MAX_IMAGE_CONVERSIONS
 from app.spa import SpaFiles
 
@@ -141,8 +143,13 @@ def create_app(
     frontend_dist: Path = FRONTEND_DIST,
     *,
     run_imports: bool = True,
+    run_checks: bool = True,
 ) -> FastAPI:
-    """`run_imports`가 거짓이면 자동 정리를 저장만 하고 처리하지 않는다."""
+    """`run_imports`가 거짓이면 자동 정리를 저장만 하고 처리하지 않는다.
+
+    `run_checks`가 거짓이면 주기 확인의 스레드를 만들지 않는다. `BACKGROUND_CHECKS=false`와 달리
+    상태는 `off`가 아니고, `app.state.repo_checker.run_due()`로 직접 확인할 수 있다.
+    """
     configure_logging()
     settings = settings or Settings()
     engine = make_engine(settings)
@@ -157,7 +164,11 @@ def create_app(
             threads=settings.import_workers if run_imports else 0,
         )
         cleaner = FileCleaner(app.state.session_factory, settings.data_dir)
+        app.state.repo_checker = RepositoryChecker(app.state.session_factory, app.state.secret_box)
+        checks = [app.state.repo_checker] if run_checks and settings.background_checks else []
+        runner = BackgroundRunner(checks)
         yield
+        runner.close()
         app.state.import_worker.close()
         cleaner.close()
         app.state.image_pool.shutdown(cancel_futures=True)

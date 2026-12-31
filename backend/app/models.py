@@ -85,6 +85,10 @@ def _stored_name() -> mysql.CHAR:
     return mysql.CHAR(36, charset="ascii", collation="ascii_bin")
 
 
+def _ascii(length: int) -> mysql.VARCHAR:
+    return mysql.VARCHAR(length, charset="ascii", collation="ascii_bin")
+
+
 class User(Base):
     __tablename__ = "users"
     __table_args__ = (Index("ux_users_email", "email", unique=True),)
@@ -172,6 +176,9 @@ class Program(Base):
     store_urls: Mapped[Any] = mapped_column(JSON)
     supported_os: Mapped[list[Any]] = mapped_column(JSON)
     github_url: Mapped[str | None] = mapped_column(String(255))
+    # 지금 주소를 저장한 회원. 모르면 None. 소유자일 때만 소유자의 토큰을 쓴다 (R-4).
+    # 비교만 하므로 외래 키가 없다.
+    github_url_saved_by: Mapped[uuid.UUID | None]
     source_private: Mapped[bool] = mapped_column(default=False, server_default=text("0"))
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow)
@@ -300,6 +307,30 @@ class Feedback(Base):
     updated_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
+class ProgramRepoCheck(Base):
+    """저장소 변경 확인의 기록 (6단계 계약 5장). 처음 확인하거나 자동 정리로 저장할 때 생긴다.
+
+    `github_url`이 프로그램의 주소와 다르면 이전 주소의 기록이므로 없는 것과 같다. SHA의 빈 글자는
+    커밋이 없는 저장소이고, None은 아직 모르는 것이다.
+    """
+
+    __tablename__ = "program_repo_checks"
+    __table_args__ = (Index("ix_repo_checks_due", "next_check_at"),)
+
+    program_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("programs.id", name="fk_repo_checks_program", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    github_url: Mapped[str] = mapped_column(String(255))
+    baseline_sha: Mapped[str | None] = mapped_column(_ascii(64))  # 소유자가 확인한 것
+    latest_sha: Mapped[str | None] = mapped_column(_ascii(64))
+    etag: Mapped[str | None] = mapped_column(_ascii(200))
+    changed_at: Mapped[datetime | None]  # latest_sha를 처음 알아차린 때. 있으면 알림이 있다.
+    checked_at: Mapped[datetime | None]
+    error_code: Mapped[str | None] = mapped_column(String(50))
+    next_check_at: Mapped[datetime]
+
+
 class DeletedFile(Base):
     __tablename__ = "deleted_files"
 
@@ -340,6 +371,7 @@ class ImportJob(Base):
             persisted=False,
         )
     )
+    head_sha: Mapped[str | None] = mapped_column(_ascii(64))  # 작업이 읽은 커밋
 
 
 class GithubToken(Base):
@@ -351,6 +383,8 @@ class GithubToken(Base):
     encrypted_token: Mapped[str] = mapped_column(Text)
     last4: Mapped[str] = mapped_column(mysql.CHAR(4))
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+    # 본인이 누르지 않아도 저장소 변경을 확인하는 데 써도 되는지 (R-4)
+    allow_background: Mapped[bool] = mapped_column(default=False, server_default=text("0"))
 
 
 class Setting(Base):

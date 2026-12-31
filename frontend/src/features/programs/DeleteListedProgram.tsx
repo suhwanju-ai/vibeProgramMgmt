@@ -3,6 +3,7 @@ import { useEffect, useEffectEvent } from "react";
 
 import { isNotFound } from "../../api/errors";
 import { isCurrentMember, recheckMember } from "../auth/session";
+import { refreshAlerts } from "../checks/alerts";
 import { refreshFeedback } from "../feedback/feedback";
 import { DeleteProgramDialog } from "./DeleteProgramDialog";
 import { type ProgramItem, type ProgramList, programQuery, programsKey } from "./program";
@@ -44,6 +45,7 @@ export function DeleteListedProgram({
     void queryClient.invalidateQueries({ queryKey: programsKey });
     // 받은 의견도 함께 지워졌다.
     refreshFeedback(queryClient);
+    refreshAlerts(queryClient);
     recheckMember(queryClient);
   }
 

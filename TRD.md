@@ -176,6 +176,7 @@ CREATE TABLE programs (
   store_urls JSON NOT NULL,
   supported_os JSON NOT NULL,
   github_url VARCHAR(255) NULL,            -- 정리된 주소
+  github_url_saved_by UUID NULL,          -- 지금 주소를 저장한 회원. 모르면 NULL. owner_id와 같을 때만 소유자의 토큰을 씀(7.7)
   source_private BOOLEAN NOT NULL DEFAULT FALSE,
   created_at DATETIME(3) NOT NULL,
   updated_at DATETIME(3) NOT NULL,
@@ -494,7 +495,7 @@ def parse_github_url(raw: str) -> tuple[str, str]:
 ### 7.3 GitHub 읽기
 
 1. `GET /repos/{owner}/{repo}`를 먼저 부릅니다. 비공개인데 `consented_at`이 없으면 여기서 멈추고, 내용은 읽지 않습니다. 동의하면 처음부터 다시 읽습니다. 동의하지 않은 작업은 ModelDock으로 보내기 직전마다(다시 요청할 때 포함) 공개 여부를 다시 확인하고, 비공개로 바뀌었으면 읽은 내용을 버리고 동의를 기다립니다.
-2. 언어, README, 최신 릴리스, 폴더 구조를 읽습니다.
+2. 폴더 구조, 언어, README, 최신 릴리스를 읽습니다. 폴더 구조의 커밋이 저장소 변경 확인(7.7)의 기준이 되므로 가장 먼저 읽습니다. 나중에 읽으면 읽는 사이에 생긴 커밋을 이미 정리한 것으로 잘못 압니다.
 3. 폴더 구조에서 의존성 파일을 얕은 경로부터 최대 3개 고릅니다. 대상은 `package.json`, `pyproject.toml`, `requirements.txt`, `Cargo.toml`, `go.mod`, `pom.xml`, `build.gradle`, `build.gradle.kts`, `pubspec.yaml`, `*.csproj`입니다.
 
 - 헤더는 `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2026-03-10`, `User-Agent: program-portal`입니다. README와 파일 내용은 `application/vnd.github.raw+json`으로 받습니다.
@@ -619,7 +620,7 @@ class ModelDraft(BaseModel):
 요구는 PRD 5.9(R-1~R-5)입니다. 알리기만 하고 초안을 만들거나 프로그램을 바꾸지 않습니다.
 
 - 프로그램마다 하루에 한 번 `GET /repos/{owner}/{repo}/commits?per_page=1`을 부릅니다. 커밋 SHA와 트리 SHA만 꺼내고 커밋 글과 이메일은 저장하거나 로그에 남기지 않습니다. `ETag`를 저장해 `If-None-Match`로 보냅니다.
-- **토큰:** `github_tokens.allow_background`가 참인 소유자의 토큰만 씁니다. 기본은 거짓입니다. 관리자의 토큰으로 대신하거나, 토큰이 틀렸을 때 토큰 없이 다시 시도하지 않습니다. 허용하지 않은 비공개 저장소는 GitHub에 묻지 않고 `TOKEN_NOT_ALLOWED`로 둡니다. 허용을 켜면 그 회원의 저장소를 바로 다시 확인합니다.
+- **토큰:** `github_tokens.allow_background`가 참인 소유자의 토큰만, 소유자가 직접 저장한 주소(`programs.github_url_saved_by = owner_id`)에만 씁니다. 기본은 거짓입니다. 관리자가 주소를 바꾸면 소유자가 `PATCH`에 `github_url`을 넣어 다시 저장할 때까지 토큰 없이 확인합니다. 관리자가 회원의 토큰으로 다른 저장소를 알아보지 못하게 하기 위해서입니다. 이미 있던 프로그램은 누가 저장했는지 모르므로 같습니다. 이 때문에 확인하지 못하면 `TOKEN_URL_NOT_CONFIRMED`입니다. 관리자의 토큰으로 대신하거나, 토큰이 틀렸을 때 토큰 없이 다시 시도하지 않습니다. 허용하지 않은 비공개 저장소는 GitHub에 묻지 않고 `TOKEN_NOT_ALLOWED`로 둡니다. 허용을 켜면 그 회원의 저장소를 바로 다시 확인합니다.
 - **한도:** 토큰 없는 확인은 시간당 20회까지입니다(`304`도 셈). 한도를 넘으면 `retry_at`까지 같은 토큰을 멈춥니다.
 - **기준 커밋:** 작업이 읽은 커밋을 `import_jobs.head_sha`에 적고, 그 작업을 적용하면 기준으로 삼습니다. 작업을 만든 뒤에 알아차린 다른 커밋이 있으면 기준과 알림을 그대로 둡니다. 직접 입력한 주소와 이미 있던 프로그램은 첫 확인 때의 커밋이 기준이므로, 업데이트한 직후에 알림이 쏟아지지 않습니다.
 - 최신 커밋이 기준과 다르면 `changed`입니다. 넘기기는 화면에 보인 `changed_at`이 지금 값과 같을 때만 기준을 바꿉니다.
@@ -959,6 +960,7 @@ Docker를 쓰지 않고 Windows 서버 한 대에 직접 설치합니다. `deplo
 | 추가 | 이유 |
 |---|---|
 | `programs.source_private` | 비공개 저장소로 만든 프로그램의 공개 확인 |
+| `programs.github_url_saved_by` | 소유자가 저장한 주소에만 소유자의 토큰을 쓰기(R-4) |
 | `deleted_files` 테이블 | 백업 중에도 안전한 삭제 |
 | 작업 상태 `awaiting_consent`, `partial`, `cancelled` | 동의 대기, ModelDock 실패, 취소 구분 |
 | `GET /api/health` | 배포 상태 확인 |

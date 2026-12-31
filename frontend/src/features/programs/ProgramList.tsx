@@ -15,6 +15,7 @@ import { useRemovedFocus } from "../../components/use-removed-focus";
 import { useSlow } from "../../components/use-slow";
 import {
   addTag,
+  type Attention,
   type Conditions,
   noConditions,
   parseConditions,
@@ -30,6 +31,11 @@ import { AppliedConditions, ProgramFilters } from "./ProgramFilters";
 import { ProgramTable } from "./ProgramTable";
 import type { DeletionOutcome } from "./use-program-deletion";
 import { useSearchText } from "./use-search-text";
+
+/** 알림 조건만 걸었는데 비었을 때 */
+const noAttention: Record<Attention, string> = {
+  repository_changed: "저장소가 바뀐 프로그램이 없습니다.",
+};
 
 interface ProgramListProps {
   scope: ListScope;
@@ -160,18 +166,19 @@ export function ProgramList({ scope, isMember, adminId, initialNotice }: Program
     notice.focus();
   }
 
-  const { q, type, status, visibility, category_id, owner_id, tags } = conditions;
+  const { q, type, status, visibility, category_id, owner_id, attention, tags } = conditions;
   const hasOtherConditions = Boolean(
     q || type || status || visibility || category_id || tags.length > 0,
   );
-  const hasConditions = hasOtherConditions || Boolean(owner_id);
+  const hasConditions = hasOtherConditions || Boolean(owner_id || attention);
 
   function describeResult(): string {
     if (slow) return "불러오는 중…";
     if (!data || leaving) return "";
     if (data.items.length > 0) return `프로그램 ${data.total.toLocaleString("ko-KR")}개`;
     if (data.total > 0) return "이 쪽에는 프로그램이 없습니다.";
-    if (owner_id && !hasOtherConditions) return "선택한 회원이 등록한 프로그램이 없습니다.";
+    if (attention && !owner_id && !hasOtherConditions) return noAttention[attention];
+    if (owner_id && !attention && !hasOtherConditions) return "선택한 회원이 등록한 프로그램이 없습니다.";
     if (hasConditions) return "조건에 맞는 프로그램이 없습니다.";
     if (scope === "mine") return "아직 등록한 프로그램이 없습니다.";
     return isMember ? "아직 등록된 프로그램이 없습니다." : "공개된 프로그램이 없습니다.";

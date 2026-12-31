@@ -30,6 +30,7 @@ from app.routers.programs import (
     describe_program,
 )
 from app.services import versions
+from app.services.background import ChecksEnabledDep
 from app.services.versions import ListedVersion
 
 router = APIRouter(prefix="/api/programs/{program_id}/versions")
@@ -85,7 +86,11 @@ def read_versions(
 
 @router.post("", status_code=201)
 def create_version(
-    body: VersionCreate, target: EditableProgram, member: CurrentMember, session: SessionDep
+    body: VersionCreate,
+    target: EditableProgram,
+    member: CurrentMember,
+    session: SessionDep,
+    checks_enabled: ChecksEnabledDep,
 ) -> ProgramDetail:
     program = versions.create_version(
         session,
@@ -95,7 +100,7 @@ def create_version(
         notes=body.notes,
         expected_updated_at=body.expected_updated_at,
     )
-    return describe_program(session, member, program)
+    return describe_program(session, member, program, checks_enabled=checks_enabled)
 
 
 @router.patch("/{version_id}")

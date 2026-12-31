@@ -6,6 +6,9 @@ import { PageHeader } from "../components/PageHeader";
 import { PageHeading } from "../components/PageHeading";
 import { StatusNotice } from "../components/StatusNotice";
 import { useRecheckMember, useSession } from "../features/auth/session";
+import { AlertSummary } from "../features/checks/AlertSummary";
+import { useAlerts } from "../features/checks/alerts";
+import { programsPath } from "../features/programs/conditions";
 import { ProgramList } from "../features/programs/ProgramList";
 import { StorageUsage } from "../features/programs/StorageUsage";
 import { usePageNotice } from "../page-notice";
@@ -17,6 +20,7 @@ export function MyProgramsPage() {
   useRecheckMember(search);
   const session = useSession();
   const notice = usePageNotice();
+  const alerts = useAlerts();
 
   // RequireMember 아래에서만 연다. 사람이 바뀌면 RequireMember가 화면을 새로 만든다.
   if (session.status !== "member") return null;
@@ -38,6 +42,15 @@ export function MyProgramsPage() {
       <div className="rounded-panel border border-line bg-surface p-4">
         <StorageUsage storage={session.me.storage} />
       </div>
+      <AlertSummary
+        links={[
+          {
+            label: "저장소 변경",
+            count: alerts?.changed_repositories ?? 0,
+            to: programsPath({ attention: "repository_changed" }, "mine"),
+          },
+        ]}
+      />
       <ProgramList scope="mine" isMember />
     </div>
   );

@@ -24,8 +24,8 @@ const ASK = "동의가 필요합니다. 비공개 저장소의 내용을 보내�
 const FILLED = "초안을 채웠습니다. 내용을 확인한 뒤 등록해 주세요.";
 const NO_REPO = "자동 정리를 하지 못했습니다. 저장소가 없거나 볼 권한이 없습니다.";
 const NOTE = /비공개 저장소에서 정리한 내용이 들어 있습니다/;
-/** 동의한 뒤에만 읽는 것 */
-const CONTENTS = ["languages", "readme", "releases/latest", "git/trees/main"];
+/** 동의한 뒤에만 읽는 것. 읽는 사이에 생긴 커밋을 놓치지 않게 폴더 구조가 먼저다 (#30). */
+const CONTENTS = ["git/trees/main", "languages", "readme", "releases/latest"];
 
 interface Read {
   path: string;

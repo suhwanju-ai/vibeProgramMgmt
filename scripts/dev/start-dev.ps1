@@ -29,7 +29,7 @@ if (-not (Test-Path $envFile)) {
     [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
     $key = [Convert]::ToBase64String($bytes).Replace('+', '-').Replace('/', '_')
     # 개발용 DB의 비밀번호는 deploy\dev-db.ps1에 정해져 있고 비밀이 아니다.
-    $values = @{ PUBLIC_ORIGIN = 'http://localhost:5173'; ENCRYPTION_KEYS = $key; DB_PASSWORD = 'portal-dev'; COOKIE_SECURE = 'false' }
+    $values = @{ PUBLIC_ORIGIN = 'http://localhost:5173'; ENCRYPTION_KEYS = $key; DB_PASSWORD = 'portal-dev'; COOKIE_SECURE = 'false'; BACKGROUND_CHECKS = 'false' }
     $lines = Get-Content "$root\.env.example" -Encoding UTF8 | ForEach-Object {
         $name = ($_ -split '=', 2)[0]
         if ($values.ContainsKey($name)) { "$name=$($values[$name])" } else { $_ }

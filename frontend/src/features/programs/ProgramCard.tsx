@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { Icon } from "../../components/Icon";
 import { textLinkClass } from "../../components/button-class";
 import { formatDate } from "../../datetime";
-import { StatusDot, SuspendedOwnerBadge, VisibilityBadge } from "./badges";
+import { Badge, StatusDot, SuspendedOwnerBadge, VisibilityBadge } from "./badges";
 import { type FavoriteResult, useFavorite } from "./favorites";
 import { type ProgramItem, type ProgramStats, typeNames } from "./program";
 import { ProgramIcon } from "./ProgramIcon";
@@ -81,6 +81,7 @@ export function ProgramCard({
             <Icon name="star" filled={favorite.pressed} />
           </button>
         )}
+        {mine && program.alerts?.repository_changed && <Badge tone="info">저장소 변경됨</Badge>}
       </div>
       <div>
         <p className="text-caption text-muted">{typeNames[program.type]}</p>

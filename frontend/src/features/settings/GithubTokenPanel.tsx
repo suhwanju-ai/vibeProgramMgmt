@@ -13,6 +13,7 @@ import {
   recheckMember,
   updateGithubToken,
 } from "../auth/session";
+import { BackgroundCheckChoice } from "./BackgroundCheckChoice";
 import { deleteGithubToken } from "./github-token";
 import { GithubTokenForm } from "./GithubTokenForm";
 
@@ -20,6 +21,9 @@ const notices = {
   registered: "토큰을 등록했습니다.",
   replaced: "토큰을 교체했습니다.",
   deleted: "토큰을 삭제했습니다.",
+  allowed:
+    "허용했습니다. 내 프로그램의 저장소를 곧 확인합니다. 결과는 프로그램 상세에서 볼 수 있습니다.",
+  disallowed: "저장소 확인에 이 토큰을 쓰지 않습니다.",
 };
 
 export function GithubTokenPanel({ me }: { me: Me }) {
@@ -40,6 +44,7 @@ export function GithubTokenPanel({ me }: { me: Me }) {
         registered: false,
         last4: null,
         updated_at: null,
+        allow_background_check: false,
       }),
     // 응답만 잃고 삭제는 됐을 수 있다.
     onError: (error) => {
@@ -89,9 +94,19 @@ export function GithubTokenPanel({ me }: { me: Me }) {
           )}
         </div>
       </div>
+      {token.registered && (
+        <BackgroundCheckChoice
+          memberId={me.id}
+          allowed={token.allow_background_check}
+          onChange={() => setNotice(undefined)}
+          onSaved={(allowed) => setNotice(allowed ? "allowed" : "disallowed")}
+          onGone={() => headingRef.current?.focus()}
+        />
+      )}
       <GithubTokenForm
         memberId={me.id}
         registered={token.registered}
+        allowed={token.allow_background_check}
         onSubmit={() => setNotice(undefined)}
         onSaved={setNotice}
       />
@@ -132,12 +147,15 @@ export function GithubTokenPanel({ me }: { me: Me }) {
         </ol>
       </details>
       <p className="text-caption text-muted">
-        이 토큰은 본인의 작업에만 쓰며, 관리자도 볼 수 없습니다.
+        이 토큰은 본인의 작업에만 씁니다. 위에서 허용하면 내 프로그램의 저장소 확인에도 씁니다.
+        관리자도 볼 수 없습니다.
       </p>
       {confirming && token.registered && (
         <ConfirmDialog
           title="토큰을 삭제할까요?"
-          description="포털에서 비공개 저장소를 읽을 수 없게 됩니다. GitHub에 있는 토큰은 그대로 남으니 필요 없으면 GitHub에서도 삭제해 주세요."
+          description={`포털에서 비공개 저장소를 읽을 수 없게 됩니다. ${
+            token.allow_background_check ? "비공개 저장소의 변경도 확인할 수 없게 됩니다. " : ""
+          }GitHub에 있는 토큰은 그대로 남으니 필요 없으면 GitHub에서도 삭제해 주세요.`}
           confirmLabel="토큰 삭제"
           pendingLabel="토큰 삭제 중…"
           pending={deletion.isPending}
