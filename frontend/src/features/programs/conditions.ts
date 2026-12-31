@@ -76,7 +76,7 @@ export function parsePage(params: URLSearchParams): number {
 }
 
 /** API가 주는 ID와 글자 그대로 비교하므로 소문자로 맞춘다. */
-function parseId(value: string | null): string {
+export function parseId(value: string | null): string {
   return value !== null && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
     ? value.toLowerCase()
     : "";

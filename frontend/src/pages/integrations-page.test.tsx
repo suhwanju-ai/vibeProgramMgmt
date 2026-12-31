@@ -102,23 +102,24 @@ describe("들어가기와 메뉴", () => {
       "프로그램",
       "즐겨찾기",
       "내 프로그램",
+      "의견함",
       "내 설정",
       "회원 관리",
       "프로그램 관리",
       "분류 관리",
       "연동과 한도",
     ]);
-    expect(links[7]).toHaveAttribute("aria-current", "page");
+    expect(links[8]).toHaveAttribute("aria-current", "page");
     const groups = within(sidebar!).getAllByRole("list");
-    expect(groups.map((group) => within(group).getAllByRole("link").length)).toEqual([4, 4]);
-    expect(within(sidebar!).getByRole("list", { name: "운영 관리" })).toContainElement(links[4]!);
+    expect(groups.map((group) => within(group).getAllByRole("link").length)).toEqual([5, 4]);
+    expect(within(sidebar!).getByRole("list", { name: "운영 관리" })).toContainElement(links[5]!);
   });
 
   it("아래쪽 탭의 관리 버튼이 목록을 여닫는다", async () => {
     const { router } = await open();
     const tabs = within(screen.getAllByRole("navigation", { name: "주 메뉴" })[1]!);
     const toggle = tabs.getByRole("button", { name: "관리" });
-    expect(tabs.getAllByRole("link")).toHaveLength(3);
+    expect(tabs.getAllByRole("link")).toHaveLength(4);
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(toggle).toHaveClass("font-bold");
 

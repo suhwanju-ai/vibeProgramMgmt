@@ -59,6 +59,12 @@ export const routes: RouteObject[] = [
                 }),
               },
               {
+                path: "my/feedback",
+                lazy: async () => ({
+                  Component: (await import("./pages/FeedbackPage")).FeedbackPage,
+                }),
+              },
+              {
                 path: "my/settings",
                 lazy: async () => ({
                   Component: (await import("./pages/SettingsPage")).SettingsPage,

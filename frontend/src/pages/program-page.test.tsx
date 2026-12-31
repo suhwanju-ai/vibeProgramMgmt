@@ -55,6 +55,7 @@ describe("상세의 패널", () => {
       "스크린샷",
       "설치와 실행 방법",
       "사용법",
+      "의견과 개선 요청",
       "프로그램 정보",
     ]);
     expect(within(panel("소개")).getByRole("heading", { level: 3 })).toHaveTextContent("소개 제목");
@@ -63,7 +64,7 @@ describe("상세의 패널", () => {
 
   it("소개가 하나도 없으면 한 줄로 알리고, 고칠 수 있을 때만 추가를 권한다", async () => {
     await open({ ...bare, can_edit: true });
-    expect(panels()).toEqual(["프로그램 정보"]);
+    expect(panels()).toEqual(["의견과 개선 요청", "프로그램 정보"]);
     expect(screen.getByText("등록된 소개가 없습니다.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "소개 추가하기" })).toHaveAttribute(
       "href",
@@ -73,7 +74,7 @@ describe("상세의 패널", () => {
 
   it("HTML과 이미지뿐인 글은 빈 패널로 남기지 않는다", async () => {
     await open({ ...bare, description: "<div>소개</div>", usage_guide: "![그림](https://a.example/b)" });
-    expect(panels()).toEqual(["프로그램 정보"]);
+    expect(panels()).toEqual(["의견과 개선 요청", "프로그램 정보"]);
     expect(screen.getByText("등록된 소개가 없습니다.")).toBeInTheDocument();
   });
 

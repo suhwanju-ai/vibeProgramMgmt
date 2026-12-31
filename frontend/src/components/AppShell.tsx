@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, matchPath, Outlet, ScrollRestoration, useLocation } from "react-router";
 
@@ -9,6 +9,7 @@ import {
   useSessionExpiry,
   useSessionQuery,
 } from "../features/auth/session";
+import { newFeedbackQuery } from "../features/feedback/feedback";
 import { Brand } from "./Brand";
 import { createHeadingFocus, HeadingFocusContext } from "./heading-focus";
 import { LoadingScreen } from "./LoadingScreen";
@@ -70,6 +71,9 @@ export function AppShell() {
   const isMember = session.status === "member";
   // 재설정 화면은 로그인한 회원에게도 인증 화면의 틀로 보여 준다.
   const showMemberNav = isMember && !matchPath("/reset-password", pathname);
+  const newFeedback = useQuery({ ...newFeedbackQuery, enabled: showMemberNav });
+  // 다시 부르지 못했으면 옛 수도 보여 주지 않는다.
+  const newFeedbackCount = newFeedback.isError ? 0 : (newFeedback.data ?? 0);
   const barLinks = isMember ? homeLinks : session.status === "visitor" ? visitorLinks : [];
   const logoutProps = { loggingOut: logout.isPending, onLogout: () => logout.mutate() };
 
@@ -87,7 +91,9 @@ export function AppShell() {
         >
           본문으로 건너뛰기
         </a>
-        {showMemberNav && <Sidebar me={session.me} {...logoutProps} />}
+        {showMemberNav && (
+          <Sidebar me={session.me} newFeedback={newFeedbackCount} {...logoutProps} />
+        )}
         <div className="flex min-w-0 flex-1 flex-col">
           {showMemberNav ? (
             <TopBar me={session.me} {...logoutProps} />
@@ -135,7 +141,7 @@ export function AppShell() {
             </HeadingFocusContext>
           </main>
         </div>
-        {showMemberNav && <MobileTabs me={session.me} />}
+        {showMemberNav && <MobileTabs me={session.me} newFeedback={newFeedbackCount} />}
         <ScrollRestoration />
       </div>
     </SessionContext>

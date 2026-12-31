@@ -82,13 +82,14 @@ describe("들어가기", () => {
       "프로그램",
       "즐겨찾기",
       "내 프로그램",
+      "의견함",
       "내 설정",
       "회원 관리",
       "프로그램 관리",
       "분류 관리",
       "연동과 한도",
     ]);
-    expect(links[6]).toHaveAttribute("aria-current", "page");
+    expect(links[7]).toHaveAttribute("aria-current", "page");
   });
 
   it("회원에게는 메뉴가 없고 403 화면이다", async () => {

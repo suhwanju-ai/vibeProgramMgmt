@@ -2,14 +2,16 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import type { Program } from "./program";
 import type { useProgramDeletion } from "./use-program-deletion";
 
-function describeFiles({ icon, screenshots, installers }: Program): string {
+const FEEDBACK_LOSS = "받은 의견과 답변도 모두 지워집니다. 되돌릴 수 없습니다.";
+
+function describeLoss({ icon, screenshots, installers }: Program): string {
   const images = screenshots.length + (icon ? 1 : 0);
   const parts = [
     images > 0 && `이미지 ${images}장`,
     installers.length > 0 && `설치 파일 ${installers.length}개`,
   ].filter(Boolean);
   const files = parts.length > 0 ? `${parts.join("과 ")}도 함께 지워집니다. ` : "";
-  return `${files}되돌릴 수 없습니다.`;
+  return `${files}${FEEDBACK_LOSS}`;
 }
 
 interface DeleteProgramDialogProps {
@@ -44,8 +46,8 @@ export function DeleteProgramDialog({
           )}
           <p>
             {program
-              ? describeFiles(program)
-              : "올린 이미지와 설치 파일도 함께 지워집니다. 되돌릴 수 없습니다."}
+              ? describeLoss(program)
+              : `올린 이미지와 설치 파일도 함께 지워집니다. ${FEEDBACK_LOSS}`}
           </p>
           {program?.is_owner === false && <p>등록한 회원에게 알림이 가지 않습니다.</p>}
         </div>

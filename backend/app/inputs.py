@@ -1,4 +1,4 @@
-"""입력 규칙 (1단계 API 계약 2.1, 2.7과 2단계 3.3~3.5, 3.8, 3단계 3.2~3.4)."""
+"""입력 규칙 (1단계 API 계약 2.1, 2.7, 2단계 3.3~3.5, 3.8, 3단계 3.2~3.4, 5단계 4.2, 4.4)."""
 
 import re
 import unicodedata
@@ -14,7 +14,7 @@ from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Sec
 
 from app.config import DEFAULT_PORTS
 from app.errors import FieldError
-from app.models import ProgramStatus, ProgramType
+from app.models import FeedbackKind, FeedbackStatus, ProgramStatus, ProgramType
 
 EMAIL_PATTERN = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
 GITHUB_TOKEN_PATTERN = re.compile(r"[\x21-\x7E]{20,512}")
@@ -467,6 +467,35 @@ ImportDailyLimit = Annotated[int, _integer(0, 1_000)]
 UserQuotaBytes = Annotated[
     int, _integer(100 * 1024**2, 1024**4, "100MB부터 1TB까지 입력할 수 있습니다.")
 ]
+
+# --- 의견 (5단계 계약 4.2, 4.4) ---
+
+
+def _plain_text(value: str) -> str:
+    """여러 줄의 일반 글. 줄바꿈을 `\\n`으로 맞춘 뒤 글자 수를 센다."""
+    value = value.replace("\r\n", "\n").replace("\r", "\n")
+    return _nfc(value.strip(), 2000)
+
+
+def _check_feedback_body(value: str) -> str:
+    value = _plain_text(value)
+    if is_blank(value):
+        raise FieldError("내용을 입력해 주세요.")
+    return value
+
+
+def _check_reply(value: str | None) -> str | None:
+    """보이는 글자가 없으면 `null`(답변 지우기)과 같다."""
+    value = _plain_text(value or "")
+    return None if is_blank(value) else value
+
+
+FeedbackKindChoice = Annotated[
+    FeedbackKind, _choice(FeedbackKind, "의견과 개선 요청 중 하나를 골라 주세요.")
+]
+FeedbackBody = Annotated[str, BeforeValidator(_null_as_empty), AfterValidator(_check_feedback_body)]
+FeedbackStatusChoice = Annotated[FeedbackStatus, _choice(FeedbackStatus, "상태를 골라 주세요.")]
+FeedbackReply = Annotated[str | None, AfterValidator(_check_reply)]
 
 # --- 목록의 쿼리 (API 계약 2.6) ---
 PageNumber = Annotated[int, Query(ge=1)]

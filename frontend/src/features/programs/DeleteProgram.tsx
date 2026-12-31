@@ -6,8 +6,9 @@ import { useNavigate } from "react-router";
 import { buttonClass } from "../../components/button-class";
 import { setPageNotice } from "../../page-notice";
 import { isCurrentMember, recheckMember } from "../auth/session";
+import { refreshFeedback } from "../feedback/feedback";
 import { DeleteProgramDialog } from "./DeleteProgramDialog";
-import { type Program, programQuery, programsKey } from "./program";
+import { type Program, programDeletedState, programQuery, programsKey } from "./program";
 import { type DeletionOutcome, useProgramDeletion } from "./use-program-deletion";
 
 /** 상세의 삭제 버튼과 확인 (2단계 UX 스펙 5.5, 4단계 5장) */
@@ -34,9 +35,14 @@ export function DeleteProgram({ memberId, program }: { memberId: string; program
     // 돌아간 목록에 지운 프로그램이 잠깐 남지 않게 저장해 둔 목록을 버린다.
     queryClient.removeQueries({ queryKey: [...programsKey, "list"] });
     // 남의 프로그램은 관리자만 지울 수 있다.
-    await navigate(program.is_owner ? "/my/programs" : "/admin/programs", { replace: true });
+    await navigate(program.is_owner ? "/my/programs" : "/admin/programs", {
+      replace: true,
+      state: programDeletedState(program.id),
+    });
     queryClient.removeQueries({ queryKey });
     void queryClient.invalidateQueries({ queryKey: programsKey });
+    // 받은 의견도 함께 지워졌다.
+    refreshFeedback(queryClient);
     recheckMember(queryClient);
   }
 

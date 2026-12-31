@@ -154,7 +154,7 @@ describe("삭제", () => {
     expect(button("취소")).toHaveFocus();
     await waitFor(() =>
       expect(dialog).toHaveAccessibleDescription(
-        /^등록자 이수아 설치 파일 2개도 함께 지워집니다\. 되돌릴 수 없습니다\. 등록한 회원에게 알림이 가지 않습니다\.$/,
+        /^등록자 이수아 설치 파일 2개도 함께 지워집니다\. 받은 의견과 답변도 모두 지워집니다\. 되돌릴 수 없습니다\. 등록한 회원에게 알림이 가지 않습니다\.$/,
       ),
     );
     await confirm();
@@ -171,7 +171,7 @@ describe("삭제", () => {
       [DELETE]: [noContent],
     });
     expect(screen.getByRole("dialog")).toHaveTextContent(
-      "올린 이미지와 설치 파일도 함께 지워집니다. 되돌릴 수 없습니다.",
+      "올린 이미지와 설치 파일도 함께 지워집니다. 받은 의견과 답변도 모두 지워집니다. 되돌릴 수 없습니다.",
     );
     await confirm();
     await screen.findByText("MyTool 프로그램을 삭제했습니다.");

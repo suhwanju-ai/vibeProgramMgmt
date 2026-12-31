@@ -51,6 +51,9 @@ Kenneth와 회원이 각자 가진 웹사이트, 로컬 프로그램, 앱을 한
 | 프로그램 수정, 삭제, 다시 정리 | X | X | O | O |
 | 즐겨찾기 (볼 수 있는 프로그램) | X | O | O | O |
 | 조회수, 다운로드 수, 즐겨찾기 수 보기 | X | X | O | O |
+| 의견과 개선 요청 남기기 (볼 수 있는 프로그램) | X | O | O | O |
+| 받은 의견 보기, 상태 변경, 답변 | X | X | O | O |
+| 의견 삭제 | X | 본인이 쓴 것 | 본인이 쓴 것 | O |
 | 본인 GitHub 토큰 관리 | X | O | O | O |
 | 회원, 분류, ModelDock 설정 관리 | X | X | X | O |
 
@@ -60,12 +63,11 @@ Kenneth와 회원이 각자 가진 웹사이트, 로컬 프로그램, 앱을 한
 
 **첫 버전:** 회원, 프로그램 등록과 관리, GitHub 자동 정리, 목록과 검색, 상세 페이지, 공개 설정, 관리자 화면
 
-**첫 버전 뒤에 더한 것:** 즐겨찾기, 조회수와 다운로드 통계(5.6)
+**첫 버전 뒤에 더한 것:** 즐겨찾기, 조회수와 다운로드 통계(5.6), 의견과 개선 요청 접수(5.7)
 
 **다음 버전 (제안):**
 - 웹사이트 접속 상태 자동 점검과 장애 알림
 - 버전별 변경 이력과 이전 파일 보관
-- 사용자 의견과 개선 요청 접수
 - 저장소 변경을 감지해 자동으로 다시 정리 (첫 버전은 버튼으로 직접 실행)
 
 **하지 않는 것:** 결제와 판매, 로컬 프로그램의 원격 실행, 소스 코드 호스팅, GitHub 외 저장소(GitLab 등) 연동
@@ -171,6 +173,19 @@ C-3을 구현하는 핵심 기능입니다. 기능 자체는 확정이고, 아�
 | S-4 | 상세 화면을 열면 조회수를, 포털에 올린 설치 파일을 받기 시작하면 다운로드 수를 센다. 같은 사람은 24시간에 한 번만 세고, 소유자와 관리자는 세지 않는다 | 제안(승인) |
 | S-5 | 누가 무엇을 보고 받았는지는 DB에 저장하지 않는다. 그래서 숫자는 대략의 관심도다 | 제안(승인) |
 
+### 5.7 의견과 개선 요청
+
+| ID | 요구 | 근거 |
+|---|---|---|
+| O-1 | 회원은 볼 수 있는 프로그램마다 의견이나 개선 요청을 남긴다. 방문자는 남길 수 없다 | 프로그램별은 Kenneth 결정(2026-12-31), 나머지는 제안(승인) |
+| O-2 | 의견은 작성자, 프로그램 소유자, 관리자만 본다. 작성자의 이름은 보이고 이메일은 보이지 않는다 | 제안(승인) |
+| O-3 | 작성자도 프로그램을 볼 수 없게 되면 본인 의견이 목록과 개수에서 빠지고, 다시 볼 수 있으면 돌아온다 | 제안(승인) |
+| O-4 | 소유자와 관리자가 상태(접수, 검토 중, 반영함, 반영하지 않음)를 바꾼다 | 제안(승인) |
+| O-5 | 소유자와 관리자가 의견마다 답변 하나를 쓰고, 고치고, 지운다. 작성자는 답변을 본다 | Kenneth 결정(2026-12-31) |
+| O-6 | 작성자와 관리자만 의견을 지운다. 수정은 없다. 프로그램을 지우면 의견과 답변도 지워진다 | 제안(승인) |
+| O-7 | 의견과 답변은 2,000자까지의 일반 글이고, 회원마다 1시간에 10건까지 남긴다 | 제안(승인) |
+| O-8 | 아직 '접수' 상태인 받은 의견의 수를 메뉴에 표시한다. 메일 알림은 없다 | 제안(승인) |
+
 ## 6. 화면 목록 (제안)
 
 | 화면 | 경로 | 접근 |
@@ -183,6 +198,7 @@ C-3을 구현하는 핵심 기능입니다. 기능 자체는 확정이고, 아�
 | 프로그램 수정 | `/programs/:id/edit` | 소유자, 관리자 |
 | 내 프로그램 | `/my/programs` | 회원 |
 | 내 즐겨찾기 | `/my/favorites` | 회원 |
+| 의견함 | `/my/feedback` | 회원 |
 | 내 설정 (GitHub 토큰) | `/my/settings` | 회원 |
 | 회원 관리 | `/admin/members` | 관리자 |
 | 프로그램 관리 | `/admin/programs` | 관리자 |
@@ -268,6 +284,7 @@ GitHub와 ModelDock은 백엔드만 호출합니다. 브라우저에는 키와 �
 | `program_files` | id, program_id, kind(icon, screenshot, installer), original_name, stored_name, size, sha256, sort_order |
 | `program_favorites` | user_id, program_id(둘을 합쳐 고유), created_at |
 | `program_stats` | program_id(고유), view_count, download_count |
+| `feedback` | id, program_id, author_id, kind(opinion, improvement), body, status(open, in_progress, done, declined), reply, created_at, updated_at |
 | `import_jobs` | id, program_id(새 등록이면 없음), requested_by, github_url, is_private, consented_at, status, draft(JSON), error_code, created_at, finished_at |
 | `github_tokens` | user_id(고유), encrypted_token, last4, updated_at |
 | `settings` | key, value, is_secret, updated_at |
@@ -290,6 +307,10 @@ GitHub와 ModelDock은 백엔드만 호출합니다. 브라우저에는 키와 �
 | `PATCH`, `DELETE /api/programs/{id}` | 수정, 삭제 | 소유자, 관리자 |
 | `PUT`, `DELETE /api/programs/{id}/favorite` | 즐겨찾기 추가, 해제 | 회원 |
 | `POST /api/programs/{id}/views` | 상세 화면을 연 것을 알림 | 공개 범위에 따름 |
+| `POST /api/programs/{id}/feedback` | 의견 남기기 | 볼 수 있는 회원 |
+| `GET /api/feedback` | 받은 의견, 보낸 의견, 전체 | 회원 (전체는 관리자) |
+| `PATCH /api/feedback/{id}` | 상태 변경, 답변 | 소유자, 관리자 |
+| `DELETE /api/feedback/{id}` | 의견 삭제 | 작성자, 관리자 |
 | `POST /api/programs/{id}/files`, `DELETE /api/files/{id}` | 파일 올리기, 삭제 | 소유자, 관리자 |
 | `GET /api/files/{id}` | 이미지 보기, 다운로드 | 프로그램 공개 범위에 따름 |
 | `POST /api/imports` | GitHub 자동 정리 시작 | 회원 (다시 정리는 소유자, 관리자) |
@@ -373,6 +394,7 @@ GitHub와 ModelDock은 백엔드만 호출합니다. 브라우저에는 키와 �
 | 2026-12-25 | 회원도 자기 프로그램을 등록한다 (이전 A-1, Q-1) |
 | 2026-12-25 | 데이터베이스는 MariaDB를 쓴다 (C-5) |
 | 2026-12-31 | 통계는 소유자와 관리자만 보고, 누적 합계만 둔다 (S-3) |
+| 2026-12-31 | 의견은 프로그램별로 받고, 의견마다 답변 한 칸을 둔다 (O-1, O-5) |
 
 ## 14. 참고 자료
 

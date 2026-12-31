@@ -182,6 +182,8 @@ test("가입, 승인, 자동 정리, 공개, 내려받기, 다시 정리, 관리
     await page.goto("/");
     await expect(heading(page, "프로그램")).toBeVisible();
     await link(page, "가입").click();
+    // 옮기기 전 화면의 `이름 또는 한 줄 소개 검색`에 쓰지 않게 한다.
+    await expect(heading(page, "가입 신청")).toBeVisible();
     await page.getByLabel("이름").fill(memberName);
     await page.getByLabel("이메일").fill(email);
     await page.getByRole("textbox", { name: "비밀번호" }).fill(password);
@@ -200,6 +202,8 @@ test("가입, 승인, 자동 정리, 공개, 내려받기, 다시 정리, 관리
     await expect(heading(admin, "프로그램")).toBeVisible();
     await openMenu(admin, "회원 관리");
     await admin.getByRole("searchbox").fill(email);
+    // 검색이 늦게 적용되면 조건이 바뀌어 승인 알림이 사라진다.
+    await expect(admin).toHaveURL(/[?&]q=flow-/);
     await button(admin, `${member} 승인`).click();
     await button(admin, "승인").click();
     await expect(admin.getByText(`${memberName}님(${email})의 가입을 승인했습니다.`)).toBeVisible();

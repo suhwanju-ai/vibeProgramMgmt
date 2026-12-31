@@ -161,7 +161,7 @@ async function saved(page: Page, method: "PUT" | "DELETE", act: () => Promise<vo
 }
 
 async function tabTo(page: Page, target: Locator) {
-  for (let count = 0; count < 60; count++) {
+  for (let count = 0; count < 80; count++) {
     if (await target.evaluate((element) => element === document.activeElement)) return;
     await page.keyboard.press("Tab");
   }

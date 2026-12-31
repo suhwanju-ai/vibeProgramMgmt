@@ -251,6 +251,15 @@ export function deleteProgram(id: string): Promise<void> {
   return api.delete(programPath(id));
 }
 
+/**
+ * 지운 프로그램의 상세에서 떠나는 이동에 붙인다. 그 화면에 쓰던 의견이 있어도 붙잡지 않는다.
+ * 주소 기록에 남으므로, 다른 프로그램에서 그 기록으로 돌아가는 이동과 구분하게 ID를 둔다.
+ */
+export const programDeletedState = (id: string) => ({ deletedProgramId: id });
+
+export const wasProgramDeleted = ({ state }: { state: unknown }, id: string): boolean =>
+  (state as Partial<ReturnType<typeof programDeletedState>> | null)?.deletedProgramId === id;
+
 /** 상세를 열었다고 알린다. 세지 못해도 화면에는 영향이 없다 (5단계 API 계약 3.4). */
 export function reportView(id: string) {
   api.post(`${programPath(id)}/views`).catch(() => {});

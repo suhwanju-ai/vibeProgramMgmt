@@ -90,6 +90,8 @@ export function errorResponse(status: number, code: string, fields = {}, headers
 /** 개수만 세는 조회(`size=1`)와, 설정 화면 밖에서 요약에만 쓰는 연동 설정 */
 const summaryRequest =
   /^GET \/api\/(programs\?(type=\w+&|owner_id=[\w-]+&|category_id=[\w-]+&)?size=1|admin\/users\?(status=pending&)?size=1|admin\/integrations)$/;
+/** 메뉴의 새 의견 수와, 상세의 의견 패널이 부르는 수와 최근 의견 */
+const feedbackSummaryRequest = /^GET \/api\/feedback\?.*size=[13]$/;
 /** 상세를 열 때마다 보내는 조회 알림 */
 const viewRequest = /^POST \/api\/programs\/[\w-]+\/views$/;
 const noSummary = () =>
@@ -107,6 +109,7 @@ type Answer = () => Response | Promise<Response>;
  * `"POST /api/auth/login": [답, 답]`처럼 요청마다 차례로 답한다. 마지막 답은 되풀이한다.
  * `GET /api/me`를 정하지 않으면 방문자이고, 프로그램 목록과 분류는 비어 있다. `calls`에는 `GET /api/me`를 뺀 요청이 쌓인다.
  * 화면 위의 요약과 표의 개수를 세는 조회는 정하지 않으면 0개로 답하고 `calls`에 넣지 않는다. `counts`에는 있다.
+ * 메뉴와 상세의 의견 요약도 같다.
  * 상세의 조회 알림도 정하지 않으면 `204`로 답하고 `calls`에 넣지 않는다.
  */
 export function stubApi(answers: Record<string, Answer[]> = {}) {
@@ -122,7 +125,8 @@ export function stubApi(answers: Record<string, Answer[]> = {}) {
 
   vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
     const key = `${init?.method} ${path}`;
-    const isSummary = !all[key] && summaryRequest.test(key);
+    const isSummary = 
+      !all[key] && (summaryRequest.test(key) || feedbackSummaryRequest.test(key));
     const isView = !all[key] && viewRequest.test(key);
     if (key !== "GET /api/me" && !isSummary && !isView) calls.push([path, init]);
     const count = counts[key] ?? 0;
