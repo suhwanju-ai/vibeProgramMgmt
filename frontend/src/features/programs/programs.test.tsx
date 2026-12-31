@@ -175,7 +175,7 @@ describe("등록", () => {
 
     await waitFor(() => expect(field("접속 주소 필수")).toHaveFocus());
     expect(field("접속 주소 필수")).toHaveAccessibleDescription(
-      "오류: http:// 또는 https://로 시작하는 주소를 입력해 주세요.",
+      /10분마다 이 주소가 열리는지 점검합니다\..* 오류: http:\/\/ 또는 https:\/\/로 시작하는 주소를 입력해 주세요\.$/,
     );
     expect(sentBody(calls, "POST")).toEqual([]);
   });

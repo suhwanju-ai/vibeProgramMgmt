@@ -61,6 +61,14 @@ uv run --env-file ../.env uvicorn app.main:create_app --factory --reload
 - 다음 확인 시각은 `program_repo_checks.next_check_at`에 있어 서버를 다시 시작해도 그대로다.
 - 로그의 `repository check`에 프로그램 ID와 오류 코드가 남는다. `repository check failed`는 예상하지 못한 오류이고 하루 뒤에 다시 한다. `background check failed`가 이어지면 DB 연결을 확인한다.
 
+### 웹사이트 접속 점검
+
+- '운영 중'인 웹사이트를 서버가 10분마다 점검한다. `BACKGROUND_CHECKS=false`이면 하지 않는다.
+- 회원이 넣은 주소로 요청하므로 `app/services/site_client.py`가 IP를 먼저 검사하고 그 IP로만 연결한다. 이 파일을 거치지 않고 회원의 주소로 요청하지 않는다.
+- 사내 주소는 관리자가 상세 화면에서 허용한 것만 점검한다. 허용은 `program_site_checks`의 `approved_url`, `approved_ip`에 있다.
+- 로그의 `site check`에 프로그램 ID와 오류 코드만 남는다. `site checks look offline`은 공인 주소에 하나도 연결되지 않아 결과를 버렸다는 뜻이다. 이어지면 서버의 인터넷과 DNS를 확인한다. `site check failed`는 예상하지 못한 오류다.
+- 사내 사이트가 브라우저에서는 열리는데 인증서 오류로 나오면 사내 CA의 인증서에 AKI 같은 필수 확장이 없는 것일 수 있다. Python은 이를 엄격하게 확인한다. 인증서를 다시 만든다.
+
 ### 비밀번호 재설정 메일
 
 - `SMTP_HOST`가 있으면 링크를 메일로 보내고, 없으면 관리자가 `POST /api/admin/users/{id}/reset-link`로 만든다. 둘을 함께 쓸 수는 없다.

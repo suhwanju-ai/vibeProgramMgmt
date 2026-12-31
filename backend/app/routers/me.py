@@ -58,6 +58,7 @@ class AlertsInfo(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     changed_repositories: int
+    down_sites: int  # 관리자는 전체, 회원은 본인 것
 
 
 class Storage(BaseModel):

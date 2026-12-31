@@ -7,8 +7,8 @@ import { api } from "../../api/client";
 export interface Alerts {
   /** 본인 프로그램 가운데 저장소가 바뀐 것. 관리자도 본인 것만이다. */
   changed_repositories: number;
-  /** 접속 장애. 회원은 본인 것, 관리자는 전체다. 서버가 사이트를 점검하기 전에는 없다(#26). */
-  down_sites?: number;
+  /** 접속 장애. 회원은 본인 것, 관리자는 전체다. */
+  down_sites: number;
 }
 
 const alertsQuery = queryOptions({

@@ -199,6 +199,13 @@ def _check_url(value: str | None) -> str | None:
     return value
 
 
+def _check_ip(value: str) -> str:
+    try:
+        return str(ip_address(value.strip()))
+    except ValueError:
+        raise FieldError("입력값이 올바르지 않습니다.") from None
+
+
 def _optional_id(message: str) -> BeforeValidator:
     """형식이 틀린 ID에는 없는 대상과 같은 문구로 답한다."""
 
@@ -272,6 +279,8 @@ Version = Annotated[
 # 버전 기록의 이름. 프로그램의 `Version`과 달리 비울 수 없다 (6단계 계약 4.3).
 VersionName = Annotated[str, BeforeValidator(_null_as_empty), AfterValidator(_check_version_name)]
 WebUrl = Annotated[str | None, BeforeValidator(_blank_as_null), AfterValidator(_check_url)]
+RequiredWebUrl = Annotated[str, AfterValidator(_check_url)]
+IpText = Annotated[str, AfterValidator(_check_ip)]
 SupportedOs = Annotated[
     list[Literal["windows", "macos", "linux", "android", "ios"]], AfterValidator(_unique)
 ]

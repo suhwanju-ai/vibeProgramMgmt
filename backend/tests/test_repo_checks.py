@@ -163,7 +163,7 @@ class Checks:
             client.get(MY_PROGRAMS, params=CHANGED).json()["total"]
             == (body["changed_repositories"])
         )
-        assert body.keys() == {"changed_repositories"}
+        assert body.keys() == {"changed_repositories", "down_sites"}
         return int(body["changed_repositories"])
 
     def token(self, user_id: uuid.UUID, token: str, allow: bool) -> None:
@@ -245,7 +245,7 @@ def test_new_commit_is_shown_after_the_next_check(checks: Checks) -> None:
     assert state["changed_at"] == state["checked_at"]
     assert checks.count() == 1
     [item] = checks.portal.member.get(MY_PROGRAMS, params=CHANGED).json()["items"]
-    assert item["alerts"] == {"repository_changed": True}
+    assert item["alerts"] == {"repository_changed": True, "site_down": False}
 
     # 같은 커밋을 다시 확인하면 그대로고, 또 다른 커밋이면 시각이 바뀐다.
     again = checks.tomorrow(commit(B))
@@ -370,7 +370,7 @@ def test_off(checks: Checks, reason: str) -> None:
     assert checks.state(admin) == off | {"error_code": None, "message": None}
     assert admin.get(PROGRAMS, params=CHANGED).json()["total"] == 0
     [item] = admin.get(PROGRAMS).json()["items"]
-    assert item["alerts"] == {"repository_changed": False}
+    assert item["alerts"] == {"repository_changed": False, "site_down": False}
     if reason != "disabled":
         checks.clock.advance(days=2)
         checks.run()
@@ -1242,7 +1242,8 @@ def test_only_editors_see_the_state(changed_world: World, who: str) -> None:
             assert (check is not None) is sees
     items = client.get(PROGRAMS).json()["items"]
     assert items
-    assert all(item["alerts"] == ({"repository_changed": True} if sees else None) for item in items)
+    alerts = {"repository_changed": True, "site_down": False} if sees else None
+    assert all(item["alerts"] == alerts for item in items)
     # 숨긴 상태를 목록의 개수로도 알 수 없다.
     for query in ({}, {"q": "MyTool"}, {"owner_id": str(changed_world.users["owner"])}):
         found = client.get(PROGRAMS, params=CHANGED | query).json()
@@ -1255,7 +1256,7 @@ def test_only_editors_see_the_state(changed_world: World, who: str) -> None:
     else:
         # 관리자에게도 본인 것만 센다.
         expected = 3 if who == "owner" else 0
-        assert response.json() == {"changed_repositories": expected}
+        assert response.json() == {"changed_repositories": expected, "down_sites": 0}
         assert client.get(MY_PROGRAMS, params=CHANGED).json()["total"] == expected
 
 

@@ -17,7 +17,9 @@ import { UrlConfirmation } from "./UrlConfirmation";
  * 마지막 일을 넘겨도 결과를 알려야 하므로 할 일이 없을 때도 이 컴포넌트는 남긴다.
  */
 export function ProgramTodos({ memberId, program }: { memberId: string; program: Program }) {
-  const { repository_check: check } = program;
+  const { repository_check: check, site_check: site } = program;
+  const isDown = site?.state === "down";
+  const isChanged = check?.state === "changed";
   const [notice, setNotice] = useState<Notice>();
   const noticeRef = useRef<HTMLParagraphElement>(null);
   const dismissal = useDismissal(memberId, program.id);
@@ -48,41 +50,54 @@ export function ProgramTodos({ memberId, program }: { memberId: string; program:
           {notice.message}
         </StatusNotice>
       )}
-      {check?.state === "changed" && (
+      {(isDown || isChanged) && (
         <Panel title="확인할 일" description="소유자와 관리자에게만 보입니다.">
-          <div className="flex flex-col gap-3 rounded-control border border-info bg-info-bg p-4">
-            <h3 className="text-label text-info">저장소 변경됨</h3>
-            <p>
-              GitHub 저장소에 새 커밋이 있습니다. 프로그램 정보는 그대로입니다. 다시 정리하면 바꿀
-              항목을 고를 수 있습니다.
-            </p>
-            <RepositoryProblem
-              check={check}
-              isOwner={program.is_owner}
-              prefix="마지막 확인은 실패했습니다. "
-            />
-            <UrlConfirmation memberId={memberId} program={program} />
-            {check.checked_at && (
-              <p className="text-caption text-muted">{formatDateTime(check.checked_at)}에 확인</p>
-            )}
-            <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center">
-              <Link to={`/programs/${program.id}/reimport`} className={buttonClass("primary")}>
-                다시 정리
-              </Link>
-              {program.is_owner ? (
-                <DismissButton
-                  dismissal={dismissal}
-                  variant="secondary"
-                  onClick={() => dismiss(check.changed_at)}
-                />
-              ) : (
-                <p>소유자에게도 알림이 표시됩니다.</p>
+          {isDown && (
+            <div className="flex flex-col gap-3 rounded-control border border-danger bg-danger-bg p-4">
+              <h3 className="text-label text-danger">접속 장애</h3>
+              <p>{site.message}</p>
+              <p className="text-caption text-muted">{formatDateTime(site.since)}부터</p>
+              <p>
+                포털 서버에서 점검한 결과라 내 기기에서는 열릴 수도 있습니다. 다시 열리면 저절로
+                사라집니다.
+              </p>
+            </div>
+          )}
+          {isChanged && (
+            <div className="flex flex-col gap-3 rounded-control border border-info bg-info-bg p-4">
+              <h3 className="text-label text-info">저장소 변경됨</h3>
+              <p>
+                GitHub 저장소에 새 커밋이 있습니다. 프로그램 정보는 그대로입니다. 다시 정리하면 바꿀
+                항목을 고를 수 있습니다.
+              </p>
+              <RepositoryProblem
+                check={check}
+                isOwner={program.is_owner}
+                prefix="마지막 확인은 실패했습니다. "
+              />
+              <UrlConfirmation memberId={memberId} program={program} />
+              {check.checked_at && (
+                <p className="text-caption text-muted">{formatDateTime(check.checked_at)}에 확인</p>
+              )}
+              <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center">
+                <Link to={`/programs/${program.id}/reimport`} className={buttonClass("primary")}>
+                  다시 정리
+                </Link>
+                {program.is_owner ? (
+                  <DismissButton
+                    dismissal={dismissal}
+                    variant="secondary"
+                    onClick={() => dismiss(check.changed_at)}
+                  />
+                ) : (
+                  <p>소유자에게도 알림이 표시됩니다.</p>
+                )}
+              </div>
+              {dismissal.failure && (
+                <InlineAlert key={dismissal.failure.key} error={dismissal.failure.error} />
               )}
             </div>
-            {dismissal.failure && (
-              <InlineAlert key={dismissal.failure.key} error={dismissal.failure.error} />
-            )}
-          </div>
+          )}
         </Panel>
       )}
     </>

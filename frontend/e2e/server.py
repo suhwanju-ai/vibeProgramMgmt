@@ -34,7 +34,7 @@ from app.db import make_engine, make_session_factory  # noqa: E402
 from app.main import FRONTEND_DIST, create_app  # noqa: E402
 from app.models import Category, User, UserSession, UserStatus, utcnow  # noqa: E402
 from app.security import hash_token, new_token  # noqa: E402
-from app.services import github, repo_checks  # noqa: E402
+from app.services import github, repo_checks, site_checks, site_client  # noqa: E402
 from app.services.sessions import SESSION_LIFETIME  # noqa: E402
 from app.services.users import create_user  # noqa: E402
 
@@ -71,6 +71,7 @@ class FakeGithub(BaseHTTPRequestHandler):
     받은 요청은 `/__received/{저장소 이름}`으로, DB에 저장된 행은 `/__rows`로 시험에 알려 준다.
     시험은 `POST /__members`로 회원과 세션을 만들고, `POST /__mail`로 메일 서버 설정을 켜고 끈다.
     `POST /__commit`은 저장소에 새 커밋을 만들고, `POST /__check`는 저장소 변경 확인을 바로 한다.
+    `POST /__site_check`는 접속 점검을 바로 한다. 사이트의 답은 `fake_status`를 본다.
     `/__checks/{프로그램 ID}`는 확인의 기록, `/__outside`는 이 컴퓨터 밖으로 나가려다 막힌 연결이다.
     """
 
@@ -100,6 +101,9 @@ class FakeGithub(BaseHTTPRequestHandler):
             self._answer(200, {"sha": head_of(body["repo"])})
         elif self.path == "/__check":
             check_now(self.app, self.engine, body["programs"], wait=body.get("wait", True))
+            self._answer(200, {})
+        elif self.path == "/__site_check":
+            check_sites_now(self.app, self.engine, body["programs"], times=body.get("times", 1))
             self._answer(200, {})
         else:
             self._answer(404, {"message": "Not Found"})
@@ -204,6 +208,42 @@ def check_now(app: FastAPI, engine: Engine, programs: list[str], *, wait: bool) 
         checked.clear()
 
 
+def check_sites_now(app: FastAPI, engine: Engine, programs: list[str], *, times: int) -> None:
+    """`programs`의 접속을 `times`번 점검한다. 3번 이어서 실패하면 장애다. 막힌 주소는 1번이면 된다."""
+    ids = [uuid.UUID(program) for program in programs]
+    statement = text(
+        "UPDATE program_site_checks SET next_check_at = UTC_TIMESTAMP(3) - INTERVAL 1 SECOND"
+        " WHERE program_id IN :ids"
+    ).bindparams(bindparam("ids", expanding=True))
+    with site_lock:
+        site_checked.update(ids)
+        try:
+            for _ in range(times):
+                with engine.begin() as connection:
+                    connection.execute(statement, {"ids": [str(id) for id in ids]})
+                app.state.site_checker.run_due(threading.Event())
+        finally:
+            site_checked.clear()
+
+
+def fake_resolve(host: str, port: int) -> list[str]:
+    """실제 DNS 대신 답한다. 이름에 든 말로 경우를 고른다.
+
+    intranet: 사내 주소, forbidden: 허용할 수 없는 주소, nodns: 찾을 수 없는 이름, 나머지: 공인 주소
+    """
+    if "nodns" in host:
+        raise OSError("없는 이름")
+    if "intranet" in host:
+        return ["192.168.0.10"]
+    return ["169.254.169.254" if "forbidden" in host else "8.8.8.8"]
+
+
+def fake_status(target: site_client.SiteTarget, *_: object) -> int:
+    """요청을 보내지 않고 이름에 든 `status-숫자`로 답한다. 없으면 200이다. 예: status-502.example"""
+    _, found, rest = target.host.partition("status-")
+    return int(rest[:3]) if found else 200
+
+
 def read_check(engine: Engine, program_id: str) -> dict[str, str | None] | None:
     statement = text("SELECT * FROM program_repo_checks WHERE program_id = :id")
     with engine.connect() as connection:
@@ -218,6 +258,16 @@ find_due = repo_checks._find_due
 
 def find_checked(session: Session) -> list[uuid.UUID]:
     return [id for id in find_due(session) if id in checked]
+
+
+# 접속 점검도 같다. 여러 시험이 함께 부르므로 차례로 한다.
+site_checked: set[uuid.UUID] = set()
+site_lock = threading.Lock()
+find_due_sites = site_checks._find_due
+
+
+def find_checked_sites(session: Session) -> list[uuid.UUID]:
+    return [id for id in find_due_sites(session) if id in site_checked]
 
 
 # 이 컴퓨터 밖으로 나가려다 막힌 연결
@@ -360,6 +410,9 @@ def main() -> None:
     # 토큰 없는 요청의 시간당 한도는 backend/tests/test_repo_checks.py가 본다.
     repo_checks.ANONYMOUS_LIMIT = 10_000
     repo_checks._find_due = find_checked
+    site_checks._find_due = find_checked_sites
+    site_client.resolve = fake_resolve
+    site_client.read_status = fake_status
     app = create_app(settings, run_checks=False)
     use_fake_github(app, engine, settings)
     uvicorn.Server(uvicorn.Config(app)).run(sockets=[listener])

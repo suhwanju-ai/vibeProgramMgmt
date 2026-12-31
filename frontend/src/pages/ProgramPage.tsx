@@ -293,7 +293,7 @@ function ProgramDetail({ id }: { id: string }) {
           />
         </div>
         <div className="flex min-w-0 flex-col gap-4">
-          {editor && <ChecksPanel key={editor.id} memberId={editor.id} program={program} />}
+          {editor && <ChecksPanel key={editor.id} viewer={editor} program={program} />}
           <UsageStats program={program} />
           <ProgramInfo program={program} onShowVersions={showVersions} />
         </div>

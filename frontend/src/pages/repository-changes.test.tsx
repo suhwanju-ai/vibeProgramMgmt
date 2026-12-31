@@ -58,7 +58,8 @@ const check = (
   ...overrides,
 });
 const json = (body: unknown) => () => Response.json(body);
-const alerts = (value: Alerts) => json(value);
+const alerts = (value: Partial<Alerts>) =>
+  json({ changed_repositories: 0, down_sites: 0, ...value });
 const detail = (repository_check: RepositoryCheck | null, overrides: Partial<Program> = {}) =>
   json({ ...program, github_url: URL_A, repository_check, ...overrides });
 const notFound = () => errorResponse(404, "NOT_FOUND");
@@ -88,7 +89,7 @@ describe("메뉴의 확인할 일", () => {
     for (const link of links) expect(link).toHaveTextContent("3");
   });
 
-  it("장애 수가 아직 없으면 저장소 변경만 센다", async () => {
+  it("장애가 0건이면 이름에서 뺀다", async () => {
     open("/", { [ALERTS]: [alerts({ changed_repositories: 120 })] });
     const [link] = await screen.findAllByRole("link", { name: "내 프로그램, 저장소 변경 120건" });
     expect(within(link!).getByText("99+")).toHaveAttribute("aria-hidden", "true");
@@ -136,7 +137,7 @@ describe("메뉴의 확인할 일", () => {
 });
 
 describe("내 프로그램", () => {
-  const item = { ...programItem, alerts: { repository_changed: true } };
+  const item = { ...programItem, alerts: { repository_changed: true, site_down: false } };
 
   it("요약의 링크로 조건을 건 목록을 열고, 조건을 지운다", async () => {
     const { router, counts } = open("/my/programs", {

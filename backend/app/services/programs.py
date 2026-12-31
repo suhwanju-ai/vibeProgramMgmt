@@ -43,6 +43,7 @@ from app.services.alerts import Alerts, Attention, needs_attention, read_alerts
 from app.services.files import has_installer
 from app.services.github import parse_github_url
 from app.services.repo_checks import apply_import, recheck_with_token
+from app.services.site_checks import forget_site
 from app.services.usage import Usage, read_usage
 from app.services.versions import rename_current
 
@@ -289,11 +290,14 @@ def update_program(
             _check_private_source(actor, visibility, program, from_private)
 
         saved_by = _url_saver(actor, program, resolved)
+        website_url = program.website_url
         changed = tags is not None and _save_tags(session, program.id, tags)
         for name, value in resolved.items():
             if getattr(program, name) != value:
                 setattr(program, name, value)
                 changed = True
+        if program.website_url != website_url:
+            forget_site(session, program)
         is_confirmed = saved_by == program.owner_id != program.github_url_saved_by
         program.github_url_saved_by = saved_by  # 내용이 아니므로 `updated_at`은 그대로 둔다.
         if changed:

@@ -37,6 +37,8 @@ from app.models import (
     Program,
     ProgramFavorite,
     ProgramFile,
+    ProgramRepoCheck,
+    ProgramSiteCheck,
     ProgramStats,
     ProgramStatus,
     ProgramTag,
@@ -136,6 +138,29 @@ def seed(session: Session) -> tuple[dict[str, str | None], str, list[str]]:
                 )
             )
 
+        # 주기 확인의 기록. 다음 시각이 멀어 재는 동안 외부로 요청하지 않는다.
+        later = now + timedelta(days=30)
+        session.add(
+            ProgramRepoCheck(
+                program_id=program.id,
+                github_url=program.github_url,
+                changed_at=now if number % 4 == 0 else None,
+                checked_at=now,
+                next_check_at=later,
+            )
+        )
+        if program.website_url:
+            session.add(
+                ProgramSiteCheck(
+                    program_id=program.id,
+                    website_url=program.website_url,
+                    state=pick.choice(("up", "down", "blocked")),
+                    state_since=now,
+                    checked_at=now,
+                    error_code="ADDRESS_INTERNAL",
+                    next_check_at=later,
+                )
+            )
         # 절반은 아직 아무도 보지 않아 통계 행이 없다.
         if number % 2:
             session.add(ProgramStats(program_id=program.id, view_count=number, download_count=1))
@@ -174,6 +199,9 @@ def requests_to_measure(category_id: str, pair: list[str]) -> dict[str, tuple[st
             list_path,
             [("q", "자료"), ("category_id", category_id), ("tag", TAGS[2])],
         ),
+        "접속 장애": (list_path, [("attention", "site_down")]),
+        "점검 허용 대기": (list_path, [("attention", "site_blocked")]),
+        "저장소 변경+검색": (list_path, [("attention", "repository_changed"), ("q", "정리")]),
         "내 프로그램 검색": (mine, [("q", "관리")]),
         "내 즐겨찾기": ("/api/me/favorites", []),
         "내 즐겨찾기 100개씩": ("/api/me/favorites", [("size", "100")]),
@@ -315,8 +343,8 @@ def main() -> None:
                 "DB_USER": settings.db_user,
                 "DB_PASSWORD": settings.db_password.get_secret_value(),
                 "DATA_DIR": Path(folder).as_posix(),
-                # 켜 두면 아래에서 넣은 저장소 주소를 실제 GitHub에 묻는다.
-                "BACKGROUND_CHECKS": "false",
+                # 끄면 접속 장애 조건이 빠진다. 다음 확인이 30일 뒤라 외부로 요청하지 않는다.
+                "BACKGROUND_CHECKS": "true",
             }
             env_file = Path(folder, "portal.env")
             lines = [f"{key}={value}\n" for key, value in values.items()]

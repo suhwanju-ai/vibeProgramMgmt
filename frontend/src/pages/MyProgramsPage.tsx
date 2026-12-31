@@ -45,6 +45,12 @@ export function MyProgramsPage() {
       <AlertSummary
         links={[
           {
+            label: "접속 장애",
+            // 관리자의 수는 전체라서 이 목록과 맞지 않는다. 프로그램 관리에서 보인다.
+            count: session.me.role === "admin" ? 0 : (alerts?.down_sites ?? 0),
+            to: programsPath({ attention: "site_down" }, "mine"),
+          },
+          {
             label: "저장소 변경",
             count: alerts?.changed_repositories ?? 0,
             to: programsPath({ attention: "repository_changed" }, "mine"),

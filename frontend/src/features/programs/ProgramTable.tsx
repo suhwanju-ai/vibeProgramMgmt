@@ -3,7 +3,7 @@ import { Link } from "react-router";
 
 import { buttonClass } from "../../components/button-class";
 import { formatDate } from "../../datetime";
-import { StatusBadge, SuspendedOwnerBadge, VisibilityBadge } from "./badges";
+import { Badge, StatusBadge, SuspendedOwnerBadge, VisibilityBadge } from "./badges";
 import { type ProgramItem, typeNames } from "./program";
 import { ProgramIcon } from "./ProgramIcon";
 
@@ -34,7 +34,7 @@ export function ProgramTable({ programs, onDelete, ref }: ProgramTableProps) {
             <th role="columnheader" scope="col" className="p-3 lg:w-24">
               등록자
             </th>
-            <th role="columnheader" scope="col" className="p-3 lg:w-24">
+            <th role="columnheader" scope="col" className="p-3 lg:w-26">
               상태
             </th>
             <th role="columnheader" scope="col" className="p-3 lg:w-36">
@@ -97,9 +97,11 @@ function ProgramRow({ program, onDelete }: { program: ProgramItem; onDelete: () 
         </span>
       </td>
       <td role="cell" className={`order-2 mt-3 lg:mt-0 ${cellClass}`}>
-        <span className="inline-block">
+        <div className="flex flex-col items-start gap-1.5">
           <StatusBadge status={status} />
-        </span>
+          {/* 저장소 변경은 소유자가 할 일이라 여기에는 두지 않는다. */}
+          {program.alerts?.site_down && <Badge tone="danger">접속 장애</Badge>}
+        </div>
       </td>
       {/* 너비를 차지해 등록자가 다음 줄에서 시작하게 한다. */}
       <td

@@ -10,6 +10,7 @@ const badgeTones = {
   success: "bg-success-bg text-success",
   info: "bg-info-bg text-info",
   warning: "bg-warning-bg text-warning",
+  danger: "bg-danger-bg text-danger",
   tile: "bg-tile text-muted",
 };
 export type BadgeTone = keyof typeof badgeTones;
@@ -17,7 +18,9 @@ export type BadgeTone = keyof typeof badgeTones;
 /** 자동 확인의 결과. 뜻은 글자가 전하고 색은 보조다. */
 export function Badge({ tone, children }: { tone: BadgeTone; children: string }) {
   return (
-    <span className={`inline-block rounded-control px-3 py-1 text-caption ${badgeTones[tone]}`}>
+    <span
+      className={`inline-block rounded-control px-3 py-1 text-caption whitespace-nowrap ${badgeTones[tone]}`}
+    >
       {children}
     </span>
   );
