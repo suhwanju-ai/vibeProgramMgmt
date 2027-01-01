@@ -81,6 +81,55 @@ Python, Node.js, MariaDB, Caddy는 설치 스크립트가 받는다. 서버에 �
 
    쓰는 사람이 없을 때 `--test-restart`를 붙이면 서비스를 하나씩 강제로 끝내 다시 시작하는지도 본다. 포털이 1~2분쯤 끊긴다.
 
+### 80 포트를 이미 다른 프로그램이 쓸 때
+
+설치가 `다른 프로그램이 80 포트를 쓰고 있습니다`로 멈춘다. 먼저 무엇인지 확인한다.
+
+```bash
+sudo ss -ltnp | grep -E ':(80|443)\s'
+```
+
+**그 프로그램을 계속 써야 하면** 포털을 다른 HTTPS 포트에 설치한다. 포트 번호는 비어 있는 것을 고른다. 접속 주소에 항상 포트가 붙고, `http://`로는 접속할 수 없다.
+
+```bash
+sudo deploy/ubuntu/install.sh https://portal.example.com:8443 --no-http
+```
+
+443만 다른 프로그램(Tailscale 등)이 쓰고 80이 비어 있으면 `--no-http` 없이 포트를 붙인 주소만 주면 된다.
+
+**80에서 돌던 것이 필요 없으면** 끈다. 예는 nginx다. **nginx를 끄면 nginx로 제공하던 사이트가 모두 끊긴다.** 먼저 제공 중인 것과 실행 방식을 본다.
+
+```bash
+sudo nginx -T 2>/dev/null | grep -E 'server_name|proxy_pass|root '
+systemctl status nginx --no-pager
+cat /proc/$(pgrep -o nginx)/cgroup    # docker가 보이면 컨테이너
+```
+
+| 실행 방식 | 끄기 | 되돌리기 |
+|---|---|---|
+| systemd 서비스 | `sudo systemctl disable --now nginx` | `sudo systemctl enable --now nginx` |
+| Docker 컨테이너 | `sudo docker ps`로 이름을 찾아 `sudo docker stop <이름>`. 재시작 정책이 있으면 재부팅 뒤 다시 켜질 수 있다 | `sudo docker start <이름>` |
+| 직접 실행 | `sudo nginx -s quit` (재부팅 설정은 따로 확인) | 실행하던 방법으로 다시 실행 |
+
+`kill -9`는 쓰지 않는다. 처리 중인 요청이 끊긴다. `sudo ss -ltnp | grep -E ':80\s'`에 아무것도 없으면 다시 설치한다.
+
+### 설치가 `접속되지 않습니다`로 멈췄을 때
+
+```bash
+sudo journalctl -u portal-caddy -n 100 --no-pager
+```
+
+방화벽 안내에 `80,8443`처럼 80이 들어 있고 80을 다른 프로그램이 쓰면 `--no-http`가 적용되지 않은 것이다. 남은 설정을 고치고 다시 설치한다. 데이터와 암호화 키는 남는다. `uninstall.sh`에 `--delete-data`를 붙이지 않는다.
+
+```bash
+sudo sed -i '/^CADDY_HTTP=/d' /opt/portal/config/portal.env
+echo 'CADDY_HTTP=off' | sudo tee -a /opt/portal/config/portal.env
+sudo deploy/ubuntu/uninstall.sh
+sudo deploy/ubuntu/install.sh https://portal.example.com:8443 --no-http
+```
+
+설치할 때 `--app-port`나 `--db-port`를 줬으면 `--app-port`는 다시 붙인다.
+
 ## 3. 첫 관리자
 
 이메일, 이름, 비밀번호(10자 이상)를 차례로 묻는다. **백업을 복원할 서버라면 만들지 말고 7번으로 간다.**
