@@ -4,7 +4,7 @@
 
 | 목적 | Windows | Ubuntu |
 |---|---|---|
-| 개발 서버 시작 (DB, 백엔드 8000, 화면 5173) | `scripts\dev\start-dev.bat` | `scripts/dev/start-dev.sh` |
+| 개발 서버 시작 (DB, 백엔드 8000, 화면 80) | `scripts\dev\start-dev.bat` | `scripts/dev/start-dev.sh` |
 | 개발용 DB 중지 | `scripts\dev\stop-dev.bat` | `scripts/dev/stop-dev.sh` |
 | 화면 빌드 (`frontend/dist`) | `scripts\build\build.bat` | `scripts/build/build.sh` |
 | 전체 검사 | `scripts\build\check.bat` | `scripts/build/check.sh` |
