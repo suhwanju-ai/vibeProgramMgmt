@@ -360,13 +360,19 @@ function Wait-App([string]$Root, [int]$AppPort) {
     }
 }
 
-function Wait-Https([string]$Root, [hashtable]$Config) {
-    # 이 서버에서 Caddy에 실제로 접속해 인증서와 응답을 확인한다. DNS가 아직 없어도 되도록 127.0.0.1로 잇는다.
+function Get-CurlArguments([string]$Root, [hashtable]$Config) {
+    # 이 서버에서 Caddy에 접속할 때의 curl 인자. DNS가 아직 없어도 되도록 127.0.0.1로 잇는다.
     $arguments = @('-sS', '-f', '-m', '10', '-o', 'NUL', '--ssl-no-revoke', '--noproxy', '*')
     $address = $null
     # 주소가 IP면 Caddy가 접속받은 IP로 인증서를 고르므로 그 IP에 바로 접속한다.
     if (-not [Net.IPAddress]::TryParse(([uri]$Config.Origin).Host, [ref]$address)) { $arguments += '--connect-to', '::127.0.0.1:' }
     if ($Config.Tls -eq 'internal') { $arguments += '--cacert', "$Root\caddy\pki\authorities\local\root.crt" }
+    $arguments
+}
+
+function Wait-Https([string]$Root, [hashtable]$Config) {
+    # Caddy에 실제로 접속해 인증서와 응답을 확인한다.
+    $arguments = Get-CurlArguments $Root $Config
     $deadline = (Get-Date).AddMinutes(2)  # 공개 인증서는 받는 데 시간이 걸린다.
     while ($true) {
         $ErrorActionPreference = 'Continue'  # curl의 오류 출력은 예외가 아니다.
