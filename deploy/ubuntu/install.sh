@@ -1,21 +1,23 @@
 #!/usr/bin/env bash
 # 포털을 Ubuntu 20.04 이상(x86_64) 서버에 설치한다. 받은 저장소의 루트에서 실행한다.
-#   sudo deploy/ubuntu/install.sh https://portal.example.com [--tls 메일주소] [--dir /opt/portal] [--db-port 3307] [--app-port 8000]
+#   sudo deploy/ubuntu/install.sh https://portal.example.com [--tls 메일주소] [--dir /opt/portal] [--db-port 3307] [--app-port 8000] [--no-http]
 # 주소는 브라우저 주소다. 경로와 끝의 /는 쓰지 않고, 443이 아니면 포트를 붙인다.
 # --tls: 공개 도메인의 인증서를 자동으로 받는다. 없으면 Caddy가 만든 인증서를 쓴다(internal).
+# --no-http: 80을 쓰지 않는다. 80을 다른 프로그램이 쓰면 https://portal.example.com:8443 처럼 포트를 붙인 주소와 함께 쓴다.
 # 인터넷이 필요하다. MariaDB, 앱, Caddy가 서비스 portal-db, portal-app, portal-caddy로 실행된다.
 # 서버에 이미 있는 MariaDB는 쓰지 않고 건드리지 않는다.
 # uninstall.sh로 지운 뒤 남은 데이터가 있으면 그 설정과 데이터를 이어서 쓴다. 실패하면 할 일을 마지막에 알려 준다.
 # 첫 관리자 만들기, 루트 인증서, 백업은 README.md를 본다.
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
-origin='' tls='' db_port='' app_port=8000
+origin='' tls='' db_port='' app_port=8000 caddy_http=''
 while (($#)); do
     case $1 in
         --tls) need_value "$@"; tls=$2; shift ;;
         --dir) need_value "$@"; set_root "$2"; shift ;;
         --db-port) need_value "$@"; db_port=$2; shift ;;
         --app-port) need_value "$@"; app_port=$2; shift ;;
+        --no-http) caddy_http=off ;;
         -h | --help) usage ;;
         -*) usage 1 >&2 ;;
         *) [[ ! $origin ]] || usage 1 >&2; origin=$1 ;;
@@ -27,6 +29,7 @@ require_root
 origin=${origin,,}
 [[ $origin =~ ^https://[a-z0-9.-]+(:[0-9]+)?$ ]] || die "주소는 https://portal.example.com 형식이어야 합니다: $origin"
 origin=${origin%:443}
+[[ ! $caddy_http || ! $tls ]] || die "--no-http는 --tls와 함께 쓸 수 없습니다. 공개 인증서를 받으려면 80이나 443이 필요합니다."
 for port in "${db_port:-3307}" "$app_port"; do
     [[ $port =~ ^[1-9][0-9]{3,4}$ && $port -ge 1024 && $port -le 65535 ]] || die "포트는 1024~65535여야 합니다: $port"
 done
@@ -73,8 +76,10 @@ if [[ -f $env_file ]]; then
         [[ ! $value || $value == "$kept" ]] || die "남아 있는 설정과 다릅니다: $name=$kept. 같은 값을 주거나 $env_file 을 고친 뒤 다시 하세요. DB_PORT는 바꿀 수 없습니다."
     done <<<"PUBLIC_ORIGIN $origin
 CADDY_TLS $tls
+CADDY_HTTP $caddy_http
 DB_PORT $db_port"
     db_port=$(env_value "$env_file" DB_PORT)
+    caddy_http=$(env_value "$env_file" CADDY_HTTP)
     say "남아 있던 설정과 데이터를 씁니다: $env_file"
 elif [[ -d $ROOT/mysql/data ]]; then
     die "설정 없이 DB 폴더만 있습니다: $ROOT/mysql/data. 처음 설치하다 멈춘 것이면 uninstall.sh --delete-data로 지운 뒤 다시 하세요."
@@ -82,7 +87,9 @@ fi
 db_port=${db_port:-3307}
 https_port=443
 [[ ! $origin =~ :([0-9]+)$ ]] || https_port=${BASH_REMATCH[1]}
-for port in "$db_port" "$app_port" 80 "$https_port"; do
+ports=("$db_port" "$app_port" "$https_port")
+[[ $caddy_http == off ]] || ports+=(80)
+for port in "${ports[@]}"; do
     [[ ! $(ss -Hltn "sport = :$port") ]] || die "다른 프로그램이 $port 포트를 쓰고 있습니다. 확인: sudo ss -ltnp 'sport = :$port'"
 done
 
@@ -164,7 +171,7 @@ CONF
     write_file "$ROOT/config/db-root.txt" root:root 600 <<<"$root_password"
 
     declare -A values=(
-        [PUBLIC_ORIGIN]=$origin [ENCRYPTION_KEYS]=$encryption_key [CADDY_TLS]=${tls:-internal} [DATA_DIR]=$ROOT/data
+        [PUBLIC_ORIGIN]=$origin [ENCRYPTION_KEYS]=$encryption_key [CADDY_TLS]=${tls:-internal} [CADDY_HTTP]=${caddy_http:-on} [DATA_DIR]=$ROOT/data
         [DB_HOST]=127.0.0.1 [DB_PORT]=$db_port [DB_NAME]=portal [DB_USER]=portal [DB_PASSWORD]=$db_password
     )
     while IFS= read -r line; do

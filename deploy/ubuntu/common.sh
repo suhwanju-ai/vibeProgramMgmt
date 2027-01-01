@@ -184,8 +184,17 @@ load_config() {
     local mail='^[^[:space:]@"{}]+@[^[:space:]@"{}]+$'
     [[ $TLS == internal || $TLS =~ $mail ]] || die "CADDY_TLS는 internal이나 메일 주소여야 합니다: $file"
     [[ $HSTS =~ ^[0-9]+$ ]] || die "HSTS_MAX_AGE는 숫자여야 합니다: $file"
-    CADDY_PORTS=80
+    local http
+    http=$(env_value "$file" CADDY_HTTP)
+    http=${http:-on}
+    [[ $http == on || $http == off ]] || die "CADDY_HTTP는 on이나 off여야 합니다: $file"
+    AUTO_HTTPS='' CADDY_PORTS=80
     [[ $HTTPS_PORT == 80 ]] || CADDY_PORTS=80,$HTTPS_PORT
+    if [[ $http == off ]]; then
+        # 공개 인증서를 받는 데에는 80이나 443이 필요하다.
+        [[ $TLS == internal && $HTTPS_PORT != 80 ]] || die "CADDY_HTTP=off는 CADDY_TLS=internal일 때만 씁니다: $file"
+        AUTO_HTTPS='auto_https disable_redirects' CADDY_PORTS=$HTTPS_PORT
+    fi
 }
 
 # --- 받기와 빌드 ---
@@ -292,6 +301,7 @@ write_service_config() {
     write_file "$ROOT/config/Caddyfile" root:portal-caddy 640 <"$source/deploy/windows/Caddyfile"
     write_file "$ROOT/config/caddy.env" root:portal-caddy 640 <<<"PUBLIC_ORIGIN=$ORIGIN
 CADDY_TLS=$TLS
+CADDY_AUTO_HTTPS=$AUTO_HTTPS
 HSTS_MAX_AGE=$HSTS
 APP_PORT=$app_port
 CADDY_STORAGE=$ROOT/caddy"

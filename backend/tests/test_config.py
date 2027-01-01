@@ -182,7 +182,7 @@ def test_secrets_are_hidden_in_repr(env: pytest.MonkeyPatch) -> None:
 
 
 # 앱이 아니라 deploy의 스크립트가 Caddy에 넘기는 값
-CADDY_ONLY = {"CADDY_TLS", "HSTS_MAX_AGE"}
+CADDY_ONLY = {"CADDY_TLS", "CADDY_HTTP", "HSTS_MAX_AGE"}
 
 
 def test_env_example_lists_every_setting() -> None:
