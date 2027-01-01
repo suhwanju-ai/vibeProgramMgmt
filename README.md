@@ -41,6 +41,8 @@ Python, Node.js, MariaDB, Caddy는 설치 스크립트가 받는다. 서버에 �
    sudo deploy/ubuntu/install.sh https://portal.example.com --external-db
    ```
 
+   `portal` 데이터베이스에 전에 만든 테이블이 있으면 새로 만들지 않고 이어서 쓴다(회원과 프로그램은 그대로). 전의 `portal.env`가 없으면 암호화 키가 새로 만들어지므로 GitHub 토큰과 ModelDock 키를 다시 등록한다. 올린 파일은 설치 폴더의 `data/`에 없으면 내려받을 수 없다.
+
 서비스는 `portal-app`과 `portal-caddy` 둘뿐이다. MariaDB의 설정이 포털과 맞지 않으면 설치와 업데이트가 바꿀 항목을 알리고 멈춘다. 이 문서의 나머지는 같고, 다른 곳에는 '이미 있는 MariaDB'라고 적었다.
 
 ## 2. 설치
