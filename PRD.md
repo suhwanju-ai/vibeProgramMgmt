@@ -254,7 +254,7 @@ MariaDB는 확정(C-5)이고 나머지는 가정(A-2)입니다. 자세한 설계
 | 백엔드 | Python, FastAPI, Pydantic |
 | 데이터베이스 | MariaDB, SQLAlchemy, Alembic |
 | 파일 저장 | 서버 디스크 (웹에서 직접 열 수 없는 경로) |
-| 배포 | Windows 서버에 직접 설치 (Windows 서비스, Caddy) |
+| 배포 | Ubuntu 24.04 서버에 직접 설치 (systemd 서비스, Caddy). 시험과 작은 설치를 위해 Windows도 지원 |
 
 GitHub와 ModelDock은 백엔드만 호출합니다. 브라우저에는 키와 토큰을 보내지 않습니다.
 

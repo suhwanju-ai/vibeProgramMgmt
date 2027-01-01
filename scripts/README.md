@@ -13,4 +13,4 @@
 
 ## 서버에 설치하고 운영하기
 
-설치, 업데이트, 백업, 복원, 제거 스크립트는 `deploy\windows`에 있다. 관리자 권한이 필요하며 사용법은 [루트 README](../README.md)를 따른다. Docker는 쓰지 않는다.
+설치, 업데이트, 백업, 복원, 제거 스크립트는 운영 서버용이 `deploy/ubuntu`, Windows용이 `deploy\windows`에 있다. 관리자 권한이 필요하며 사용법은 [루트 README](../README.md)와 [Windows README](../deploy/windows/README.md)를 따른다. Docker는 쓰지 않는다.

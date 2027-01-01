@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# 서비스, 방화벽 규칙, 프로그램을 지운다.
+#   sudo deploy/ubuntu/uninstall.sh [--dir /opt/portal] [--delete-data [--force]]
+# DB, 올린 파일, 설정, 인증서와 그 주인인 서비스 계정은 남기며 install.sh를 다시 실행하면 이어서 쓴다.
+# --delete-data를 붙이면 그것까지 모두 지운다. 폴더 이름을 입력받아 확인하며, 자동 실행에서는 --force로 건너뛴다.
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+
+delete_data='' force=''
+while (($#)); do
+    case $1 in
+        --dir) need_value "$@"; set_root "$2"; shift ;;
+        --delete-data) delete_data=1 ;;
+        --force) force=1 ;;
+        -h | --help) usage ;;
+        *) usage 1 >&2 ;;
+    esac
+    shift
+done
+require_root
+assert_portal  # 다른 폴더를 잘못 적었을 때 지우지 않게 한다.
+lock_portal
+# 서비스는 하나뿐이다. 옮겨 둔 이전 폴더를 지우려다 쓰고 있는 포털을 지우지 않게 한다.
+for name in "${SERVICES[@]}"; do
+    [[ ! -f $UNITS/$name.service ]] || grep -qF "=$ROOT/" "$UNITS/$name.service" || die "지금 설치된 포털은 $ROOT 가 아닙니다. 아무것도 지우지 않았습니다."
+done
+if [[ $delete_data && ! $force ]]; then
+    say "$ROOT 를 모두 지웁니다. 되돌릴 수 없습니다: DB, 올린 파일, 암호화 키(ENCRYPTION_KEYS), 인증서"
+    answer=''
+    read -r -p "계속하려면 $ROOT 를 입력하세요: " answer || true
+    [[ $answer == "$ROOT" ]] || die "취소했습니다. 아무것도 지우지 않았습니다."
+fi
+
+# 앱이 없는 동안 예약 백업(README.md의 5번)이 돌지 않게 한다.
+if [[ -f $UNITS/$BACKUP_TIMER ]]; then
+    systemctl disable -q --now "$BACKUP_TIMER"
+    say "예약 백업을 껐습니다. 다시 설치한 뒤 켜려면: sudo systemctl enable --now $BACKUP_TIMER"
+fi
+for name in portal-caddy portal-app portal-db; do
+    [[ -f $UNITS/$name.service ]] || continue
+    systemctl disable -q --now "$name"
+    rm "${UNITS:?}/${name:?}.service"
+done
+systemctl daemon-reload
+systemctl reset-failed 'portal-*.service' 2>/dev/null || true
+if [[ -f /etc/ufw/applications.d/programportal ]]; then
+    ufw delete allow "$UFW_PROFILE" >/dev/null 2>&1 || true  # 규칙이 없을 수 있다.
+    rm /etc/ufw/applications.d/programportal
+fi
+remove_programs
+if [[ $delete_data ]]; then
+    # 설정을 먼저, 표시를 마지막에 지운다. 중간에 멈추면 이 명령을 다시 실행한다.
+    rm -rf "${ROOT:?}/config"
+    rm -rf "${ROOT:?}/mysql" "${ROOT:?}/data" "${ROOT:?}/caddy"
+    rm "${ROOT:?}/${MARKER:?}"
+    rmdir "${ROOT:?}" || die "포털이 만들지 않은 파일이 있어 폴더는 남겼습니다: $ROOT"
+    say "모두 지웠습니다: $ROOT"
+    say "서비스 계정(${SERVICES[*]})은 남아 있습니다. 지우는 방법은 README.md의 8번에 있습니다."
+    exit 0
+fi
+say "프로그램을 지웠습니다. 데이터와 설정은 남아 있습니다: $ROOT"

@@ -1,0 +1,48 @@
+# {{이름}}은 install.sh와 update.sh가 채운다. 직접 고친 내용은 다음 업데이트 때 없어진다.
+[Unit]
+Description=프로그램 관리 포털 DB (MariaDB)
+After=network.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+User=portal-db
+ExecStart={{MARIADB}}/bin/mariadbd --defaults-file={{ROOT}}/config/my.cnf
+# 비정상 종료 뒤의 복구와 마지막 쓰기가 끝날 때까지 기다린다.
+TimeoutStartSec=900
+TimeoutStopSec=900
+LimitNOFILE=32768
+UMask=0077
+ReadWritePaths={{ROOT}}/mysql
+CapabilityBoundingSet=
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+# 비정상으로 끝나면 5초 뒤에, 되풀이되면 간격을 1분까지 늘려 계속 다시 시작한다.
+Restart=on-failure
+RestartSec=5
+RestartSteps=2
+RestartMaxDelaySec=60
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

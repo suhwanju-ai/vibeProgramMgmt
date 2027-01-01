@@ -1,4 +1,4 @@
-"""올린 파일의 백업과 검사 (TRD 12.3). DB는 `deploy/windows/backup.ps1`이 먼저 내려받는다."""
+"""올린 파일의 백업과 검사 (TRD 12.3). DB는 배포 폴더의 백업 스크립트가 먼저 내려받는다."""
 
 import hashlib
 import os

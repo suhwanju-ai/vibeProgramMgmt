@@ -1,0 +1,351 @@
+# shellcheck shell=bash disable=SC2034  # 다른 스크립트가 쓰는 변수가 있다.
+# 여러 스크립트가 함께 쓰는 함수. 직접 실행하지 않는다.
+# 비밀 값은 명령 인자로 넘기지 않는다. 다른 프로세스에 보이기 때문이다. printf와 [[ ]]는 bash 안에서 실행되어 보이지 않는다.
+set -euo pipefail
+export LC_ALL=C.UTF-8 PATH=/usr/sbin:/usr/bin:/sbin:/bin
+unset CDPATH
+umask 022
+
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+SCRIPT=$HERE/${0##*/}  # $0은 상대 경로일 수 있어 아래의 cd 뒤에는 열 수 없다.
+CALLER_DIR=$PWD
+cd /  # 서비스 계정이 들어갈 수 없는 폴더에서 실행해도 되게 한다.
+
+ROOT=/opt/portal
+SERVICES=(portal-db portal-app portal-caddy)  # 서비스의 이름이고 그 계정의 이름이다.
+GROUP=portal-services  # 세 계정만 들어 있는 그룹. 설치 폴더를 지나가는 데 쓴다.
+UNITS=/etc/systemd/system
+MARKER=.portal  # install.sh가 만든 폴더라는 표시
+RESTORE_MARKER=config/restore-unfinished  # 있으면 복원하다 멈춘 것이라 DB와 파일이 온전하지 않다. app/serve.py도 보고 시작하지 않는다.
+BACKUP_TIMER=portal-backup.timer  # README.md의 5번에서 만드는 예약 백업
+UFW_PROFILE=ProgramPortal
+
+# 설치 폴더 아래의 주인과 권한. set_permissions가 정하고 verify.sh가 확인한다.
+# portal.env는 root와 앱만, db-root.txt는 root만 읽는다.
+PERMISSIONS=(
+    ". root:$GROUP 750"
+    "$MARKER root:root 600"  # 읽을 수 있는 계정은 잠글 수도 있어 백업과 업데이트를 막을 수 있다.
+    "config root:$GROUP 750"
+    "tools root:$GROUP 750"
+    "app root:portal-app 750"
+    "data portal-app:portal-app 700"
+    "mysql portal-db:portal-db 700"
+    "caddy portal-caddy:portal-caddy 700"
+    "config/my.cnf root:portal-db 640"
+    "config/portal.env root:portal-app 640"
+    "config/Caddyfile root:portal-caddy 640"
+    "config/caddy.env root:portal-caddy 640"
+    "config/app-port.txt root:root 600"
+    "config/db-root.txt root:root 600"
+)
+
+say() { printf '%s\n' "$*"; }
+die() { printf '오류: %s\n' "$*" >&2; exit 1; }
+usage() { sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$SCRIPT"; exit "${1:-0}"; }
+need_value() { [[ $# -ge 2 && $2 ]] || die "$1 뒤에 값이 필요합니다."; }
+
+require_root() { ((EUID == 0)) || die "sudo로 실행하세요."; }
+
+# --- 폴더 ---
+
+set_root() {
+    # ProtectHome과 PrivateTmp 때문에 서비스가 볼 수 없는 곳은 받지 않는다.
+    [[ $1 =~ ^(/[A-Za-z0-9_-][A-Za-z0-9._-]*)+$ ]] || die "설치 폴더는 영문, 숫자, _, -, .으로 된 전체 경로여야 합니다: $1"
+    [[ ! $1/ =~ ^/(home|root|run|tmp|var/tmp|dev|proc|sys)/ ]] || die "이 위치에는 설치할 수 없습니다. /opt나 /srv 아래를 쓰세요: $1"
+    ROOT=$1
+}
+
+assert_safe_folder() {
+    # 이 폴더의 프로그램을 root로 실행하므로, 다른 사용자가 만들었거나 고칠 수 있는 폴더는 쓰지 않는다.
+    # 권한만 고쳐 쓰면 이미 넣어 둔 파일이 남으므로 고치지 않고 멈춘다. 아직 없는 폴더는 있는 데까지 본다.
+    # ACL로 준 쓰기 권한도 그룹의 w로 보인다.
+    local folder=$1 checked='' type
+    while true; do
+        [[ ! -L $folder ]] || die "링크인 폴더는 쓰지 않습니다: $folder"
+        if [[ -e $folder ]]; then
+            [[ -d $folder ]] || die "폴더가 아닙니다: $folder"
+            if [[ ! $checked ]]; then
+                checked=1
+                type=$(findmnt -no FSTYPE -T "$folder")
+                [[ ! $type =~ ^(vfat|msdos|exfat|ntfs.*|fuse.*|cifs|smb.*|nfs.*|9p)$ ]] || die "폴더 권한을 믿을 수 없는 드라이브나 네트워크 경로입니다($type): $folder"
+            fi
+            [[ $(stat -c %u "$folder") == 0 ]] || die "폴더의 주인이 root가 아닙니다. 쓰지 않습니다: $folder"
+            (((8#$(stat -c %a "$folder") & 8#22) == 0)) || die "root가 아닌 계정이 바꿀 수 있는 폴더입니다. 쓰지 않습니다: $folder"
+        fi
+        [[ $folder != / ]] || break
+        folder=$(dirname "$folder")
+    done
+}
+
+assert_portal() {
+    [[ -f $ROOT/$MARKER ]] || die "포털이 설치된 폴더가 아닙니다: $ROOT"
+    assert_safe_folder "$ROOT"
+}
+
+lock_portal() {
+    # 백업 중의 업데이트처럼 두 스크립트가 함께 도는 것을 막는다. 끝나면 저절로 풀린다.
+    exec 9<"$ROOT/$MARKER"
+    flock -n 9 || die "다른 설치, 업데이트, 백업, 복원이 진행 중입니다. 끝난 뒤 다시 하세요."
+}
+
+write_file() {
+    # write_file 경로 주인:그룹 권한 < 내용. 처음부터 잠긴 권한으로 만들고 한 번에 바꾼다.
+    (umask 077 && cat >"$1.new")
+    chown "$2" "$1.new"
+    chmod "$3" "$1.new"
+    mv -f "$1.new" "$1"
+}
+
+ensure_accounts() {
+    # 비밀번호가 없고 로그인할 수 없는 서비스별 계정
+    local name shell
+    getent group "$GROUP" >/dev/null || groupadd --system "$GROUP"
+    for name in "${SERVICES[@]}"; do
+        if ! id -u "$name" >/dev/null 2>&1; then
+            useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$name"
+        fi
+        shell=$(getent passwd "$name" | cut -d: -f7)
+        [[ $(id -u "$name") -lt 1000 && $(id -u "$name") -ne 0 && $shell == /usr/sbin/nologin ]] ||
+            die "이미 있는 계정 $name 은 포털이 만든 것이 아닙니다. 이름을 바꾸거나 지운 뒤 다시 하세요."
+        usermod -aG "$GROUP" "$name"
+    done
+}
+
+set_permissions() {
+    local path owner mode
+    while read -r path owner mode; do
+        [[ -e $ROOT/$path ]] || continue
+        chown -h "$owner" "$ROOT/$path"
+        chmod "$mode" "$ROOT/$path"
+    done < <(printf '%s\n' "${PERMISSIONS[@]}")
+}
+
+# --- 설정 읽기 ---
+
+env_value() {
+    # env_value 파일 이름. 앱이 쓰는 python-dotenv와 같게 읽는다: 등호 옆의 빈칸, 따옴표, 빈칸 뒤의 # 설명. 없으면 빈 값
+    local line text value='' pattern="^[[:space:]]*(export[[:space:]]+)?$2[[:space:]]*=[[:space:]]*(.*)$"
+    local single="^'([^']*)'" double='^"([^"]*)"'
+    while IFS= read -r line || [[ $line ]]; do
+        [[ ${line%$'\r'} =~ $pattern ]] || continue
+        text=${BASH_REMATCH[2]}
+        if [[ $text =~ $single || $text =~ $double ]]; then
+            value=${BASH_REMATCH[1]}
+        else
+            [[ $text != \#* ]] || text=''
+            value=${text%%[[:space:]]#*}
+            value=${value%"${value##*[![:space:]]}"}
+        fi
+    done <"$1"
+    printf '%s' "$value"
+}
+
+load_config() {
+    # portal.env에서 Caddy에 줄 값을 읽고 검사한다. 아무것도 바꾸지 않으므로 서비스를 멈추기 전에 부른다.
+    local file=$ROOT/config/portal.env
+    ORIGIN=$(env_value "$file" PUBLIC_ORIGIN)
+    TLS=$(env_value "$file" CADDY_TLS)
+    HSTS=$(env_value "$file" HSTS_MAX_AGE)
+    TLS=${TLS:-internal}
+    HSTS=${HSTS:-31536000}
+    [[ $ORIGIN =~ ^https://[a-z0-9.-]+(:([0-9]+))?$ ]] || die "PUBLIC_ORIGIN은 https://portal.example.com 형식의 소문자 주소여야 합니다: $file"
+    HTTPS_PORT=${BASH_REMATCH[2]:-443}
+    local mail='^[^[:space:]@"{}]+@[^[:space:]@"{}]+$'
+    [[ $TLS == internal || $TLS =~ $mail ]] || die "CADDY_TLS는 internal이나 메일 주소여야 합니다: $file"
+    [[ $HSTS =~ ^[0-9]+$ ]] || die "HSTS_MAX_AGE는 숫자여야 합니다: $file"
+    CADDY_PORTS=80
+    [[ $HTTPS_PORT == 80 ]] || CADDY_PORTS=80,$HTTPS_PORT
+}
+
+# --- 받기와 빌드 ---
+
+tool_version() { awk -v name="$1" '$1 == name { print $2 }' "$HERE/tools.conf"; }
+
+mariadb_dir() { sed -n 's/^basedir=//p' "$ROOT/config/my.cnf"; }  # DB를 만든 버전
+
+install_tool() {
+    # 받아서 SHA-256을 확인한 것만 쓰고 그 폴더를 출력한다. 버전마다 폴더가 달라 실행 중인 프로그램을 덮어쓰지 않는다.
+    local name=$1 version url sha256 work file items target
+    read -r version url sha256 < <(awk -v name="$name" '$1 == name { print $2, $3, $4 }' "$HERE/tools.conf")
+    target=$ROOT/tools/$name-$version
+    if [[ ! -d $target ]]; then
+        say "$name $version 받는 중" >&2
+        work=$ROOT/build/$name
+        rm -rf "${work:?}"
+        mkdir -p "$work/out"
+        file=$work/$(basename "$url")
+        curl -fsSL --retry 3 --connect-timeout 20 -o "$file" "$url" || die "받지 못했습니다: $url"
+        sha256sum --check --status <<<"$sha256  $file" || die "SHA-256이 다릅니다: $url"
+        # MariaDB의 시험 자료(약 300MB)는 쓰지 않는다.
+        tar -xzf "$file" -C "$work/out" --no-same-owner --no-same-permissions --exclude='*/mariadb-test' --exclude='*/sql-bench'
+        # 폴더 하나로 묶인 압축 파일은 그 안을 쓴다.
+        items=("$work/out"/*)
+        if [[ ${#items[@]} == 1 && -d ${items[0]} ]]; then mv "${items[0]}" "$target"; else mv "$work/out" "$target"; fi
+        rm -rf "${work:?}"
+    fi
+    printf '%s' "$target"
+}
+
+source_version() {
+    # 백업에 남길 앱 버전. git으로 받은 저장소면 커밋도 적는다.
+    local version commit
+    version=$(sed -n 's/^version = "\(.*\)".*/\1/p' "$1/backend/pyproject.toml" | head -n 1)
+    if commit=$(git -C "$1" rev-parse HEAD 2>/dev/null); then version+=" ($commit)"; fi
+    printf '%s' "$version"
+}
+
+build_app() {
+    # $ROOT/app.new에 화면을 빌드하고 백엔드와 의존성을 설치한다. 실행 중인 앱은 건드리지 않는다.
+    local source=$1 new=$ROOT/app.new web=$ROOT/build/frontend uv node item
+    uv=$(install_tool uv)
+    node=$(install_tool node)
+    rm -rf "${new:?}" "${web:?}"
+    mkdir -m 700 "$new"
+    mkdir -p "$web" "$ROOT/build/home" "$new/backend" "$new/frontend" "$new/deploy"
+    for item in package.json package-lock.json index.html vite.config.ts tsconfig.json public src; do cp -r "$source/frontend/$item" "$web"; done
+    (
+        cd "$web"
+        # npm은 임시 폴더에 둔 코드 캐시를 읽는다. 누구나 쓸 수 있는 /tmp를 쓰지 않는다.
+        export HOME=$ROOT/build/home TMPDIR=$ROOT/build/home PATH=$node/bin:$PATH
+        export npm_config_update_notifier=false
+        npm ci --ignore-scripts --no-audit --no-fund
+        npm run build
+    )
+    cp -r "$web/dist" "$new/frontend"
+    for item in pyproject.toml uv.lock .python-version alembic.ini app migrations; do cp -r "$source/backend/$item" "$new/backend"; done
+    find "$new/backend" -name __pycache__ -prune -exec rm -rf {} +
+    # backup.sh와 restore.sh를 root만 고칠 수 있는 곳에서, 설치된 앱과 같은 버전으로 실행하게 한다.
+    cp -r "$source/deploy/ubuntu" "$new/deploy"
+    source_version "$source" >"$new/version.txt"
+    # Python을 root의 홈이 아니라 서비스 계정이 읽을 수 있는 곳에 설치한다.
+    HOME=$ROOT/build/home TMPDIR=$ROOT/build/home UV_NO_CONFIG=1 UV_PYTHON_INSTALL_DIR=$ROOT/tools/python UV_PYTHON_INSTALL_BIN=0 UV_PYTHON_PREFERENCE=only-managed \
+        UV_PYTHON=$(tool_version python) UV_CACHE_DIR=$ROOT/build/uv-cache UV_LINK_MODE=copy \
+        "$uv/uv" sync --locked --no-dev --compile-bytecode --directory "$new/backend"
+    lock_programs
+}
+
+remove_programs() {
+    rm -rf "${ROOT:?}/app" "${ROOT:?}/app.new" "${ROOT:?}/app.old" "${ROOT:?}/tools" "${ROOT:?}/build"
+}
+
+lock_programs() {
+    # 받기와 빌드가 끝난 뒤에 부른다. 압축 파일과 저장소에 있던 권한을 쓰지 않는다. 프로그램은 root만 고칠 수 있다.
+    chown -Rh root:root "$ROOT/app.new" "$ROOT/tools"
+    chmod -R u=rwX,go=rX "$ROOT/app.new" "$ROOT/tools"
+    chown root:portal-app "$ROOT/app.new"
+    chmod 750 "$ROOT/app.new"
+    chown "root:$GROUP" "$ROOT/tools"
+    chmod 750 "$ROOT/tools"
+    rm -rf "${ROOT:?}/build"
+}
+
+check_app_config() {
+    # 새 앱(app.new)이 portal.env를 받아들이는지 앱의 계정으로 본다. DB에는 접속하지 않는다.
+    (cd "$ROOT/app.new/backend" && runuser -u portal-app -- env PYTHONUTF8=1 PYTHONDONTWRITEBYTECODE=1 \
+        .venv/bin/python -m app.serve "$ROOT/config/portal.env" --check) || die "새 앱이 설정을 받아들이지 않습니다: $ROOT/config/portal.env"
+}
+
+# --- 서비스 ---
+
+write_service_config() {
+    # 서비스 설정을 다시 만든다. Caddy의 계정은 비밀 값이 있는 portal.env를 읽지 못하므로 필요한 값만 따로 쓴다.
+    # Caddyfile은 Windows와 함께 쓴다.
+    local source=$1 app_port=$2 name text mariadb caddy
+    mariadb=$(mariadb_dir)
+    caddy=$(install_tool caddy)
+    write_file "$ROOT/config/Caddyfile" root:portal-caddy 640 <"$source/deploy/windows/Caddyfile"
+    write_file "$ROOT/config/caddy.env" root:portal-caddy 640 <<<"PUBLIC_ORIGIN=$ORIGIN
+CADDY_TLS=$TLS
+HSTS_MAX_AGE=$HSTS
+APP_PORT=$app_port
+CADDY_STORAGE=$ROOT/caddy"
+    write_file "$ROOT/config/app-port.txt" root:root 600 <<<"$app_port"
+    for name in "${SERVICES[@]}"; do
+        text=$(<"$HERE/$name.service")
+        text=${text//'{{ROOT}}'/$ROOT}
+        text=${text//'{{APP_PORT}}'/$app_port}
+        text=${text//'{{MARIADB}}'/$mariadb}
+        text=${text//'{{CADDY}}'/$caddy/caddy}
+        write_file "$UNITS/$name.service" root:root 644 <<<"$text"
+    done
+    systemctl daemon-reload
+}
+
+services_exist() {
+    # 세 서비스가 모두 있는가
+    local name
+    for name in "${SERVICES[@]}"; do [[ -f $UNITS/$name.service ]] || return 1; done
+}
+
+wait_app() {
+    local port=$1 deadline=$((SECONDS + 180))
+    until curl -fsS --noproxy '*' -m 5 -o /dev/null "http://127.0.0.1:$port/api/health" 2>/dev/null; do
+        ((SECONDS < deadline)) || die "앱이 시작되지 않았습니다. 로그: journalctl -u portal-app -u portal-db -n 100"
+        sleep 1
+    done
+}
+
+set_curl_args() {
+    # 이 서버에서 Caddy에 접속할 때의 curl 인자. DNS가 아직 없어도 되도록 127.0.0.1로 잇는다.
+    CURL_ARGS=(-sS -f -m 10 --noproxy '*')
+    # 주소가 IP면 Caddy가 접속받은 IP로 인증서를 고르므로 그 IP에 바로 접속한다.
+    [[ $ORIGIN =~ ^https://[0-9.]+(:[0-9]+)?$ ]] || CURL_ARGS+=(--connect-to '::127.0.0.1:')
+    [[ $TLS != internal ]] || CURL_ARGS+=(--cacert "$ROOT/caddy/pki/authorities/local/root.crt")
+}
+
+wait_https() {
+    # Caddy에 실제로 접속해 인증서와 응답을 확인한다. 공개 인증서는 받는 데 시간이 걸린다.
+    local message deadline=$((SECONDS + 120))
+    set_curl_args
+    until message=$(curl "${CURL_ARGS[@]}" -o /dev/null "$ORIGIN/api/health" 2>&1); do
+        ((SECONDS < deadline)) || die "$ORIGIN 에 접속되지 않습니다. 로그: journalctl -u portal-caddy -n 100. $message"
+        sleep 1
+    done
+}
+
+ufw_active() { command -v ufw >/dev/null && [[ $(ufw status) == 'Status: active'* ]]; }
+
+set_firewall() {
+    # Caddy만 연다. 앱과 DB는 127.0.0.1에서만 듣는다. 꺼진 방화벽을 켜면 SSH가 끊길 수 있어 켜지 않는다.
+    if ! command -v ufw >/dev/null; then
+        say "방화벽 ufw가 없습니다. 서버나 클라우드의 방화벽에서 TCP $CADDY_PORTS 만 여세요."
+        return
+    fi
+    printf '[%s]\ntitle=Program portal\ndescription=Program portal (Caddy)\nports=%s/tcp\n' "$UFW_PROFILE" "$CADDY_PORTS" |
+        write_file /etc/ufw/applications.d/programportal root:root 644
+    if ufw_active; then
+        ufw allow "$UFW_PROFILE" >/dev/null
+        ufw app update "$UFW_PROFILE" >/dev/null  # 포트를 바꿨으면 규칙에 적용한다.
+        say "방화벽 ufw에서 TCP $CADDY_PORTS 을 열었습니다."
+    else
+        say "방화벽 ufw가 꺼져 있어 그대로 두었습니다. 켜려면 SSH부터 허용하세요(README.md의 2번):"
+        say "  sudo ufw allow OpenSSH && sudo ufw allow $UFW_PROFILE && sudo ufw enable"
+    fi
+}
+
+# --- DB와 앱의 명령 ---
+
+database() {
+    # database 프로그램 인자... 앱의 DB 계정으로 mariadb나 mariadb-dump를 실행한다. 이 계정은 포털의 DB만 바꿀 수 있다.
+    # 이 서버 안의 연결이라 인증서를 확인하지 않는다.
+    local program=$1 file=$ROOT/config/portal.env
+    shift
+    MYSQL_PWD=$(env_value "$file" DB_PASSWORD) "$(mariadb_dir)/bin/$program" --no-defaults --protocol=tcp --skip-ssl-verify-server-cert \
+        --host="$(env_value "$file" DB_HOST)" --port="$(env_value "$file" DB_PORT)" --user="$(env_value "$file" DB_USER)" \
+        --default-character-set=utf8mb4 "$@"
+}
+
+app_cli() {
+    # app_cli 계정 인자... 설치된 앱의 관리 명령. 종료 코드 3은 없거나 내용이 다른 파일이 있다는 뜻이다.
+    local user=$1
+    shift
+    (cd "$ROOT/app/backend" && exec runuser -u "$user" -- env PYTHONUTF8=1 PYTHONDONTWRITEBYTECODE=1 \
+        .venv/bin/python -m app.cli --env-file "$ROOT/config/portal.env" "$@")
+}
+
+dump_complete() {
+    # mariadb-dump는 끝까지 쓴 파일의 마지막 줄에만 이 말을 적는다.
+    [[ $(tail -c 200 "$1" | tr -d '\0') == *'-- Dump completed'* ]]
+}
+
+file_sha256() { sha256sum <"$1" | cut -d' ' -f1; }

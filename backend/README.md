@@ -1,6 +1,6 @@
 # 백엔드
 
-개발용 안내다. 서버의 설치, 업데이트, 백업, 복원, 암호화 키 교체는 [루트 README](../README.md)를 본다.
+개발용 안내다. 서버의 설치, 업데이트, 백업, 복원, 암호화 키 교체는 [루트 README](../README.md)(Ubuntu)와 [Windows README](../deploy/windows/README.md)를 본다.
 
 [uv](https://docs.astral.sh/uv/)와 Windows용 MariaDB 프로그램이 필요하다. 명령은 `backend/`에서 실행한다.
 

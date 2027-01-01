@@ -40,7 +40,7 @@ MariaDB는 확정, React와 FastAPI는 가정(A-2), 나머지는 제안입니다
 | 시험 | pytest / respx | 9.2 / 0.23 | 백엔드, 외부 API 모의 |
 | | Vitest / Testing Library / Playwright | 5.1 / 16.3 / 1.66 | 화면, 전체 흐름 |
 | 데이터 | MariaDB | 12.3 LTS | 데이터베이스. 커뮤니티 지원은 2029년 6월까지. 이미 운영 중인 서버를 쓴다면 10.11 이상 |
-| 배포 | Windows 서비스(WinSW) / Caddy | 2.15 / 2.11 | 실행, HTTPS. 받는 버전과 SHA-256은 `deploy/windows/tools.psd1`에 고정 |
+| 배포 | systemd / Caddy | Ubuntu 24.04 / 2.11 | 실행, HTTPS. 받는 버전과 SHA-256은 `deploy/ubuntu/tools.conf`에 고정. Windows는 WinSW 2.15와 `deploy/windows/tools.psd1` |
 
 ## 3. 시스템 구성
 
@@ -93,6 +93,7 @@ frontend/
   e2e/               Playwright
 deploy/
   dev-db.ps1         개발과 시험용 MariaDB
+  ubuntu/            운영 서버. install.sh, update.sh, uninstall.sh, backup.sh, restore.sh, verify.sh, cli.sh, 서비스 설정
   windows/           install.ps1, update.ps1, uninstall.ps1, backup.ps1, restore.ps1, Caddyfile, 서비스 설정
 ```
 
@@ -862,7 +863,37 @@ default-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; fo
 
 ### 12.1 구성
 
-Docker를 쓰지 않고 Windows 서버 한 대에 직접 설치합니다. `deploy/windows/install.ps1`을 관리자 권한으로 실행하면 필요한 프로그램을 받아 SHA-256을 확인하고, 화면을 빌드해 `C:\Portal`에 설치한 뒤 서비스 셋을 등록합니다. 스크립트는 Windows PowerShell 5.1에서 실행합니다.
+운영 서버는 Ubuntu 24.04 LTS(x86_64) 한 대이며 Docker를 쓰지 않고 직접 설치합니다. `deploy/ubuntu/install.sh`를 `sudo`로 실행하면 필요한 프로그램을 받아 SHA-256을 확인하고, 화면을 빌드해 `/opt/portal`에 설치한 뒤 systemd 서비스 셋을 등록합니다.
+
+| 서비스 | 실행 | 받는 주소 |
+|---|---|---|
+| `portal-db` | 전용 MariaDB | `127.0.0.1:3307` |
+| `portal-app` | `python -m app.serve` | `127.0.0.1:8000` |
+| `portal-caddy` | Caddy | 80, 443. 방화벽은 이것만 엶 |
+
+| `/opt/portal` 아래 | 내용 | 접근할 수 있는 서비스 |
+|---|---|---|
+| `config/portal.env` | 환경 변수(12.2) | 앱(읽기) |
+| `config/db-root.txt` | MariaDB root 비밀번호 | 없음. root만 |
+| `app/`, `tools/` | 앱, 받은 프로그램 | 세 서비스(읽기) |
+| `data/` | `DATA_DIR` | 앱(쓰기) |
+| `mysql/`, `caddy/` | DB 데이터, 인증서 | DB, Caddy(쓰기) |
+
+- **계정:** 서비스마다 이름이 같은 전용 계정으로 실행합니다. 비밀번호와 로그인 셸이 없습니다. 특권은 Caddy가 80과 443을 여는 것만 남깁니다. systemd가 자기 데이터 폴더 밖에는 쓰지 못하게 막습니다. 설치 폴더는 root와 세 계정만 열 수 있습니다.
+- **설치 폴더:** 처음부터 잠긴 권한으로 만듭니다. 스크립트가 이 폴더의 프로그램을 root로 실행하므로, 상위 폴더까지 root만 고칠 수 있어야 합니다. 링크나 포털이 만들지 않은 폴더면 멈춥니다.
+- **이미 있는 MariaDB:** 쓰지도 건드리지도 않습니다. 전용 인스턴스는 폴더와 포트가 다릅니다. root는 이 서버에서만 접속할 수 있고 앱에는 root 비밀번호를 주지 않습니다.
+- **시작:** `app.serve`가 `portal.env`를 읽고 `alembic upgrade head`를 실행한 뒤 Uvicorn을 작업자 1개로 띄웁니다. `COOKIE_SECURE=true`와 `FORWARDED_ALLOW_IPS=127.0.0.1`은 코드가 고정합니다. 앱은 이 서버의 Caddy가 보낸 `X-Forwarded-For`만 믿고, Caddy는 클라이언트가 보낸 값을 버립니다.
+- **재시작:** 비정상으로 끝나면 systemd가 5초 뒤에, 되풀이되면 간격을 1분까지 늘려 계속 다시 시작합니다. 서버를 켜면 자동으로 시작합니다.
+- **종료:** systemd가 SIGTERM을 보내고 30초까지 기다립니다. 앱은 진행 중인 요청을 10초까지 기다린 뒤 자동 정리, 파일 정리, 메일을 차례로 5초까지, 주기 확인(7.8)을 합쳐서 2초까지 기다립니다. 중단된 확인은 결과를 버립니다. 중단된 자동 정리는 다음에 시작할 때 `INTERRUPTED`가 됩니다.
+- **HTTPS:** HSTS는 Caddy가, CSP는 앱이 붙입니다. 외부 접속 여부(Q-3)에 따라 `PUBLIC_ORIGIN`과 `CADDY_TLS`를 바꿉니다. Caddy는 루트 인증서를 서버의 신뢰 저장소에 넣지 않습니다. `Caddyfile`은 Windows와 함께 씁니다.
+- **방화벽:** `ufw`가 켜져 있으면 80과 443을 허용하는 규칙을 더합니다. 꺼져 있으면 켜지 않고 방법만 알립니다. SSH 접속이 끊길 수 있기 때문입니다.
+- **업데이트:** `update.sh`는 내려받기, 빌드, `portal.env` 검사를 끝낸 뒤에 앱을 멈추고 바꿉니다. 그 전에 실패하면 쓰던 버전이 그대로 돕니다. 설치와 업데이트는 마지막에 HTTPS로 접속해 인증서와 응답을 확인합니다. 서비스 계정, 폴더 권한, 방화벽은 `verify.sh`가 읽어 확인하고 결과 파일을 남깁니다. `portal.env`를 고친 뒤에도 `update.sh`를 실행합니다. MariaDB의 버전은 바꾸지 않습니다.
+- **제거와 재설치:** `uninstall.sh`는 DB, 파일, 설정, 인증서를 남기고, 다시 설치하면 이어서 씁니다. 재설치는 남은 프로그램을 쓰지 않고 모두 새로 받습니다. `--delete-data`는 확인을 받은 뒤 모두 지웁니다.
+- **ModelDock:** 같은 서버에서 돈다면 `http://localhost:<포트>`로 연결합니다.
+
+#### Windows에 설치할 때
+
+시험이나 작은 설치를 위해 Windows도 지원합니다. 위와 다른 점만 적습니다. `deploy/windows/install.ps1`을 관리자 권한으로 실행하면 필요한 프로그램을 받아 SHA-256을 확인하고, 화면을 빌드해 `C:\Portal`에 설치한 뒤 서비스 셋을 등록합니다. 스크립트는 Windows PowerShell 5.1에서 실행합니다.
 
 | 서비스 | 실행 | 받는 주소 |
 |---|---|---|
@@ -881,14 +912,10 @@ Docker를 쓰지 않고 Windows 서버 한 대에 직접 설치합니다. `deplo
 
 - **계정:** 서비스마다 비밀번호가 없는 전용 계정(`NT SERVICE\이름`)으로 실행하고 특권을 뺍니다. 폴더는 관리자와 SYSTEM, 위 표의 서비스만 열 수 있습니다.
 - **설치 폴더:** 드라이브 바로 아래에만 만들고, 처음부터 잠긴 권한으로 만듭니다. 스크립트가 이 폴더의 프로그램을 관리자 권한으로 실행하므로, 주인이 관리자가 아니거나 다른 계정이 고칠 수 있는 폴더, 링크, 포털이 만들지 않은 폴더면 멈춥니다.
-- **이미 있는 MariaDB:** 쓰지도 건드리지도 않습니다. 전용 인스턴스는 폴더와 포트가 다릅니다. root는 이 서버에서만 접속할 수 있고 앱에는 root 비밀번호를 주지 않습니다.
-- **시작:** `app.serve`가 `portal.env`를 읽고 `alembic upgrade head`를 실행한 뒤 Uvicorn을 작업자 1개로 띄웁니다. `COOKIE_SECURE=true`와 `FORWARDED_ALLOW_IPS=127.0.0.1`은 코드가 고정합니다. 앱은 이 서버의 Caddy가 보낸 `X-Forwarded-For`만 믿고, Caddy는 클라이언트가 보낸 값을 버립니다.
 - **재시작:** 비정상으로 끝나면 Windows가 5초, 10초, 그 뒤로는 1분 뒤에 다시 시작합니다. 서버를 켜면 자동으로 시작합니다.
 - **종료:** WinSW가 Ctrl+C를 보내고 30초까지 기다립니다. 앱은 진행 중인 요청을 10초까지 기다린 뒤 자동 정리, 파일 정리, 메일을 차례로 5초까지, 주기 확인(7.8)을 합쳐서 2초까지 기다립니다. 중단된 확인은 결과를 버립니다. Windows를 끌 때는 운영체제가 더 짧게 기다릴 수 있습니다. 이때 중단된 자동 정리는 다음에 시작할 때 `INTERRUPTED`가 됩니다.
-- **HTTPS:** HSTS는 Caddy가, CSP는 앱이 붙입니다. 운영 장소와 외부 접속 여부(Q-3)에 따라 `PUBLIC_ORIGIN`과 `CADDY_TLS`를 바꿉니다. Caddy는 루트 인증서를 서버의 신뢰 저장소에 넣지 않습니다.
 - **업데이트:** `update.ps1`은 내려받기, 빌드, `portal.env` 검사를 끝낸 뒤에 앱을 멈추고 바꿉니다. 그 전에 실패하면 쓰던 버전이 그대로 돕니다. 설치와 업데이트는 마지막에 HTTPS로 접속해 인증서와 응답을 확인합니다. 서비스 계정, 폴더 권한, 방화벽은 `verify.ps1`이 읽어 확인하고 결과 파일을 남깁니다. `portal.env`를 고친 뒤에도 실행합니다. MariaDB의 버전은 바꾸지 않습니다.
 - **제거와 재설치:** `uninstall.ps1`은 DB, 파일, 설정, 인증서를 남기고, 다시 설치하면 이어서 씁니다. 재설치는 남은 프로그램을 쓰지 않고 모두 새로 받습니다. `-DeleteData`는 확인을 받은 뒤 모두 지웁니다.
-- **ModelDock:** 같은 서버에서 돈다면 `http://localhost:<포트>`로 연결합니다.
 
 ### 12.2 환경 변수
 
@@ -900,7 +927,7 @@ Docker를 쓰지 않고 Windows 서버 한 대에 직접 설치합니다. `deplo
 | `CADDY_TLS` | | 운영의 Caddy만 씀. 기본 `internal`(Caddy가 만든 인증서). 메일 주소를 쓰면 공개 인증서를 자동으로 받음 |
 | `HSTS_MAX_AGE` | | 운영의 Caddy만 씀. 기본 `31536000`. `0`이면 끔 |
 | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` | | 기본 `127.0.0.1`, `3306`, `portal`, `portal`. 설치하면 포트는 `3307` |
-| `DATA_DIR` | | 기본 `/data`. 설치하면 `C:\Portal\data`. `files/`, `tmp/` 위치 |
+| `DATA_DIR` | | 기본 `/data`. 설치하면 `/opt/portal/data`. `files/`, `tmp/` 위치 |
 | `COOKIE_SECURE` | | 기본 `true` |
 | `FORWARDED_ALLOW_IPS` | | 믿을 프록시(Caddy) IP. 없으면 모든 사용자가 한 IP로 세어지므로 운영에서는 설정 |
 | `MAX_IMAGE_BYTES`, `MAX_INSTALLER_BYTES` | | 기본 10MB, 500MB |
@@ -908,7 +935,7 @@ Docker를 쓰지 않고 Windows 서버 한 대에 직접 설치합니다. `deplo
 | `BACKGROUND_CHECKS` | | 기본 `true`. `false`면 저장소 변경 확인과 웹사이트 접속 점검을 하지 않음. 개발 환경에서는 끔 |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | | 없으면 관리자 링크 방식(U-5) |
 
-운영에서는 `install.ps1`이 `.env.example`로 `C:\Portal\config\portal.env`를 만들고 필수 값과 `DB_*`, `DATA_DIR`을 채웁니다. `COOKIE_SECURE`와 `FORWARDED_ALLOW_IPS`는 `app.serve`가 고정하므로 이 파일의 값은 쓰이지 않습니다.
+운영에서는 `install.sh`가 `.env.example`로 `/opt/portal/config/portal.env`를 만들고 필수 값과 `DB_*`, `DATA_DIR`을 채웁니다. `COOKIE_SECURE`와 `FORWARDED_ALLOW_IPS`는 `app.serve`가 고정하므로 이 파일의 값은 쓰이지 않습니다.
 
 메일 서버 연결은 TLS가 필수입니다. 465 포트는 암묵적 TLS, 그 밖의 포트는 STARTTLS를 쓰며 인증서를 검증합니다.
 
@@ -916,15 +943,17 @@ Docker를 쓰지 않고 Windows 서버 한 대에 직접 설치합니다. `deplo
 
 ### 12.3 백업과 복원
 
-- `deploy/windows/backup.ps1 <경로>`: `<경로>\portal-날짜-시각` 폴더에 `mariadb-dump --single-transaction`으로 DB를 먼저 내려받고, `app.cli backup-files`로 `files/` 전체를 복사합니다. 삭제한 파일도 24시간 남아 있으므로, 파일 복사가 24시간 안에 끝나면 덤프에 있는 파일이 빠지지 않습니다. 서비스를 멈추지 않아도 됩니다. 이전 버전의 설치 파일도 백업마다 들어가므로 백업 디스크는 `파일 합계 × 보관하는 백업 수`만큼 준비합니다. 앱과 Alembic의 버전을 `backup.json`에 남기고, `db.sql`과 파일 목록의 SHA-256도 함께 적습니다. 백업 폴더와 그 상위 폴더는 관리자와 SYSTEM만 고칠 수 있어야 하며, 다른 계정이 고칠 수 있거나 링크면 멈춥니다. 끝까지 만들기 전에는 이름이 `.partial`로 끝납니다. 서버에 이미 없거나 깨진 파일이 있으면 나머지를 백업한 뒤 오류로 끝납니다.
-- `deploy/windows/restore.ps1 <경로>`: 앱을 멈추고 빈 데이터베이스와 빈 파일 폴더에 복원합니다. 회원이나 올린 파일이 있거나, 백업이 설치된 앱보다 새 버전이거나, 백업한 뒤에 바뀐 `db.sql`이나 파일이 있으면 아무것도 바꾸지 않고 중단합니다. 세션과 재설정 링크를 비우고 끝나지 않은 자동 정리를 `INTERRUPTED`로 끝냅니다. 앱을 켜기 전에 `app.cli verify-files`가 DB의 모든 파일이 있는지와 SHA-256이 맞는지 확인합니다. SHA-256은 저장 장치의 고장과 덜 끝난 복사를 찾기 위한 것이고, 일부러 고친 백업은 막지 못합니다. 중간에 실패하면 `config\restore-unfinished`가 남고, 이 표시가 있는 동안 앱은 시작하지 않으며 `install.ps1`, `update.ps1`, `backup.ps1`도 멈춥니다. 같은 명령을 다시 실행하면 처음부터 다시 복원합니다.
-- 두 스크립트는 `install.ps1`과 `update.ps1`이 `C:\Portal\app\deploy`에 복사한 것을 씁니다. 관리자만 고칠 수 있어 SYSTEM의 예약 작업으로 실행해도 안전합니다. 앱의 DB 계정을 쓰므로 포털의 DB만 바꿀 수 있습니다.
+Windows에서는 같은 일을 `.ps1` 스크립트가 하고, root 대신 관리자와 SYSTEM이 접근합니다. 백업의 형식은 같습니다.
+
+- `deploy/ubuntu/backup.sh <경로>`: `<경로>/portal-날짜-시각` 폴더에 `mariadb-dump --single-transaction`으로 DB를 먼저 내려받고, `app.cli backup-files`로 `files/` 전체를 복사합니다. 삭제한 파일도 24시간 남아 있으므로, 파일 복사가 24시간 안에 끝나면 덤프에 있는 파일이 빠지지 않습니다. 서비스를 멈추지 않아도 됩니다. 이전 버전의 설치 파일도 백업마다 들어가므로 백업 디스크는 `파일 합계 × 보관하는 백업 수`만큼 준비합니다. 앱과 Alembic의 버전을 `backup.json`에 남기고, `db.sql`과 파일 목록의 SHA-256도 함께 적습니다. 백업 폴더와 그 상위 폴더는 root만 고칠 수 있어야 하며, 다른 계정이 고칠 수 있거나 링크면 멈춥니다. 끝까지 만들기 전에는 이름이 `.partial`로 끝납니다. 서버에 이미 없거나 깨진 파일이 있으면 나머지를 백업한 뒤 오류로 끝납니다.
+- `deploy/ubuntu/restore.sh <경로>`: 앱을 멈추고 빈 데이터베이스와 빈 파일 폴더에 복원합니다. 회원이나 올린 파일이 있거나, 백업이 설치된 앱보다 새 버전이거나, 백업한 뒤에 바뀐 `db.sql`이나 파일이 있으면 아무것도 바꾸지 않고 중단합니다. 세션과 재설정 링크를 비우고 끝나지 않은 자동 정리를 `INTERRUPTED`로 끝냅니다. 앱을 켜기 전에 `app.cli verify-files`가 DB의 모든 파일이 있는지와 SHA-256이 맞는지 확인합니다. SHA-256은 저장 장치의 고장과 덜 끝난 복사를 찾기 위한 것이고, 일부러 고친 백업은 막지 못합니다. 중간에 실패하면 `config/restore-unfinished`가 남고, 이 표시가 있는 동안 앱은 시작하지 않으며 `install.sh`, `update.sh`, `backup.sh`도 멈춥니다. 같은 명령을 다시 실행하면 처음부터 다시 복원합니다.
+- 두 스크립트는 `install.sh`와 `update.sh`가 `/opt/portal/app/deploy`에 복사한 것을 씁니다. root만 고칠 수 있어 root의 예약 작업(systemd timer)으로 실행해도 안전합니다. 앱의 DB 계정을 쓰므로 포털의 DB만 바꿀 수 있습니다.
 - DB 비밀번호는 명령 인자로 넘기지 않습니다. 다른 프로세스 목록에 보일 수 있기 때문입니다.
-- `ENCRYPTION_KEYS`와 Caddy의 루트 인증서(`caddy\pki`)는 백업에 넣지 않습니다. 백업과 다른 곳에 따로 안전하게 보관해야 합니다. 루트 인증서의 개인 키가 유출되면 그 인증서를 설치한 모든 기기를 속일 수 있기 때문입니다.
+- `ENCRYPTION_KEYS`와 Caddy의 루트 인증서(`caddy/pki`)는 백업에 넣지 않습니다. 백업과 다른 곳에 따로 안전하게 보관해야 합니다. 루트 인증서의 개인 키가 유출되면 그 인증서를 설치한 모든 기기를 속일 수 있기 때문입니다.
 
 ### 12.4 로그와 상태
 
-- 로그는 JSON으로 표준 출력에 남깁니다. 운영에서는 WinSW가 `C:\Portal\logs`의 파일로 옮기고 10MB마다 나눠 5개까지 둡니다. 요청 ID, 경로, 상태 코드, 걸린 시간, 회원 ID, 작업 ID를 기록합니다.
+- 로그는 JSON으로 표준 출력에 남깁니다. 운영에서는 systemd의 journal에 남습니다(`journalctl -u portal-app`). Windows는 WinSW가 `C:\Portal\logs`의 파일로 옮기고 10MB마다 나눠 5개까지 둡니다. 요청 ID, 경로, 상태 코드, 걸린 시간, 회원 ID, 작업 ID를 기록합니다.
 - 요청 본문, 쿠키, 인증 헤더, 키, 토큰, 저장소 내용, 모델 응답은 기록하지 않습니다.
 - `GET /api/health`는 DB 조회와 `DATA_DIR` 쓰기를 확인합니다. ModelDock이 멈춰도 정상으로 답합니다.
 
