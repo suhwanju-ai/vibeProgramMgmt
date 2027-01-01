@@ -101,6 +101,7 @@ class Settings(BaseSettings):
 
     data_dir: Path = Path("/data")
     cookie_secure: bool = True
+    caddy_tls: str = "internal"  # 운영의 Caddy가 쓰는 값. 앱은 `off`인지만 본다.
     # 값은 Uvicorn이 환경 변수에서 직접 읽어 쓴다. 여기서는 잘못된 값이면 시작하지 않게만 한다.
     forwarded_allow_ips: Annotated[str, AfterValidator(_check_proxies)] = "127.0.0.1,::1"
     max_image_bytes: int = Field(default=10 * 1024 * 1024, gt=0)
@@ -126,9 +127,15 @@ class Settings(BaseSettings):
             and not _is_loopback(self.public_origin)
         ):
             raise ValueError(
-                "PUBLIC_ORIGIN이 http이면 로그인할 수 없습니다. https 주소를 써야 합니다."
+                "PUBLIC_ORIGIN이 http이면 로그인할 수 없습니다. https 주소를 써야 합니다. "
+                "암호화하지 않고 쓰려면 CADDY_TLS=off도 적습니다(Ubuntu)."
             )
         return self
+
+    @property
+    def plain_http(self) -> bool:
+        """운영을 암호화하지 않는 http로 쓰는가(install.sh --plain-http). 개발 환경과 구분한다."""
+        return not self.cookie_secure and self.caddy_tls == "off"
 
     @model_validator(mode="after")
     def _check_smtp(self) -> Self:

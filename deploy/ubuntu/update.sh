@@ -54,6 +54,6 @@ start_database
 systemctl start portal-app
 wait_app "$app_port"
 systemctl start portal-caddy
-wait_https
+wait_caddy
 rm -rf "${ROOT:?}/app.old"
 say "업데이트했습니다: $ORIGIN"

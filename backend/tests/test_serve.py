@@ -27,6 +27,28 @@ def test_load_env_fixes_production_values(tmp_path: Path) -> None:
         }
 
 
+@pytest.mark.parametrize(
+    ("lines", "message"),
+    [
+        ("PUBLIC_ORIGIN=http://192.0.2.10:8443\nCADDY_TLS=off\n", ""),
+        ("PUBLIC_ORIGIN=http://192.0.2.10:8443\nCADDY_TLS=internal\n", "CADDY_TLS=off"),
+        ("PUBLIC_ORIGIN=http://192.0.2.10:8443\nCOOKIE_SECURE=false\n", "CADDY_TLS=off"),
+        ("PUBLIC_ORIGIN=https://portal.example.com\nCADDY_TLS=off\n", "COOKIE_SECURE"),
+    ],
+)
+def test_plain_http_needs_both_settings(tmp_path: Path, lines: str, message: str) -> None:
+    """주소만 잘못 적어서는 암호화 없이 켜지지 않는다."""
+    key = make_settings().encryption_keys[0].get_secret_value()
+    path = tmp_path / "portal.env"
+    path.write_text(f"{lines}ENCRYPTION_KEYS={key}\nDB_PASSWORD=x\n", encoding="utf-8")
+    if not message:
+        run_main(str(path), "--check")
+        return
+    with pytest.raises(SystemExit) as error:
+        run_main(str(path), "--check")
+    assert message in str(error.value.code)
+
+
 def run_main(*args: str) -> None:
     with patch.object(sys, "argv", ["serve", *args]), patch.dict(os.environ, clear=True):
         main()

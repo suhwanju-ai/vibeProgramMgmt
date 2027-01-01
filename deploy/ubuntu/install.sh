@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # 포털을 Ubuntu 20.04 이상(x86_64) 서버에 설치한다. 받은 저장소의 루트에서 실행한다.
 #   sudo deploy/ubuntu/install.sh https://portal.example.com [--tls 메일주소] [--dir /opt/portal] [--db-port 3307] [--app-port 8000] [--no-http] [--external-db]
+#   sudo deploy/ubuntu/install.sh http://192.0.2.10:8443 --plain-http [--dir ...] [--db-port ...] [--app-port ...] [--external-db]
 # 주소는 브라우저 주소다. 경로와 끝의 /는 쓰지 않고, 443이 아니면 포트를 붙인다.
 # --tls: 공개 도메인의 인증서를 자동으로 받는다. 없으면 Caddy가 만든 인증서를 쓴다(internal).
 # --no-http: 80을 쓰지 않는다. 80을 다른 프로그램이 쓰면 https://portal.example.com:8443 처럼 포트를 붙인 주소와 함께 쓴다.
+# --plain-http: 인증서 없이 http로만 쓴다. http:// 주소와 함께 쓰고 그 포트만 연다. 비밀번호, 로그인 쿠키, 토큰이 암호화되지 않고 전송된다.
 # 인터넷이 필요하다. MariaDB, 앱, Caddy가 서비스 portal-db, portal-app, portal-caddy로 실행된다.
 # 서버에 이미 있는 MariaDB는 쓰지 않고 건드리지 않는다.
 # --external-db: MariaDB를 받지 않고 서버에 이미 있는 것(10.11 이상)을 쓴다. 먼저 create-db.sh로 DB와 계정을 만든다.
@@ -12,7 +14,7 @@
 # 첫 관리자 만들기, 루트 인증서, 백업은 README.md를 본다.
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
-origin='' tls='' db_port='' app_port=8000 caddy_http='' external=''
+origin='' tls='' db_port='' app_port=8000 caddy_http='' plain='' external=''
 while (($#)); do
     case $1 in
         --tls) need_value "$@"; tls=$2; shift ;;
@@ -20,6 +22,7 @@ while (($#)); do
         --db-port) need_value "$@"; db_port=$2; shift ;;
         --app-port) need_value "$@"; app_port=$2; shift ;;
         --no-http) caddy_http=off ;;
+        --plain-http) plain=1 ;;
         --external-db) external=on ;;
         -h | --help) usage ;;
         -*) usage 1 >&2 ;;
@@ -30,8 +33,16 @@ done
 [[ $origin ]] || usage 1 >&2
 require_root
 origin=${origin,,}
-[[ $origin =~ ^https://[a-z0-9.-]+(:[0-9]+)?$ ]] || die "주소는 https://portal.example.com 형식이어야 합니다: $origin"
-origin=${origin%:443}
+if [[ $plain ]]; then
+    [[ $origin =~ ^http://[a-z0-9.-]+(:[0-9]+)?$ ]] || die "--plain-http의 주소는 http://192.0.2.10:8443 형식이어야 합니다: $origin"
+    [[ ! $tls && ! $caddy_http ]] || die "--plain-http는 인증서를 쓰지 않고 주소의 포트만 엽니다. --tls, --no-http와 함께 쓸 수 없습니다."
+    origin=${origin%:80} tls=off
+else
+    [[ $origin != http://* ]] || die "http 주소는 비밀번호와 로그인 쿠키를 암호화하지 않습니다. https 주소를 쓰거나, 알고 쓰려면 --plain-http를 붙이세요: $origin"
+    [[ $origin =~ ^https://[a-z0-9.-]+(:[0-9]+)?$ ]] || die "주소는 https://portal.example.com 형식이어야 합니다: $origin"
+    [[ $tls != off ]] || die "--tls에는 메일 주소를 씁니다. 암호화하지 않으려면 http 주소와 --plain-http를 쓰세요."
+    origin=${origin%:443}
+fi
 [[ ! $caddy_http || ! $tls ]] || die "--no-http는 --tls와 함께 쓸 수 없습니다. 공개 인증서를 받으려면 80이나 443이 필요합니다."
 [[ ! $external || ! $db_port ]] || die "--db-port는 포털 전용 MariaDB의 포트입니다. --external-db와 함께 쓸 수 없습니다. 이미 있는 MariaDB의 포트는 create-db.sh가 적어 둡니다."
 for port in "${db_port:-3307}" "$app_port"; do
@@ -78,7 +89,9 @@ reuse=''
 if [[ -f $env_file ]]; then
     reuse=1
     kept=$(env_value "$env_file" DB_EXTERNAL)
-    if [[ $external && $kept != on ]]; then
+    if [[ $external && ! $kept && ! -f $ROOT/config/my.cnf ]]; then
+        die "남아 있는 설정에 DB_EXTERNAL이 없습니다. 'DB_EXTERNAL=on' 줄을 더하고 다시 하세요: $env_file"
+    elif [[ $external && $kept != on ]]; then
         die "남아 있는 설정은 전용 MariaDB의 것입니다. --external-db 없이 설치하거나, 데이터가 없으면 uninstall.sh --delete-data로 지운 뒤 다시 하세요: $env_file"
     elif [[ ! $external && $kept == on ]]; then
         die "남아 있는 설정은 이미 있는 MariaDB를 씁니다. --external-db를 붙여 다시 하세요: $env_file"
@@ -127,11 +140,12 @@ if [[ $external ]]; then
     fi
 fi
 db_port=${db_port:-3307}
-https_port=443
-[[ ! $origin =~ :([0-9]+)$ ]] || https_port=${BASH_REMATCH[1]}
-ports=("$app_port" "$https_port")
+origin_port=443
+[[ ! $plain ]] || origin_port=80
+[[ ! $origin =~ :([0-9]+)$ ]] || origin_port=${BASH_REMATCH[1]}
+ports=("$app_port" "$origin_port")
 [[ $external ]] || ports+=("$db_port")
-[[ $caddy_http == off ]] || ports+=(80)
+[[ $caddy_http == off || $plain ]] || ports+=(80)
 for port in "${ports[@]}"; do
     [[ ! $(ss -Hltn "sport = :$port") ]] || die "다른 프로그램이 $port 포트를 쓰고 있습니다. 확인: sudo ss -ltnp 'sport = :$port'"
 done
@@ -225,12 +239,7 @@ if [[ ! $reuse ]]; then
         [DB_HOST]=127.0.0.1 [DB_PORT]=$db_port [DB_NAME]=portal [DB_USER]=portal [DB_PASSWORD]=$db_password
         [DB_EXTERNAL]=${external:-off}
     )
-    while IFS= read -r line; do
-        line=${line%$'\r'}
-        name=${line%%=*}
-        if [[ $line == [A-Z]*=* && ${values[$name]+x} ]]; then line=$name=${values[$name]}; fi
-        printf '%s\n' "$line"
-    done <"$source_dir/.env.example" | write_file "$env_file" root:portal-app 640
+    fill_env_example "$source_dir/.env.example" | write_file "$env_file" root:portal-app 640
 fi
 DB_ENV=''
 load_config
@@ -248,9 +257,10 @@ start_database
 systemctl start portal-app
 wait_app "$app_port"
 systemctl start portal-caddy
-wait_https
+wait_caddy
 
 say "설치했습니다: $ORIGIN"
+[[ $TLS != off ]] || say "주의: http라 비밀번호, 로그인 쿠키, 토큰이 암호화되지 않고 전송됩니다."
 say "$env_file 의 ENCRYPTION_KEYS를 백업과 다른 안전한 곳에 따로 보관하세요."
 if [[ -f $UNITS/$BACKUP_TIMER ]] && ! systemctl is-enabled -q "$BACKUP_TIMER"; then
     say "주의: 예약 백업이 꺼져 있습니다. 다시 하려면: sudo systemctl enable --now $BACKUP_TIMER"

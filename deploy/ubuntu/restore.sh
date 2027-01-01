@@ -140,6 +140,6 @@ systemctl enable -q portal-app
 systemctl start portal-app  # 이전 버전의 백업이면 이때 마이그레이션한다.
 wait_app "$app_port"
 systemctl start portal-caddy
-wait_https
+wait_caddy
 say "복원했습니다: $ORIGIN. 모든 사용자가 다시 로그인해야 합니다."
 say "ENCRYPTION_KEYS가 백업한 서버와 다르면 저장된 GitHub 토큰과 ModelDock 키를 읽지 못합니다(README.md)."

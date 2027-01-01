@@ -88,9 +88,11 @@ assert_portal() {
 
 load_db_mode() {
     # 어느 MariaDB를 쓰는지는 portal.env에 적혀 있다. 이전 버전이 만든 파일에는 없고, 그때는 전용 DB뿐이었다.
+    # 전용 DB는 portal.env보다 my.cnf를 먼저 만든다. 줄도 my.cnf도 없으면 줄이 지워진 것이라 짐작해서 계속하지 않는다.
     local file=$ROOT/config/portal.env value
     [[ -f $file ]] || return 0
     value=$(env_value "$file" DB_EXTERNAL)
+    [[ $value || -f $ROOT/config/my.cnf ]] || die "portal.env에 DB_EXTERNAL이 없습니다. 이미 있는 MariaDB로 설치했으면(--external-db) 'DB_EXTERNAL=on' 줄을 더하고 다시 하세요: $file"
     case ${value:-off} in
         on) use_external_db ;;
         off) ;;
@@ -202,6 +204,23 @@ env_value() {
     printf '%s' "$value"
 }
 
+fill_env_example() {
+    # fill_env_example .env.example. 연관 배열 values의 값을 채워 출력한다. 예시에 없는 이름도 빠뜨리지 않고 끝에 더한다.
+    local line name
+    local -A left=()
+    for name in "${!values[@]}"; do left[$name]=1; done
+    while IFS= read -r line || [[ $line ]]; do
+        line=${line%$'\r'}
+        name=${line%%=*}
+        if [[ $line == [A-Z]*=* && ${values[$name]+x} ]]; then
+            line=$name=${values[$name]}
+            unset "left[$name]"
+        fi
+        printf '%s\n' "$line"
+    done <"$1"
+    for name in "${!left[@]}"; do printf '%s=%s\n' "$name" "${values[$name]}"; done
+}
+
 load_config() {
     # portal.env에서 Caddy에 줄 값을 읽고 검사한다. 아무것도 바꾸지 않으므로 서비스를 멈추기 전에 부른다.
     local file=$ROOT/config/portal.env
@@ -210,21 +229,29 @@ load_config() {
     HSTS=$(env_value "$file" HSTS_MAX_AGE)
     TLS=${TLS:-internal}
     HSTS=${HSTS:-31536000}
-    [[ $ORIGIN =~ ^https://[a-z0-9.-]+(:([0-9]+))?$ ]] || die "PUBLIC_ORIGIN은 https://portal.example.com 형식의 소문자 주소여야 합니다: $file"
-    HTTPS_PORT=${BASH_REMATCH[2]:-443}
+    # http는 CADDY_TLS=off와 함께일 때만 받는다. 주소를 잘못 적은 것만으로 암호화가 꺼지지 않게 한다.
+    if [[ $TLS == off ]]; then
+        [[ $ORIGIN =~ ^http://[a-z0-9.-]+(:([0-9]+))?$ ]] || die "CADDY_TLS=off(암호화하지 않음)이면 PUBLIC_ORIGIN은 http://192.0.2.10:8443 형식의 소문자 주소여야 합니다: $file"
+        ORIGIN_PORT=${BASH_REMATCH[2]:-80}
+    else
+        [[ $ORIGIN =~ ^https://[a-z0-9.-]+(:([0-9]+))?$ ]] || die "PUBLIC_ORIGIN은 https://portal.example.com 형식의 소문자 주소여야 합니다. 암호화하지 않는 http 주소를 쓰려면 CADDY_TLS=off도 적습니다(README.md의 2번): $file"
+        ORIGIN_PORT=${BASH_REMATCH[2]:-443}
+    fi
     local mail='^[^[:space:]@"{}]+@[^[:space:]@"{}]+$'
-    [[ $TLS == internal || $TLS =~ $mail ]] || die "CADDY_TLS는 internal이나 메일 주소여야 합니다: $file"
+    [[ $TLS == internal || $TLS == off || $TLS =~ $mail ]] || die "CADDY_TLS는 internal, off, 메일 주소 중 하나여야 합니다: $file"
     [[ $HSTS =~ ^[0-9]+$ ]] || die "HSTS_MAX_AGE는 숫자여야 합니다: $file"
     local http
     http=$(env_value "$file" CADDY_HTTP)
     http=${http:-on}
     [[ $http == on || $http == off ]] || die "CADDY_HTTP는 on이나 off여야 합니다: $file"
     AUTO_HTTPS='' CADDY_PORTS=80
-    [[ $HTTPS_PORT == 80 ]] || CADDY_PORTS=80,$HTTPS_PORT
-    if [[ $http == off ]]; then
+    [[ $ORIGIN_PORT == 80 ]] || CADDY_PORTS=80,$ORIGIN_PORT
+    if [[ $TLS == off ]]; then
+        CADDY_PORTS=$ORIGIN_PORT  # 넘겨줄 https가 없으므로 CADDY_HTTP와 관계없이 이 포트만 연다.
+    elif [[ $http == off ]]; then
         # 공개 인증서를 받는 데에는 80이나 443이 필요하다.
-        [[ $TLS == internal && $HTTPS_PORT != 80 ]] || die "CADDY_HTTP=off는 CADDY_TLS=internal일 때만 씁니다: $file"
-        AUTO_HTTPS='auto_https disable_redirects' CADDY_PORTS=$HTTPS_PORT
+        [[ $TLS == internal && $ORIGIN_PORT != 80 ]] || die "CADDY_HTTP=off는 CADDY_TLS=internal일 때만 씁니다: $file"
+        AUTO_HTTPS='auto_https disable_redirects' CADDY_PORTS=$ORIGIN_PORT
     fi
 }
 
@@ -325,11 +352,12 @@ check_app_config() {
 
 write_service_config() {
     # 서비스 설정을 다시 만든다. Caddy의 계정은 비밀 값이 있는 portal.env를 읽지 못하므로 필요한 값만 따로 쓴다.
-    # Caddyfile은 Windows와 함께 쓴다.
-    local source=$1 app_port=$2 name text mariadb='' caddy
+    # Caddyfile은 Windows와 함께 쓴다. 암호화하지 않을 때만 Ubuntu의 것을 쓴다.
+    local source=$1 app_port=$2 name text mariadb='' caddy caddyfile=windows/Caddyfile
+    [[ $TLS != off ]] || caddyfile=ubuntu/Caddyfile.http
     [[ $EXTERNAL_DB ]] || mariadb=$(mariadb_dir)
     caddy=$(install_tool caddy)
-    write_file "$ROOT/config/Caddyfile" root:portal-caddy 640 <"$source/deploy/windows/Caddyfile"
+    write_file "$ROOT/config/Caddyfile" root:portal-caddy 640 <"$source/deploy/$caddyfile"
     write_file "$ROOT/config/caddy.env" root:portal-caddy 640 <<<"PUBLIC_ORIGIN=$ORIGIN
 CADDY_TLS=$TLS
 CADDY_AUTO_HTTPS=$AUTO_HTTPS
@@ -384,13 +412,13 @@ wait_app() {
 set_curl_args() {
     # 이 서버에서 Caddy에 접속할 때의 curl 인자. DNS가 아직 없어도 되도록 127.0.0.1로 잇는다.
     CURL_ARGS=(-sS -f -m 10 --noproxy '*')
-    # 주소가 IP면 Caddy가 접속받은 IP로 인증서를 고르므로 그 IP에 바로 접속한다.
+    # https 주소가 IP면 Caddy가 접속받은 IP로 인증서를 고르므로 그 IP에 바로 접속한다.
     [[ $ORIGIN =~ ^https://[0-9.]+(:[0-9]+)?$ ]] || CURL_ARGS+=(--connect-to '::127.0.0.1:')
     [[ $TLS != internal ]] || CURL_ARGS+=(--cacert "$ROOT/caddy/pki/authorities/local/root.crt")
 }
 
-wait_https() {
-    # Caddy에 실제로 접속해 인증서와 응답을 확인한다. 공개 인증서는 받는 데 시간이 걸린다.
+wait_caddy() {
+    # Caddy에 실제로 접속해 (https면 인증서와) 응답을 확인한다. 공개 인증서는 받는 데 시간이 걸린다.
     local message deadline=$((SECONDS + 120))
     set_curl_args
     until message=$(curl "${CURL_ARGS[@]}" -o /dev/null "$ORIGIN/api/health" 2>&1); do

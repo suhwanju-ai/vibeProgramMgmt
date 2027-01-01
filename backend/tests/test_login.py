@@ -138,6 +138,21 @@ def test_development_cookie(database: str, session_factory: SessionFactory) -> N
         assert client.get(ME).status_code == 200
 
 
+def test_plain_http_cookie(database: str, session_factory: SessionFactory) -> None:
+    """같은 주소의 다른 포트에 있는 서비스의 `session` 쿠키와 겹치지 않는다."""
+    add_user(session_factory)
+    origin = "http://192.0.2.10:8443"
+    settings = make_settings(
+        db_name=database, public_origin=origin, cookie_secure=False, caddy_tls="off"
+    )
+    with TestClient(create_app(settings), base_url=origin, headers={"Origin": origin}) as client:
+        header = log_in(client).headers["set-cookie"]
+        assert header.startswith("portal-session=")
+        assert "Secure" not in header
+        assert client.get(ME, headers={"Cookie": "session=other"}).status_code == 401
+        assert client.get(ME).status_code == 200
+
+
 def test_github_token_status(client: TestClient, session_factory: SessionFactory) -> None:
     user_id = add_user(session_factory)
     with session_factory.begin() as session:

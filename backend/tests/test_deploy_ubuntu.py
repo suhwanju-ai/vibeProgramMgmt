@@ -166,6 +166,8 @@ def test_existing_mariadb_is_never_controlled(
     """이미 있는 MariaDB는 서비스 목록에 없고, 단위 파일도 켜게 하지 않는다(Wants)."""
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "portal.env").write_text(f"DB_PORT=3306\n{line}\n", encoding="utf-8")
+    if "portal-db" in services:
+        (tmp_path / "config" / "my.cnf").touch()
     external = line.endswith("on")
     script = (
         "systemctl() { echo systemctl $*; }; assert_external_db() { echo checked; }; "
@@ -222,6 +224,62 @@ def test_backup_unit_follows_the_kind_of_database(tmp_path: Path) -> None:
     )
     lines = run_common(script, str(unit), f"{BACKUP} --keep-days 14").splitlines()
     assert lines == ["After=portal-db.service", "After=mariadb.service", "same"]
+
+
+ENV = "CADDY_TLS={tls}\nCADDY_HTTP={http}\nPUBLIC_ORIGIN={origin}\n"
+LOAD = 'load_config; echo "$ORIGIN_PORT|$CADDY_PORTS|$AUTO_HTTPS"'
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Ubuntu의 bash가 필요하다")
+@pytest.mark.parametrize(
+    ("origin", "tls", "http", "expected"),
+    [
+        ("https://portal.example.com", "", "", "443|80,443|"),
+        ("https://portal.example.com:8443", "internal", "on", "8443|80,8443|"),
+        (
+            "https://portal.example.com:8443",
+            "internal",
+            "off",
+            "8443|8443|auto_https disable_redirects",
+        ),
+        ("http://192.0.2.10:8443", "off", "on", "8443|8443|"),
+        ("http://192.0.2.10:8443", "off", "off", "8443|8443|"),
+        ("http://portal.example.com", "off", "", "80|80|"),
+        ("http://192.0.2.10:8443", "internal", "off", "오류: PUBLIC_ORIGIN은 https://"),
+        ("http://192.0.2.10:8443", "", "", "오류: PUBLIC_ORIGIN은 https://"),
+        ("https://portal.example.com", "off", "", "오류: CADDY_TLS=off"),
+    ],
+)
+def test_plain_http_is_an_explicit_choice(
+    tmp_path: Path, origin: str, tls: str, http: str, expected: str
+) -> None:
+    (tmp_path / "config").mkdir()
+    text = ENV.format(origin=origin, tls=tls, http=http)
+    (tmp_path / "config" / "portal.env").write_text(text, encoding="utf-8")
+    found = run_common(f"ROOT=$1; {LOAD}", str(tmp_path)).strip()
+    assert found.startswith(expected) if expected.startswith("오류") else found == expected
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Ubuntu의 bash가 필요하다")
+def test_install_writes_settings_missing_from_the_example(tmp_path: Path) -> None:
+    path = tmp_path / "example"
+    path.write_bytes("# A=설명\r\nA=\r\nB=keep\r\nC=last".encode())
+    found = run_common(
+        "declare -A values=([A]='x=y' [C]=new [DB_EXTERNAL]=on); fill_env_example \"$1\"",
+        str(path),
+    )
+    assert found.splitlines() == ["# A=설명", "A=x=y", "B=keep", "C=new", "DB_EXTERNAL=on"]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Ubuntu의 bash가 필요하다")
+def test_lost_database_kind_is_not_guessed(tmp_path: Path) -> None:
+    config = tmp_path / "config"
+    config.mkdir()
+    (config / "portal.env").write_text("DB_PORT=3306\n", encoding="utf-8")
+    script = 'ROOT=$1; load_db_mode; echo "ok$EXTERNAL_DB"'
+    assert "DB_EXTERNAL=on" in run_common(script, str(tmp_path))
+    (config / "my.cnf").touch()  # DB_EXTERNAL이 없던 버전의 전용 DB
+    assert run_common(script, str(tmp_path)).strip() == "ok"
 
 
 def test_database_password_is_not_sent_as_sql() -> None:

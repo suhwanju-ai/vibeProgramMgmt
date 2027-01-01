@@ -28,7 +28,7 @@
 
 | 항목 | 값 |
 |---|---|
-| 쿠키 이름 | `__Host-session`. 개발(`COOKIE_SECURE=false`)에서는 `session` |
+| 쿠키 이름 | `__Host-session`. 개발(`COOKIE_SECURE=false`)에서는 `session`, 운영을 HTTP로 쓰면(`CADDY_TLS=off`) `portal-session` |
 | 속성 | `HttpOnly`, `SameSite=Lax`, `Path=/`, 운영에서는 `Secure` |
 | 수명 | 만든 뒤 30일, 쓰지 않으면 7일 |
 | 저장 | 256비트 무작위 토큰. DB에는 SHA-256만 저장 |

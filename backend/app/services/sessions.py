@@ -29,7 +29,10 @@ TOUCH_INTERVAL = timedelta(minutes=1)
 
 
 def _cookie_name(settings: Settings) -> str:
-    return "__Host-session" if settings.cookie_secure else "session"
+    if settings.cookie_secure:
+        return "__Host-session"
+    # 쿠키는 같은 주소의 다른 포트와 함께 쓰인다. 흔한 이름이면 다른 서비스의 쿠키와 서로 덮어쓴다.
+    return "portal-session" if settings.plain_http else "session"
 
 
 def read_session_cookie(request: Request) -> str | None:
