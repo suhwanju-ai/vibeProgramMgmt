@@ -371,7 +371,7 @@ test("작성자, 소유자, 관리자만 의견을 보고 그 밖의 회원에�
   await test.step("방문자", async () => {
     const page = await openPage(visitor, `/programs/${id}`);
     await expect(panel(page)).toContainText("로그인하면 의견이나 개선 요청을 남길 수 있습니다.");
-    await expect(page.getByText(/비밀|받은 의견/)).toHaveCount(0);
+    await expect(page.getByText(/비밀 (의견|답변)|받은 의견/)).toHaveCount(0);
     await panel(page).getByRole("link", { name: "로그인", exact: true }).click();
     await expect(heading(page, "로그인")).toBeVisible();
     await page.getByLabel("이메일").fill("e2e-list-other@example.com");
@@ -398,7 +398,7 @@ test("작성자, 소유자, 관리자만 의견을 보고 그 밖의 회원에�
   await test.step("그 밖의 회원", async () => {
     const page = await openPage(other!.context, `/programs/${id}`);
     await expect(button(panel(page), "의견 남기기")).toBeVisible();
-    await expect(page.getByText(/비밀|받은 의견|의견 \d+건/)).toHaveCount(0);
+    await expect(page.getByText(/비밀 (의견|답변)|받은 의견|의견 \d+건/)).toHaveCount(0);
     await expect(mine(page)).toHaveCount(0);
     for (const query of ["", "?box=sent", "?box=all", `?program_id=${id}`]) {
       await page.goto(`/my/feedback${query}`);
@@ -406,7 +406,7 @@ test("작성자, 소유자, 관리자만 의견을 보고 그 밖의 회원에�
         page.getByRole("status").filter({ hasText: /없습니다\.$/ }),
       ).toBeVisible();
       await expect(entries(page)).toHaveCount(0);
-      await expect(page.getByText(/비밀/)).toHaveCount(0);
+      await expect(page.getByText(/비밀 (의견|답변)/)).toHaveCount(0);
       await expect(page.getByRole("link", { name: "전체", exact: true })).toHaveCount(0);
     }
     for (const query of ["", "?box=sent", `?program_id=${id}`]) {
@@ -439,7 +439,7 @@ test("작성자, 소유자, 관리자만 의견을 보고 그 밖의 회원에�
     const page = await openPage(owner!.context, `/programs/${id}`);
     await expect(panel(page)).toContainText("받은 의견 1건");
     await expect(button(page, "의견 남기기")).toHaveCount(0);
-    await expect(page.getByText(/비밀/)).toHaveCount(0);
+    await expect(page.getByText(/비밀 (의견|답변)/)).toHaveCount(0);
     await panel(page).getByRole("link", { name: "의견함에서 보기" }).click();
     await expect(page).toHaveURL(new RegExp(`/my/feedback\\?program_id=${id}$`));
     await expect(entries(page)).toHaveCount(1);

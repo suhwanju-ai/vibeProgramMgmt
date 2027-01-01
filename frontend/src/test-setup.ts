@@ -9,9 +9,22 @@ window.scrollTo = vi.fn();
 HTMLDialogElement.prototype.showModal = function () {
   this.open = true;
 };
+HTMLDialogElement.prototype.show = function () {
+  this.open = true;
+};
 HTMLDialogElement.prototype.close = function () {
   this.open = false;
 };
+
+// jsdom은 창의 너비도 따지지 않는다. 768px 이상인 화면으로 시험한다.
+window.matchMedia = (media) =>
+  Object.assign(new EventTarget(), {
+    matches: true,
+    media,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+  });
 
 afterEach(cleanup);
 

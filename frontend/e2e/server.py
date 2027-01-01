@@ -72,6 +72,7 @@ class FakeGithub(BaseHTTPRequestHandler):
     시험은 `POST /__members`로 회원과 세션을 만들고, `POST /__mail`로 메일 서버 설정을 켜고 끈다.
     `POST /__commit`은 저장소에 새 커밋을 만들고, `POST /__check`는 저장소 변경 확인을 바로 한다.
     `POST /__site_check`는 접속 점검을 바로 한다. 사이트의 답은 `fake_status`를 본다.
+    `POST /__find`는 글이 들어 있는 표의 이름을 준다. 저장하지 않아야 하는 글을 확인할 때 쓴다.
     `/__checks/{프로그램 ID}`는 확인의 기록, `/__outside`는 이 컴퓨터 밖으로 나가려다 막힌 연결이다.
     """
 
@@ -105,6 +106,8 @@ class FakeGithub(BaseHTTPRequestHandler):
         elif self.path == "/__site_check":
             check_sites_now(self.app, self.engine, body["programs"], times=body.get("times", 1))
             self._answer(200, {})
+        elif self.path == "/__find":
+            self._answer(200, find_text(self.engine, body["text"]))
         else:
             self._answer(404, {"message": "Not Found"})
 
@@ -309,6 +312,20 @@ def read_rows(engine: Engine) -> dict[str, list[dict[str, object]]]:
             ]
             for table in tables
         }
+
+
+def find_text(engine: Engine, wanted: str) -> list[str]:
+    """모든 표의 모든 열에서 `wanted`를 찾는다."""
+    with engine.connect() as connection:
+        tables = connection.execute(text("SHOW TABLES")).scalars().all()
+        return [
+            table
+            for table in tables
+            if any(
+                wanted in str(tuple(row))
+                for row in connection.execute(text(f"SELECT * FROM `{table}`"))
+            )
+        ]
 
 
 def add_members(engine: Engine, members: list[dict[str, str]]) -> list[dict[str, str]]:

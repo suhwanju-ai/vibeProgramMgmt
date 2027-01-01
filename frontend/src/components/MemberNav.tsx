@@ -3,6 +3,7 @@ import { Link, matchPath, NavLink, useLocation } from "react-router";
 
 import { PORTAL_NAME } from "../brand";
 import { type Me, roleNames } from "../features/auth/session";
+import { HelpButton } from "../features/help/HelpButton";
 import { formatBytes } from "../features/programs/file-rules";
 import { Avatar } from "./Avatar";
 import { Brand } from "./Brand";
@@ -223,6 +224,7 @@ export function TopBar({ me, ...logout }: { me: Me } & LogoutProps) {
           )}
         </div>
         <div className="flex shrink-0 items-center gap-1">
+          <HelpButton />
           <LogoutButton {...logout} className="text-primary hover:bg-surface md:hidden" />
           <Avatar name={me.name} />
         </div>
@@ -260,6 +262,8 @@ function AdminTab({ counts }: { counts: MenuCounts }) {
     }
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
+      // 도움말 패널이 함께 닫히지 않게 한다.
+      event.preventDefault();
       setOpen(false);
       buttonRef.current?.focus();
     }

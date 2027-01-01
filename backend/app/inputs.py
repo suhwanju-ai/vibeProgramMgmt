@@ -516,6 +516,31 @@ FeedbackBody = Annotated[str, BeforeValidator(_null_as_empty), AfterValidator(_c
 FeedbackStatusChoice = Annotated[FeedbackStatus, _choice(FeedbackStatus, "상태를 골라 주세요.")]
 FeedbackReply = Annotated[str | None, AfterValidator(_check_reply)]
 
+# --- AI 도움말 (F26 계약) ---
+
+HELP_ANSWER_CHARS = 4_000  # 서버가 준 답을 그대로 다시 받을 수 있게 답을 자르는 길이와 같다.
+
+
+def _check_help_question(value: str) -> str:
+    value = value.replace("\r\n", "\n").replace("\r", "\n")
+    value = _nfc(value.strip(), 1_000, "질문은 {limit:,}자까지 입력할 수 있습니다.")
+    if is_blank(value):
+        raise FieldError("질문을 입력해 주세요.")
+    return value
+
+
+def _check_help_answer(value: str) -> str:
+    """화면이 만든 값이라 회원이 고칠 수 없다. 이유를 나누지 않는다."""
+    wrong = "입력값이 올바르지 않습니다."
+    value = _nfc(value.strip(), HELP_ANSWER_CHARS, wrong)
+    if is_blank(value):
+        raise FieldError(wrong)
+    return value
+
+
+HelpQuestion = Annotated[str, BeforeValidator(_null_as_empty), AfterValidator(_check_help_question)]
+HelpAnswerText = Annotated[str, AfterValidator(_check_help_answer)]
+
 # --- 목록의 쿼리 (API 계약 2.6) ---
 PageNumber = Annotated[int, Query(ge=1)]
 PageSize = Annotated[int, Query(ge=1, le=100)]

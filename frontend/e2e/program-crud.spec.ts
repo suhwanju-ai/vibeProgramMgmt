@@ -45,7 +45,7 @@ test("프로그램을 등록하고, 고치고, 지운다", async ({ page }, test
   await expect(heading(page, name)).toBeFocused();
   await expect(page.getByText("프로그램을 등록했습니다.")).toBeVisible();
   await expect(page.getByText("개발 중")).toBeVisible();
-  await expect(page.getByText("회원 공개")).toBeVisible();
+  await expect(page.getByText("회원 공개", { exact: true })).toBeVisible();
   await expectNoHorizontalScroll(page);
   const detailUrl = page.url();
 

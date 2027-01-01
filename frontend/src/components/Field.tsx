@@ -2,7 +2,7 @@ import { type ReactNode, useId } from "react";
 
 export interface FieldInfo {
   label: string;
-  help?: string;
+  help?: ReactNode;
   error?: string;
   /** 이름을 눈에 보이지 않게 한다. `md`는 768px 이상에서만이다. 고른 값이 스스로 뜻을 전하는 조건에만 쓴다. */
   hideLabel?: "always" | "md";

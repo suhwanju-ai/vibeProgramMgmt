@@ -6,6 +6,7 @@ from unittest.mock import patch
 import pytest
 
 from app.serve import load_env, main
+from tests.conftest import make_settings
 
 
 def test_load_env_fixes_production_values(tmp_path: Path) -> None:
@@ -62,3 +63,19 @@ def test_unfinished_restore_never_starts(tmp_path: Path, mode: list[str]) -> Non
         run_main(str(path), *mode)
     assert "restore.ps1" in str(error.value.code)
     upgrade.assert_not_called()
+
+
+def test_check_needs_help_documents(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """빌드한 앱에 안내 문서가 빠졌으면 실행 중인 앱을 멈추기 전에 알아야 한다."""
+    key = make_settings().encryption_keys[0].get_secret_value()
+    path = tmp_path / "portal.env"
+    path.write_text(
+        f"PUBLIC_ORIGIN=https://portal.example.com\nENCRYPTION_KEYS={key}\nDB_PASSWORD=x\n",
+        encoding="utf-8",
+    )
+    run_main(str(path), "--check")
+    monkeypatch.setattr("app.serve.DOCUMENTS", tmp_path / "no-documents")
+    with pytest.raises(SystemExit) as error:
+        run_main(str(path), "--check")
+    assert "안내 문서" in str(error.value.code)
+    run_main(str(path), "--check", "--skip-documents")

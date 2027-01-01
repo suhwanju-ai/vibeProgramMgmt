@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from dotenv import dotenv_values
 
+from app.services.help import DOCUMENTS, MEMBER_GUIDE, OPERATOR_GUIDE
 from tests.conftest import BACKEND_DIR
 
 ROOT = BACKEND_DIR.parent
@@ -136,3 +137,18 @@ def test_backup_folder_stops_when_it_cannot_check(setup: str, message: str) -> N
     found = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=10)
     assert (found.returncode, found.stdout) == (1, "")
     assert f"오류: {message}" in found.stderr
+
+
+def test_both_builds_copy_the_help_documents() -> None:
+    """앱이 읽는 이름과 자리가 두 스크립트와 같다. 원본은 저장소의 `documents/` 하나다."""
+    assert DOCUMENTS == ROOT / "documents"
+    bash = (DEPLOY / "ubuntu" / "common.sh").read_text(encoding="utf-8")
+    assert f"for item in {MEMBER_GUIDE} {OPERATOR_GUIDE}; do" in bash
+    assert 'cp "$source/documents/$item" "$new/documents"' in bash
+    powershell = (DEPLOY / "windows" / "common.ps1").read_text(encoding="utf-8-sig")
+    assert f"foreach ($item in '{MEMBER_GUIDE}', '{OPERATOR_GUIDE}')" in powershell
+    assert 'Copy-Item "$Source\\documents\\$item" "$new\\documents"' in powershell
+    # 화면 폴더에 사본이 있으면 로그인하지 않은 사람도 받을 수 있다.
+    frontend = ROOT / "frontend"
+    for folder in (frontend / "public", frontend / "src", BACKEND_DIR / "app"):
+        assert not list(folder.rglob(OPERATOR_GUIDE))

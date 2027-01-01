@@ -115,6 +115,11 @@
     }
   }
 
+  /* 도움말 패널이 화면을 덮는 동안 뒤 화면을 움직이지 않는다. */
+  html:has(.help-panel:modal) {
+    overflow: hidden;
+  }
+
   body {
     padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
     background: var(--color-paper);
