@@ -139,6 +139,100 @@ def test_backup_folder_stops_when_it_cannot_check(setup: str, message: str) -> N
     assert f"오류: {message}" in found.stderr
 
 
+def run_common(script: str, *arguments: str) -> str:
+    """common.sh의 함수를 시험한다. 오류 문구도 함께 돌려준다."""
+    found = subprocess.run(
+        ["bash", "-c", f'source "{DEPLOY}/ubuntu/common.sh"; {script}', "-", *arguments],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        timeout=10,
+    )
+    return found.stdout
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Ubuntu의 bash가 필요하다")
+@pytest.mark.parametrize(
+    ("line", "services", "database"),
+    [
+        ("", "portal-db portal-app portal-caddy", "portal-db.service"),  # 이전 버전의 portal.env
+        ("DB_EXTERNAL=off", "portal-db portal-app portal-caddy", "portal-db.service"),
+        ("DB_EXTERNAL=on", "portal-app portal-caddy", "mariadb.service"),
+    ],
+)
+def test_existing_mariadb_is_never_controlled(
+    tmp_path: Path, line: str, services: str, database: str
+) -> None:
+    """이미 있는 MariaDB는 서비스 목록에 없고, 단위 파일도 켜게 하지 않는다(Wants)."""
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "portal.env").write_text(f"DB_PORT=3306\n{line}\n", encoding="utf-8")
+    external = line.endswith("on")
+    script = (
+        "systemctl() { echo systemctl $*; }; assert_external_db() { echo checked; }; "
+        'ROOT=$1; load_db_mode; echo "${SERVICES[*]}"; start_database; '
+        'fill_db_unit "$(<"$HERE/portal-app.service")"; '
+        "echo; printf '%s\\n' \"${PERMISSIONS[@]}\""
+    )
+    lines = run_common(script, str(tmp_path)).splitlines()
+    assert lines[:2] == [services, "checked" if external else "systemctl start portal-db"]
+    assert ("Wants=" if external else "Wants=portal-db.service") in lines
+    assert f"After=network.target {database}" in lines
+    assert "{{DB" not in "".join(lines)
+    own = {line.split()[0] for line in lines if line.endswith((" 600", " 640", " 700"))}
+    assert ({"mysql", "config/my.cnf", "config/db-root.txt"} <= own) is not external
+    assert "config/portal.env" in own
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Ubuntu의 bash가 필요하다")
+@pytest.mark.parametrize(
+    ("row", "error", "warning"),
+    [
+        ("11.4.7-MariaDB-ubu2004|16777216|OFF|MIXED|OFF|OFF|151|9|0|1", "", ""),
+        ("10.11.2-MariaDB|16777216|1|ROW|0|0|151|9|0|1", "", ""),
+        ("12.3.4-MariaDB|16777216|OFF|STATEMENT|OFF|OFF|151|9|0|1", "", ""),
+        ("10.6.22-MariaDB|16777216|OFF|MIXED|OFF|OFF|151|9|0|1", "10.11 이상", ""),
+        ("8.4.3|16777216|OFF|MIXED|OFF|OFF|151|9|0|1", "10.11 이상", ""),
+        ("11.4.7-MariaDB|16777216|ON|STATEMENT|OFF|OFF|151|9|0|1", "binlog_format", ""),
+        ("11.4.7-MariaDB|16777216|OFF|MIXED|ON|OFF|151|9|0|1", "read_only", ""),
+        ("11.4.7-MariaDB|16777216|OFF|MIXED|OFF|ON|151|9|0|1", "require_secure_transport", ""),
+        ("11.4.7-MariaDB|1048576|OFF|MIXED|OFF|OFF|151|9|0|1", "", "max_allowed_packet"),
+        ("11.4.7-MariaDB|16777216|OFF|MIXED|OFF|OFF|151|140|0|1", "", "max_connections"),
+        ("11.4.7-MariaDB|16777216|OFF|MIXED|OFF|OFF|151|9|10|1", "", "max_user_connections"),
+        ("11.4.7-MariaDB|16777216|OFF|MIXED|OFF|OFF|151|9|0|2", "", "innodb_flush_log"),
+        ("", "설정을 읽지 못했습니다", ""),
+    ],
+)
+def test_settings_of_the_existing_mariadb(row: str, error: str, warning: str) -> None:
+    """서버를 바꾸지 않고, 쓸 수 없는 설정이면 오류로, 나머지는 주의로 알린다."""
+    script = 'row=$1; database() { [[ $row ]] && echo "$row"; }; external_db_settings "$2"'
+    for kind, expected in (("오류", error), ("주의", warning)):
+        found = run_common(script, row, kind)
+        assert expected in found
+        assert bool(found) == bool(expected), found
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Ubuntu의 bash가 필요하다")
+def test_backup_unit_follows_the_kind_of_database(tmp_path: Path) -> None:
+    """전용 DB에서 만든 예약 백업도 이미 있는 MariaDB로 바꾼 뒤 직접 고친 것으로 보지 않는다."""
+    unit = tmp_path / "portal-backup.service"
+    script = (
+        'text=$(sed "s|^ExecStart=.*|$2|" "$HERE/portal-backup.service"); '
+        'fill_db_unit "$text" >"$1"; echo >>"$1"; EXTERNAL_DB=1; text=$(fill_db_unit "$text"); '
+        'grep ^After "$1"; grep ^After <<<"$text"; backup_unit_unedited "$1" "$text" && echo same'
+    )
+    lines = run_common(script, str(unit), f"{BACKUP} --keep-days 14").splitlines()
+    assert lines == ["After=portal-db.service", "After=mariadb.service", "same"]
+
+
+def test_database_password_is_not_sent_as_sql() -> None:
+    """서버의 쿼리 로그와 오류 문구에 남지 않게 해시만 보낸다."""
+    script = (DEPLOY / "ubuntu" / "create-db.sh").read_text(encoding="utf-8")
+    sql = script.split("<<SQL\n")[1].split("\nSQL\n")[0]
+    assert "IDENTIFIED BY PASSWORD '$hash'" in sql
+    assert "$password" not in sql
+    assert not re.search(r"IF NOT EXISTS|IF EXISTS portal|OR REPLACE|DROP|SET GLOBAL", sql)
+
+
 def test_both_builds_copy_the_help_documents() -> None:
     """앱이 읽는 이름과 자리가 두 스크립트와 같다. 원본은 저장소의 `documents/` 하나다."""
     assert DOCUMENTS == ROOT / "documents"

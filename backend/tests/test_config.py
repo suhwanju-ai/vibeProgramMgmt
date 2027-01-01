@@ -181,12 +181,12 @@ def test_secrets_are_hidden_in_repr(env: pytest.MonkeyPatch) -> None:
     assert KEY_1 not in shown
 
 
-# 앱이 아니라 deploy의 스크립트가 Caddy에 넘기는 값
-CADDY_ONLY = {"CADDY_TLS", "CADDY_HTTP", "HSTS_MAX_AGE"}
+# 앱이 아니라 deploy의 스크립트만 쓰는 값(Caddy에 넘기는 셋, DB를 누가 관리하는지)
+DEPLOY_ONLY = {"CADDY_TLS", "CADDY_HTTP", "HSTS_MAX_AGE", "DB_EXTERNAL"}
 
 
 def test_env_example_lists_every_setting() -> None:
     example = Path(__file__).resolve().parents[2] / ".env.example"
     lines = example.read_text(encoding="utf-8").splitlines()
     names = {line.split("=")[0] for line in lines if line and not line.startswith("#")}
-    assert names == {name.upper() for name in Settings.model_fields} | CADDY_ONLY
+    assert names == {name.upper() for name in Settings.model_fields} | DEPLOY_ONLY

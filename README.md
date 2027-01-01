@@ -15,7 +15,33 @@
 - **서버에 일반 사용자 계정을 두지 않는다.** 서버에 로그인할 수 있는 사람은 앱이 멈춘 사이에 그 포트를 가로챌 수 있다.
 - 포털의 주소를 정하고, 접속할 모든 기기에서 그 이름이 서버의 IP로 연결되게 한다(사내 DNS나 각 기기의 `hosts` 파일). 이름은 포털에만 쓴다. 브라우저가 이 이름을 https로만 열기 때문이다.
 
-Python, Node.js, MariaDB, Caddy는 설치 스크립트가 받는다. 서버에 이미 있는 MariaDB는 쓰지도 바꾸지도 않는다.
+Python, Node.js, MariaDB, Caddy는 설치 스크립트가 받는다. 서버에 이미 있는 MariaDB는 쓰지도 바꾸지도 않는다. 그것을 쓰려면 아래를 먼저 한다.
+
+### 이미 있는 MariaDB를 쓸 때
+
+새 MariaDB를 받지 않고, 서버에 이미 있는 것(10.11 이상)에 포털의 데이터베이스만 더한다. 포털은 그 MariaDB를 켜거나 끄지 않고 설정과 다른 데이터베이스도 바꾸지 않는다. 그 서버의 관리와 업데이트는 직접 한다.
+
+1. 저장소를 받고(2번의 1), **전에 전용 MariaDB로 설치하다 만 것이 있으면** 먼저 지운다. 올린 데이터가 없을 때만 한다. `/opt/portal`만 지우고 이미 있는 MariaDB는 건드리지 않는다. 데이터가 있으면 먼저 백업하고(5번) 암호화 키와 인증서를 따로 보관한 다음(2번의 4) 지우고, 설치한 뒤 복원한다(7번의 3부터).
+
+   ```bash
+   sudo deploy/ubuntu/uninstall.sh --delete-data
+   ```
+
+2. 데이터베이스와 계정을 만든다. MariaDB의 root 비밀번호를 한 번 묻고 저장하지 않는다.
+
+   ```bash
+   sudo deploy/ubuntu/create-db.sh
+   ```
+
+   데이터베이스 `portal`과 그것만 쓸 수 있는 계정 `portal`이 생긴다. 비밀번호는 새로 만들어 root만 읽는 `/root/portal-db.env`에 적는다. 같은 이름의 데이터베이스나 계정이 이미 있으면 아무것도 바꾸지 않고 멈춘다.
+
+3. 2번의 설치 명령에 `--external-db`를 붙인다.
+
+   ```bash
+   sudo deploy/ubuntu/install.sh https://portal.example.com --external-db
+   ```
+
+서비스는 `portal-app`과 `portal-caddy` 둘뿐이다. MariaDB의 설정이 포털과 맞지 않으면 설치와 업데이트가 바꿀 항목을 알리고 멈춘다. 이 문서의 나머지는 같고, 다른 곳에는 '이미 있는 MariaDB'라고 적었다.
 
 ## 2. 설치
 
@@ -41,6 +67,8 @@ Python, Node.js, MariaDB, Caddy는 설치 스크립트가 받는다. 서버에 �
    | `--dir /srv/portal` | 다른 디스크. `/home`과 `/tmp` 아래는 안 된다. 아래의 '다른 폴더에 설치했으면'을 본다 |
    | `--db-port 3308`, `--app-port 8001` | 3307이나 8000을 다른 프로그램이 쓸 때 |
    | `--no-http` | 80을 다른 프로그램이 쓸 때. 주소에 포트를 붙인다(예: `sudo deploy/ubuntu/install.sh https://portal.example.com:8443 --no-http`). `http://`는 넘겨주지 않고, `--tls`와 함께 쓸 수 없다. 방화벽도 그 포트만 연다. 브라우저가 이 이름을 https로만 열게 되므로 **nginx의 사이트와 다른 이름**을 쓴다 |
+
+   이미 있는 MariaDB를 쓰려면 `--external-db`를 붙인다([1번](#이미-있는-mariadb를-쓸-때)). `--db-port`와 함께 쓸 수 없다.
 
    **다른 폴더에 설치했으면** 이 문서의 모든 명령에서 두 가지를 바꾼다.
 
@@ -209,6 +237,14 @@ diff <(ls '이전 폴더/backend/migrations/versions') <(ls '새 폴더/backend/
    sudo mv -T /opt/portal /opt/portal-old
    ```
 
+   **이미 있는 MariaDB**를 쓰면 DB가 폴더와 함께 옮겨지지 않으므로 위 대신 다음을 한다. 지금 상태를 백업하고 폴더를 복사한 뒤, `portal` 데이터베이스를 비운다. **백업이 실패하면 멈춘다.** 비운 데이터는 그 백업에만 남는다. 2에서는 `create-db.sh`를 다시 실행하지 않고 `--external-db`를 붙여 설치한다.
+
+   ```bash
+   sudo /opt/portal/app/deploy/ubuntu/backup.sh /srv/portal-before
+   sudo cp -a /opt/portal /opt/portal-old
+   sudo deploy/ubuntu/uninstall.sh --delete-data
+   ```
+
 2. 백업한 버전이나 그보다 새 버전으로 설치한다(2번). 백업한 버전은 `backup.json`의 `app`에 있다. 괄호 안이 커밋이며, 저장소 폴더에서 `git checkout <커밋>`을 실행하면 그 버전이 된다. 주소는 전과 같게 한다. **첫 관리자는 만들지 않는다.**
 3. `sudo nano /opt/portal/config/portal.env`로 열어 `ENCRYPTION_KEYS`를 따로 보관한 `portal.env`의 값으로 바꾼다. 메일 설정(`SMTP_*`)도 옮긴다. `DB_PASSWORD` 등 나머지는 새 값을 그대로 둔다.
 4. 기기에 설치한 루트 인증서를 계속 쓰려면 보관한 인증서로 바꾼다. 공개 인증서면 건너뛴다.
@@ -257,6 +293,13 @@ sudo deploy/ubuntu/uninstall.sh
 서비스, 방화벽 규칙, 프로그램만 지우고 예약 백업을 끈다. DB, 올린 파일, 설정, 인증서는 `/opt/portal`에 남고, 같은 버전으로 `install.sh`를 다시 실행하면 이어서 쓴다.
 
 모두 지우려면 `--delete-data`를 붙인다. 폴더 이름을 입력해야 진행하며 **되돌릴 수 없다.** 백업 폴더는 지우지 않는다. 기기에 설치한 루트 인증서는 각 기기에서 지운다(Windows: `certlm.msc` > 신뢰할 수 있는 루트 인증 기관 > `Caddy Local Authority`).
+
+**이미 있는 MariaDB**를 쓰면 `--delete-data`는 그 서버에서 `portal` 데이터베이스의 내용만 지운다. 빈 데이터베이스와 계정까지 지우려면 `sudo mariadb -u root -p`로 접속해 다음을 실행하고, `sudo rm /root/portal-db.env`를 한다.
+
+```sql
+DROP DATABASE portal;
+DROP USER 'portal'@'localhost', 'portal'@'127.0.0.1';
+```
 
 서비스 계정과 예약 백업의 설정은 남는다. 포털을 다시 쓰지 않고 `portal-old` 같은 폴더도 없으면 지운다.
 
@@ -318,9 +361,11 @@ sudo sh -c 'exec /opt/portal/tools/mariadb-*/bin/mariadb --no-defaults --protoco
 
 `ALTER USER 'portal'@'localhost' IDENTIFIED BY '새 비밀번호';`를 입력하고 `exit`로 나온다. 비밀번호에는 영문, 숫자, `_`, `-`만 쓴다. `portal.env`의 `DB_PASSWORD`를 같은 값으로 고치고 `sudo systemctl restart portal-app`을 실행한다.
 
+**이미 있는 MariaDB**면 `sudo mariadb -u root -p`로 접속하고, `'portal'@'localhost'`와 `'portal'@'127.0.0.1'`을 모두 같은 비밀번호로 바꾼다. `/root/portal-db.env`의 `DB_PASSWORD`도 고친다.
+
 ### 프로그램 버전
 
-받는 프로그램의 버전은 `deploy/ubuntu/tools.conf`에 있고 `update.sh`가 적용한다. MariaDB만 예외다. 올리려면 백업한 뒤 새 버전이 적힌 저장소로 7번을 한다.
+받는 프로그램의 버전은 `deploy/ubuntu/tools.conf`에 있고 `update.sh`가 적용한다. MariaDB만 예외다. 올리려면 백업한 뒤 새 버전이 적힌 저장소로 7번을 한다. 이미 있는 MariaDB는 포털이 올리지 않는다.
 
 ## 10. 개발
 
