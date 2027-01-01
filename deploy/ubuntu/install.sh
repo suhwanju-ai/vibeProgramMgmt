@@ -115,9 +115,15 @@ if [[ $external ]]; then
     while IFS= read -r line; do say "주의: 이미 있는 MariaDB의 $line"; done < <(external_db_settings 주의)
     name=$(database_name)
     if [[ ! $reuse ]]; then
-        # 새 암호화 키로는 전에 저장한 값을 읽지 못하고 올린 파일도 없다.
+        # 테이블이 있으면 만들지 않고 이어서 쓴다. 앱은 시작할 때 빠진 것만 만든다.
         tables=$(count_tables "$name")
-        ((tables == 0)) || die "데이터베이스 $name 에 전에 쓰던 데이터가 있어 새로 설치하지 않습니다. 그 데이터를 쓰던 설치 폴더를 $ROOT 에 되돌리거나, README.md의 7번을 보세요."
+        if ((tables)); then
+            revision=$(database mariadb -N -B -e 'SELECT version_num FROM alembic_version' "$name" 2>/dev/null) || revision=''
+            [[ $revision ]] || die "데이터베이스 $name 에 포털이 만들었다고 볼 수 없는 테이블이 있습니다(alembic_version 기록 없음). 아무것도 바꾸지 않았습니다."
+            say "데이터베이스 $name 에 테이블이 이미 있어 새로 만들지 않고 이어서 씁니다. 데이터는 그대로입니다."
+            say "주의: 암호화 키를 새로 만들므로 전에 저장한 GitHub 토큰과 ModelDock 키는 다시 등록해야 합니다."
+            say "주의: 전에 올린 파일은 $ROOT/data 에 없으면 내려받을 수 없습니다. 설치 뒤 cli.sh verify-files로 확인하세요."
+        fi
     fi
 fi
 db_port=${db_port:-3307}
