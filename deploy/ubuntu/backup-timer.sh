@@ -52,6 +52,7 @@ enable_timer() {
     text=${text//'{{ROOT}}'/"$ROOT"}
     text=${text//'{{KEEP_DAYS}}'/"$keep_days"}
     text=${text//'{{FOLDER}}'/"$folder"}
+    text=$(fill_db_unit "$text")
     # 경로와 날수 말고 직접 더한 것(다른 장비로 복사하는 명령 등)이 있으면 지우지 않는다.
     if [[ -f $service_file ]] && ! backup_unit_unedited "$service_file" "$text"; then
         die "직접 고친 설정이 있어 바꾸지 않았습니다: $service_file. 더한 내용을 sudo systemctl edit $service 로 옮기고 이 파일을 지운 뒤 다시 하세요."

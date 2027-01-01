@@ -34,6 +34,7 @@ on_exit() {
 trap on_exit EXIT
 
 load_config
+[[ ! $EXTERNAL_DB ]] || assert_external_db
 ensure_accounts
 set_permissions  # 편집기가 portal.env를 새로 만들어 앱이 읽지 못하게 됐을 수 있다.
 install_tool caddy >/dev/null
@@ -49,7 +50,7 @@ write_service_config "$source_dir" "$app_port"
 set_permissions
 set_firewall
 systemctl enable -q "${SERVICES[@]}"  # 복원이 끝난 직후에 멈췄으면 앱이 꺼져 있다.
-systemctl start portal-db
+start_database
 systemctl start portal-app
 wait_app "$app_port"
 systemctl start portal-caddy

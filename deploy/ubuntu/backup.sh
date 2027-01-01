@@ -39,7 +39,7 @@ mkdir "$work"
 # DB가 먼저다. 그 뒤에 올린 파일은 더 들어갈 뿐이고, 지운 파일은 24시간 남아 있어 빠지지 않는다.
 # DROP TABLE을 넣지 않아, 테이블이 있는 DB에 잘못 넣으면 덮어쓰지 않고 실패한다.
 database mariadb-dump --single-transaction --hex-blob --skip-add-drop-table --result-file="$work/db.sql" \
-    "$(env_value "$ROOT/config/portal.env" DB_NAME)" || die "DB를 내려받지 못했습니다."
+    "$(database_name)" || die "DB를 내려받지 못했습니다."
 dump_complete "$work/db.sql" || die "DB를 끝까지 내려받지 못했습니다."
 
 code=0
