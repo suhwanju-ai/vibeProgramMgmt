@@ -6,6 +6,7 @@ import { buttonClass } from "../../components/button-class";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Dialog } from "../../components/Dialog";
 import { controlClass, Field } from "../../components/Field";
+import { canCopyText, copyText } from "../../copy-text";
 import { formatDateTime } from "../../datetime";
 import { isCurrentMember } from "../auth/session";
 import { createResetLink, type Member, type ResetLink } from "./members";
@@ -86,14 +87,13 @@ function LinkDialog({ member, link, onClose }: LinkDialogProps) {
   const descriptionId = useId();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [copyResult, setCopyResult] = useState("");
-  // HTTPS가 아닌 주소에서는 브라우저가 복사 기능을 주지 않는다.
-  const canCopy = Boolean(navigator.clipboard);
+  const canCopy = canCopyText();
 
   async function copy() {
     // 같은 글을 다시 넣으면 읽히지 않으므로 먼저 비운다.
     setCopyResult("");
     try {
-      await navigator.clipboard.writeText(link.url);
+      await copyText(link.url);
       setCopyResult("복사했습니다.");
     } catch {
       setCopyResult("복사하지 못했습니다. 링크를 골라 직접 복사해 주세요.");

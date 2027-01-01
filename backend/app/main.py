@@ -185,8 +185,8 @@ def create_app(
         app.state.mail_queue.close()
         engine.dispose()
 
-    # API 문서는 개발 환경(COOKIE_SECURE=false)에서만 연다.
-    is_dev = not settings.cookie_secure
+    # API 문서는 개발 환경(COOKIE_SECURE=false)에서만 연다. 운영을 http로 써도 열지 않는다.
+    is_dev = not settings.cookie_secure and not settings.plain_http
     app = FastAPI(
         title="프로그램 관리 포털",
         lifespan=lifespan,

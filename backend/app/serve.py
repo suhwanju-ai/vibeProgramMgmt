@@ -33,6 +33,9 @@ def load_env(path: Path) -> None:
     with path.open(encoding="utf-8-sig") as file:  # 메모장이 붙이는 BOM을 허용한다.
         values = dotenv_values(stream=file, interpolate=False)
     os.environ.update({name: value or "" for name, value in values.items()} | FIXED)
+    # 암호화하지 않는 http로 쓰기로 한 설정이다. Secure 쿠키는 http에서 쓰이지 않는다.
+    if values.get("CADDY_TLS") == "off":
+        os.environ["COOKIE_SECURE"] = "false"  # https 주소와 함께면 Settings가 거절한다.
 
 
 def check(*, documents: bool = True) -> None:

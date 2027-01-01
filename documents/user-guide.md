@@ -35,6 +35,7 @@ sudo deploy/ubuntu/install.sh https://portal.example.com
 | `--tls admin@example.com` | 인터넷에 공개된 도메인. 인증서를 자동으로 받음 |
 | `--dir /srv/portal` | 다른 디스크. 이후 모든 `.sh` 명령에도 같은 `--dir`을 붙임 |
 | `--db-port 3308`, `--app-port 8001` | 3307이나 8000을 다른 프로그램이 쓸 때 |
+| `--plain-http` | 인증서 없이 `http://` 주소로만 쓸 때(Ubuntu). 비밀번호와 로그인 쿠키가 암호화되지 않음. 이미 설치한 서버를 바꾸는 방법은 README의 2번 |
 
 ### 2. 방화벽
 
@@ -117,11 +118,11 @@ cd $HOME
 | `DATA_DIR` | `/data` | 설치하면 `/opt/portal/data` |
 | `MAX_IMAGE_BYTES` | `10485760` | 이미지 1개의 한도(10MB) |
 | `MAX_INSTALLER_BYTES` | `524288000` | 설치 파일 1개의 한도(500MB) |
-| `COOKIE_SECURE` | `true` | 운영에서는 고정. 개발에서만 `false` |
+| `COOKIE_SECURE` | `true` | 운영에서는 `CADDY_TLS`에 따라 자동으로 정함. 개발에서만 `false` |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1,::1` | 믿을 프록시. 운영에서는 `127.0.0.1`로 고정 |
 | `IMPORT_WORKERS` | `2` | 동시에 처리할 자동 정리 수 |
 | `BACKGROUND_CHECKS` | `true` | 저장소 확인과 웹사이트 점검. 둘을 함께 켜고 끔 |
-| `CADDY_TLS` | `internal` | 사내 인증서. 메일 주소를 넣으면 공개 인증서 |
+| `CADDY_TLS` | `internal` | 사내 인증서. 메일 주소를 넣으면 공개 인증서. `off`(Ubuntu)는 암호화하지 않는 http이며 `PUBLIC_ORIGIN`도 `http://`로 적음 |
 | `HSTS_MAX_AGE` | `31536000` | https로만 여는 기간(초) |
 | `SMTP_HOST` | 없음 | 비우면 관리자가 재설정 링크를 만듦 |
 | `SMTP_PORT` | `587` | 465는 TLS, 나머지는 STARTTLS |

@@ -374,7 +374,7 @@ CREATE TABLE settings (
 ### 6.2 세션과 CSRF
 
 - 256비트 무작위 토큰을 쿠키에 담고, DB에는 SHA-256 값만 둡니다.
-- 쿠키는 `__Host-session`이며 `HttpOnly; Secure; SameSite=Lax; Path=/`입니다. 개발 환경에서만 `COOKIE_SECURE=false`로 `session` 쿠키를 씁니다.
+- 쿠키는 `__Host-session`이며 `HttpOnly; Secure; SameSite=Lax; Path=/`입니다. 개발 환경에서만 `COOKIE_SECURE=false`로 `session` 쿠키를 씁니다. 운영을 HTTP로 쓰면(12.1) `Secure` 없는 `portal-session`입니다. 쿠키는 같은 주소의 다른 포트와 함께 쓰이므로 다른 서비스와 겹치지 않을 이름을 씁니다.
 - 7일 동안 쓰지 않거나 만든 지 30일이 지나면 만료됩니다. 모든 요청에서 회원 상태를 DB로 확인합니다.
 - `GET`, `HEAD` 외 요청은 `Origin`이 `PUBLIC_ORIGIN`과 정확히 같아야 합니다. 없거나 다르면 `403`입니다.
 - 비밀번호 재설정과 회원 정지는 그 회원의 세션을 모두 지웁니다. 정지는 그 회원의 사용하지 않은 재설정 링크도 지우며, 관리자를 정지하면 모든 회원의 사용하지 않은 재설정 링크를 지웁니다(링크를 만든 사람을 저장하지 않기 때문). 정지하면 진행 중인 자동 정리도 취소합니다. 마지막 활성 관리자는 정지할 수 없으며, 관리자 행을 모두 잠그고 확인합니다.
@@ -887,6 +887,7 @@ default-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; fo
 - **종료:** systemd가 SIGTERM을 보내고 30초까지 기다립니다. 앱은 진행 중인 요청을 10초까지 기다린 뒤 자동 정리, 파일 정리, 메일을 차례로 5초까지, 주기 확인(7.8)을 합쳐서 2초까지 기다립니다. 중단된 확인은 결과를 버립니다. 중단된 자동 정리는 다음에 시작할 때 `INTERRUPTED`가 됩니다.
 - **HTTPS:** HSTS는 Caddy가, CSP는 앱이 붙입니다. 외부 접속 여부(Q-3)에 따라 `PUBLIC_ORIGIN`과 `CADDY_TLS`를 바꿉니다. Caddy는 루트 인증서를 서버의 신뢰 저장소에 넣지 않습니다. `Caddyfile`은 Windows와 함께 씁니다.
 - **방화벽:** `ufw`가 켜져 있으면 80과 443을 허용하는 규칙을 더합니다. 꺼져 있으면 켜지 않고 방법만 알립니다. SSH 접속이 끊길 수 있기 때문입니다.
+- **HTTP(선택):** 기본은 HTTPS입니다. `install.sh http://<주소> --plain-http`로 설치하거나 `portal.env`에 `PUBLIC_ORIGIN=http://...`와 `CADDY_TLS=off`를 **함께** 적으면 암호화하지 않고 그 포트 하나만 엽니다. 하나만 있으면 스크립트와 앱이 모두 거절합니다. Caddy는 인증서와 HSTS가 없는 `deploy/ubuntu/Caddyfile.http`를 쓰고, `app.serve`는 `COOKIE_SECURE=false`로 바꿉니다. 개발 환경과 달리 `/docs`는 열지 않습니다. Windows는 지원하지 않습니다.
 - **업데이트:** `update.sh`는 내려받기, 빌드, `portal.env` 검사를 끝낸 뒤에 앱을 멈추고 바꿉니다. 그 전에 실패하면 쓰던 버전이 그대로 돕니다. 설치와 업데이트는 마지막에 HTTPS로 접속해 인증서와 응답을 확인합니다. 서비스 계정, 폴더 권한, 방화벽은 `verify.sh`가 읽어 확인하고 결과 파일을 남깁니다. `portal.env`를 고친 뒤에도 `update.sh`를 실행합니다. MariaDB의 버전은 바꾸지 않습니다.
 - **제거와 재설치:** `uninstall.sh`는 DB, 파일, 설정, 인증서를 남기고, 다시 설치하면 이어서 씁니다. 재설치는 남은 프로그램을 쓰지 않고 모두 새로 받습니다. `--delete-data`는 확인을 받은 뒤 모두 지웁니다.
 - **ModelDock:** 같은 서버에서 돈다면 `http://localhost:<포트>`로 연결합니다.
@@ -921,10 +922,10 @@ default-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; fo
 
 | 이름 | 필수 | 설명 |
 |---|:---:|---|
-| `PUBLIC_ORIGIN` | O | 예: `https://portal.example.com`. localhost가 아닌 `http` 주소는 `COOKIE_SECURE=true`이면 시작하지 않음 |
+| `PUBLIC_ORIGIN` | O | 예: `https://portal.example.com`. localhost가 아닌 `http` 주소는 `COOKIE_SECURE=true`이면 시작하지 않음. 운영에서는 `CADDY_TLS=off`와 함께만 씀 |
 | `ENCRYPTION_KEYS` | O | Fernet 키. 여러 개면 쉼표로 구분 |
 | `DB_PASSWORD` | O | MariaDB 비밀번호 |
-| `CADDY_TLS` | | 운영의 Caddy만 씀. 기본 `internal`(Caddy가 만든 인증서). 메일 주소를 쓰면 공개 인증서를 자동으로 받음 |
+| `CADDY_TLS` | | 운영에서만 씀. 기본 `internal`(Caddy가 만든 인증서). 메일 주소를 쓰면 공개 인증서를 자동으로 받음. `off`(Ubuntu)는 암호화하지 않는 HTTP |
 | `HSTS_MAX_AGE` | | 운영의 Caddy만 씀. 기본 `31536000`. `0`이면 끔 |
 | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` | | 기본 `127.0.0.1`, `3306`, `portal`, `portal`. 설치하면 포트는 `3307` |
 | `DATA_DIR` | | 기본 `/data`. 설치하면 `/opt/portal/data`. `files/`, `tmp/` 위치 |
@@ -935,7 +936,7 @@ default-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; fo
 | `BACKGROUND_CHECKS` | | 기본 `true`. `false`면 저장소 변경 확인과 웹사이트 접속 점검을 하지 않음. 개발 환경에서는 끔 |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | | 없으면 관리자 링크 방식(U-5) |
 
-운영에서는 `install.sh`가 `.env.example`로 `/opt/portal/config/portal.env`를 만들고 필수 값과 `DB_*`, `DATA_DIR`을 채웁니다. `COOKIE_SECURE`와 `FORWARDED_ALLOW_IPS`는 `app.serve`가 고정하므로 이 파일의 값은 쓰이지 않습니다.
+운영에서는 `install.sh`가 `.env.example`로 `/opt/portal/config/portal.env`를 만들고 필수 값과 `DB_*`, `DATA_DIR`을 채웁니다. `COOKIE_SECURE`와 `FORWARDED_ALLOW_IPS`는 `app.serve`가 정하므로 이 파일의 값은 쓰이지 않습니다.
 
 메일 서버 연결은 TLS가 필수입니다. 465 포트는 암묵적 TLS, 그 밖의 포트는 STARTTLS를 쓰며 인증서를 검증합니다.
 

@@ -3,4 +3,5 @@
 *.service text eol=lf
 *.timer text eol=lf
 deploy/ubuntu/tools.conf text eol=lf
+deploy/ubuntu/Caddyfile.http text eol=lf
 deploy/windows/Caddyfile text eol=lf

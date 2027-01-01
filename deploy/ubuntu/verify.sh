@@ -93,7 +93,11 @@ health() { healthy || echo "응답하지 않습니다. 로그: journalctl -u por
 security_headers() {
     local headers
     headers=$(curl "${CURL_ARGS[@]}" -D - -o /dev/null "$ORIGIN/" | tr -d '\r')
-    [[ $HSTS == 0 ]] || grep -qix "strict-transport-security: max-age=$HSTS" <<<"$headers" || echo "HSTS가 없습니다"
+    if [[ $TLS == off ]]; then
+        ! grep -i '^strict-transport-security:' <<<"$headers" || echo "http인데 HSTS가 있습니다"
+    elif [[ $HSTS != 0 ]]; then
+        grep -qix "strict-transport-security: max-age=$HSTS" <<<"$headers" || echo "HSTS가 없습니다"
+    fi
     grep -qi "^content-security-policy: default-src 'self'" <<<"$headers" || echo "CSP가 없습니다"
 }
 
@@ -261,8 +265,14 @@ if [[ $EXTERNAL_DB ]]; then
     while IFS= read -r warning; do report 사람 "이미 있는 MariaDB: $warning"; done < <(external_db_settings 주의)
 fi
 check 'DB 스키마가 설치된 앱의 마지막 버전' schema_current
-check '/api/health 200 (앱, HTTPS)' health
-check '화면에 HSTS와 CSP' security_headers
+if [[ $TLS == off ]]; then
+    check '/api/health 200 (앱, HTTP)' health
+    check '화면에 CSP가 있고 HSTS가 없음' security_headers
+    line '       주의: CADDY_TLS=off라 비밀번호, 로그인 쿠키, 토큰이 암호화되지 않고 전송됩니다.'
+else
+    check '/api/health 200 (앱, HTTPS)' health
+    check '화면에 HSTS와 CSP' security_headers
+fi
 
 line $'\n2. 전용 저권한 계정으로 실행하고 portal.env는 root와 앱만 읽는다'
 for name in "${SERVICES[@]}"; do check "$name 의 모든 프로세스가 로그인할 수 없는 전용 계정이고 특권이 없음" process_account "$name"; done
@@ -294,7 +304,7 @@ if [[ $test_restart ]]; then
     # 이미 있는 MariaDB는 다른 프로그램도 쓰므로 끝내지 않는다.
     [[ $EXTERNAL_DB ]] || check 'portal-db를 강제로 끝내면 다시 시작' kill_and_wait portal-db "$db_port"
     check 'portal-app을 강제로 끝내면 다시 시작' kill_and_wait portal-app "$app_port"
-    check 'portal-caddy를 강제로 끝내면 다시 시작' kill_and_wait portal-caddy "$HTTPS_PORT"
+    check 'portal-caddy를 강제로 끝내면 다시 시작' kill_and_wait portal-caddy "$ORIGIN_PORT"
     check 'portal-app을 멈추면 처리 중인 요청을 끝낸 뒤 정상 종료' graceful_stop
 else
     report 사람 '강제 종료 뒤 재시작과 중지: 아래 다'

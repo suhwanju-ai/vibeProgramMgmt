@@ -43,7 +43,7 @@ graph TB
 
 | 구성 요소 | 위치 | 역할 |
 |---|---|---|
-| Caddy | `deploy/windows/Caddyfile`(Ubuntu와 함께 씀) | HTTPS, 인증서, HSTS, 앱으로 전달. HTTP/1.1과 HTTP/2 |
+| Caddy | `deploy/windows/Caddyfile`(Ubuntu와 함께 씀. HTTP로 설치하면 `deploy/ubuntu/Caddyfile.http`) | HTTPS, 인증서, HSTS, 앱으로 전달. HTTP/1.1과 HTTP/2 |
 | 앱의 시작 | `backend/app/serve.py` | 설정 검사, 마이그레이션, Uvicorn 작업자 1개 실행 |
 | 라우터 11개 | `backend/app/routers/` | 엔드포인트 48개 |
 | 권한 | `backend/app/access.py` | 볼 수 있는지, 고칠 수 있는지를 한곳에서 판단 |
@@ -153,7 +153,7 @@ graph LR
 | 위협 | 대책 |
 |---|---|
 | 비공개 프로그램 노출 | 볼 수 없으면 `404`. 목록, 상세, 파일이 같은 조건을 씀 |
-| 세션 탈취 | `__Host-` 쿠키, `HttpOnly`, `Secure`. DB에는 SHA-256만 저장 |
+| 세션 탈취 | `__Host-` 쿠키, `HttpOnly`, `Secure`. DB에는 SHA-256만 저장. HTTP로 설치하면(`--plain-http`) `Secure`가 없고 쿠키가 암호화되지 않음 |
 | CSRF | `SameSite=Lax`와 `Origin` 확인 |
 | XSS | Markdown의 HTML 제거, CSP `default-src 'self'` |
 | 비밀번호 대입 | 계정과 IP별 횟수 제한, 없는 계정도 같은 시간 |
