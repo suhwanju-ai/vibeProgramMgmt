@@ -167,9 +167,16 @@ firewall() {
 }
 
 restart_policy() {
-    local found
-    found=$(unit "$1" Restart)/$(unit "$1" RestartUSec)/$(unit "$1" RestartSteps)/$(unit "$1" RestartMaxDelayUSec)/$(unit "$1" StartLimitIntervalUSec)
-    [[ $found == on-failure/5s/2/1min/0 ]] || echo "재시작 설정: $found"
+    local found wanted=on-failure/5s/0 version
+    found=$(unit "$1" Restart)/$(unit "$1" RestartUSec)
+    version=$(systemctl --version | awk 'NR == 1 { print $2 }')
+    # 재시작 간격 늘리기는 systemd 254부터 있다. 그 전에는 서비스 파일의 두 줄이 무시된다.
+    if ((version >= 254)); then
+        found+=/$(unit "$1" RestartSteps)/$(unit "$1" RestartMaxDelayUSec)
+        wanted=on-failure/5s/2/1min/0
+    fi
+    found+=/$(unit "$1" StartLimitIntervalUSec)
+    [[ $found == "$wanted" ]] || echo "재시작 설정: $found"
 }
 
 started_at_boot() {

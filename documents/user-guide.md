@@ -8,7 +8,7 @@
 
 | 항목 | Ubuntu(운영) | Windows |
 |---|---|---|
-| 운영체제 | Ubuntu Server 24.04 LTS, x86_64 | Windows Server 2019 이상, Windows 10(1809)·11 |
+| 운영체제 | Ubuntu Server 24.04 LTS 권장(20.04 이상), x86_64 | Windows Server 2019 이상, Windows 10(1809)·11 |
 | 권한 | `sudo` | 관리자 PowerShell |
 | 디스크 | 5GB와 올린 파일의 공간 | 3GB와 올린 파일의 공간 |
 | 포트 | 80, 443이 비어 있어야 함 | 같음 |
