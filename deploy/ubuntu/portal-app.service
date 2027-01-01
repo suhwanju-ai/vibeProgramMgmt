@@ -1,0 +1,49 @@
+# portal-db.service의 설명을 본다.
+[Unit]
+Description=프로그램 관리 포털 앱
+# Requires가 아니라 Wants: DB가 다시 시작해도 앱은 멈추지 않고 다시 연결한다.
+Wants=portal-db.service
+After=network.target portal-db.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+User=portal-app
+WorkingDirectory={{ROOT}}/app/backend
+Environment=PYTHONUTF8=1 PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+ExecStart={{ROOT}}/app/backend/.venv/bin/python -m app.serve {{ROOT}}/config/portal.env --port {{APP_PORT}}
+# SIGTERM을 보내고 이만큼 기다린 뒤 강제로 끝낸다. 앱은 요청 10초, 자동 정리·파일 정리·메일을 차례로 5초씩, 주기 확인을 2초 기다린다.
+KillMode=mixed
+TimeoutStopSec=30
+UMask=0077
+ReadWritePaths={{ROOT}}/data
+CapabilityBoundingSet=
+
+# 비정상으로 끝나면 5초 뒤에, 되풀이되면 간격을 1분까지 늘려 계속 다시 시작한다.
+Restart=on-failure
+RestartSec=5
+RestartSteps=2
+RestartMaxDelaySec=60
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

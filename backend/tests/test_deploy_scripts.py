@@ -24,7 +24,7 @@ from tests.conftest import BACKEND_DIR
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell 5.1이 필요하다")
 
 SCRIPTS = BACKEND_DIR.parent / "deploy" / "windows"
-README = BACKEND_DIR.parent / "README.md"
+README = SCRIPTS / "README.md"
 INSTALL_DIR_RULE = r"^[A-Za-z]:\\[A-Za-z0-9_-]+$"
 DUMP = "INSERT INTO `alembic_version` VALUES\n('0012');\n-- Dump completed on 2026-12-28\n"
 NAME = str(uuid.uuid4())

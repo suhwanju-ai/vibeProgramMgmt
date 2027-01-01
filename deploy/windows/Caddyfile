@@ -1,4 +1,4 @@
-# 값은 caddy.env에서 온다. install.ps1과 update.ps1이 portal.env를 읽어 만들므로 portal.env를 고친다.
+# Windows와 Ubuntu가 함께 쓴다. 값은 caddy.env에서 온다. 설치와 업데이트 스크립트가 portal.env를 읽어 만들므로 portal.env를 고친다.
 # CSP는 앱이 붙이므로 여기에 쓰지 않는다. 앞에 다른 프록시가 없으므로 trusted_proxies를 쓰지 않는다.
 # 클라이언트가 보낸 X-Forwarded-For는 버려진다.
 {

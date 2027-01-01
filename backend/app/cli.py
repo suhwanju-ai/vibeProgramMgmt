@@ -1,6 +1,6 @@
 """관리 명령. 실행: `python -m app.cli [--env-file <설정 파일>] create-admin`
 
-`backup-files`와 `verify-files`는 작업 스케줄러에서도 실행되므로 입력을 받지 않는다.
+`backup-files`와 `verify-files`는 예약 작업에서도 실행되므로 입력을 받지 않는다.
 """
 
 import argparse
@@ -24,7 +24,7 @@ from app.services.storage import files_dir
 from app.services.users import create_user
 
 NO_TERMINAL = "오류: 비밀번호를 숨길 수 없습니다. 터미널에서 직접 실행해 주세요."
-# 명령은 끝까지 했지만 파일이 없거나 다르다. 다른 오류(1)와 구분해 backup.ps1이 백업을 남긴다.
+# 명령은 끝까지 했지만 파일이 없거나 다르다. 다른 오류(1)와 구분해 백업 스크립트가 백업을 남긴다.
 FILE_PROBLEMS = 3
 DEV_COMMAND = "uv run --env-file ../.env python -m app.cli"
 
@@ -98,7 +98,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         except PermissionError:
             print(
                 f"오류: 설정 파일을 읽을 권한이 없습니다: {args.env_file}\n"
-                "관리자 권한으로 연 PowerShell에서 실행하세요.",
+                "관리자 권한으로 실행하세요(Ubuntu는 deploy/ubuntu/cli.sh를 sudo로).",
                 file=sys.stderr,
             )
             return 1
