@@ -171,7 +171,7 @@ CONF
     done <"$source_dir/.env.example" | write_file "$env_file" root:portal-app 640
 fi
 load_config
-check_app_config
+check_app_config app.new
 mv "$ROOT/app.new" "$ROOT/app"
 # 계정을 다시 만들었으면 남은 데이터의 주인 번호가 다를 수 있다.
 chown -Rh portal-app:portal-app "$ROOT/data"

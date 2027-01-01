@@ -14,7 +14,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss(), portalTitle],
   server: {
     // 백엔드의 PUBLIC_ORIGIN과 같아야 하므로 포트가 바뀌면 안 된다.
-    port: 5173,
+    port: 80,
     strictPort: true,
     proxy: {
       "/api/": process.env.BACKEND_URL ?? "http://127.0.0.1:8000",

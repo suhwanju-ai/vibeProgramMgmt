@@ -1,4 +1,4 @@
-﻿# 개발 환경을 준비하고 백엔드(8000)와 화면(5173)을 새 창 두 개로 띄운다. 처음 실행해도 된다.
+﻿# 개발 환경을 준비하고 백엔드(8000)와 화면(80)을 새 창 두 개로 띄운다. 처음 실행해도 된다.
 # 운영 서버 설치는 deploy\windows\install.ps1이다(루트 README.md).
 param([switch]$NoBrowser)
 $ErrorActionPreference = 'Stop'
@@ -17,7 +17,7 @@ function Invoke-Step([string]$Label, [string]$Folder, [scriptblock]$Command) {
 foreach ($tool in 'uv', 'node', 'npm') {
     if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { throw "$tool 을 찾지 못했습니다. 설치한 뒤 다시 실행하세요." }
 }
-foreach ($port in 8000, 5173) {
+foreach ($port in 8000, 80) {
     if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) {
         throw "$port 포트를 이미 쓰고 있습니다. 이전 개발 서버 창을 닫고 다시 실행하세요."
     }
@@ -29,7 +29,7 @@ if (-not (Test-Path $envFile)) {
     [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
     $key = [Convert]::ToBase64String($bytes).Replace('+', '-').Replace('/', '_')
     # 개발용 DB의 비밀번호는 deploy\dev-db.ps1에 정해져 있고 비밀이 아니다.
-    $values = @{ PUBLIC_ORIGIN = 'http://localhost:5173'; ENCRYPTION_KEYS = $key; DB_PASSWORD = 'portal-dev'; COOKIE_SECURE = 'false'; BACKGROUND_CHECKS = 'false' }
+    $values = @{ PUBLIC_ORIGIN = 'http://localhost'; ENCRYPTION_KEYS = $key; DB_PASSWORD = 'portal-dev'; COOKIE_SECURE = 'false'; BACKGROUND_CHECKS = 'false' }
     $lines = Get-Content "$root\.env.example" -Encoding UTF8 | ForEach-Object {
         $name = ($_ -split '=', 2)[0]
         if ($values.ContainsKey($name)) { "$name=$($values[$name])" } else { $_ }
@@ -54,7 +54,7 @@ Write-Host "창을 열었습니다. 백엔드 PID $($backend.Id), 화면 PID $($
 $deadline = (Get-Date).AddSeconds(60)
 while ($true) {
     try {
-        Invoke-WebRequest 'http://localhost:5173/api/health' -UseBasicParsing -TimeoutSec 5 | Out-Null
+        Invoke-WebRequest 'http://localhost/api/health' -UseBasicParsing -TimeoutSec 5 | Out-Null
         break
     }
     catch {
@@ -62,7 +62,7 @@ while ($true) {
         Start-Sleep -Seconds 1
     }
 }
-Write-Host '준비됐습니다: http://localhost:5173' -ForegroundColor Green
+Write-Host '준비됐습니다: http://localhost' -ForegroundColor Green
 Write-Host '첫 관리자(backend 폴더에서): uv run --env-file ../.env python -m app.cli create-admin'
 Write-Host '끝낼 때: 두 창을 닫고 scripts\dev\stop-dev.bat'
-if (-not $NoBrowser) { Start-Process 'http://localhost:5173' }
+if (-not $NoBrowser) { Start-Process 'http://localhost' }

@@ -24,11 +24,7 @@ require_root
 assert_portal
 lock_portal
 [[ ! -e $ROOT/$RESTORE_MARKER ]] || die "복원하다 멈춘 포털은 백업하지 않습니다. README.md의 7번을 보고 복원을 먼저 끝내세요."
-parent=$(cd "$CALLER_DIR" && realpath -ms -- "$parent")
-[[ $parent != / ]] || die "폴더를 적으세요(예: /srv/portal-backup)."
-[[ $parent/ != "$ROOT"/* ]] || die "설치 폴더 밖에 백업하세요. 포털을 지울 때 함께 지워집니다: $parent"
-# 다른 계정(앱의 서비스 계정도)이 고칠 수 있는 폴더면 가짜 백업을 넣거나 백업을 숨길 수 있다.
-assert_safe_folder "$parent"
+parent=$(backup_folder "$parent")
 
 umask 077  # 백업에는 이메일과 비밀번호 해시가 있다. root만 열 수 있게 만든다.
 mkdir -p "$parent"

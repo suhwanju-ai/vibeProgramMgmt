@@ -38,7 +38,7 @@ ensure_accounts
 set_permissions  # 편집기가 portal.env를 새로 만들어 앱이 읽지 못하게 됐을 수 있다.
 install_tool caddy >/dev/null
 build_app "$source_dir"
-check_app_config
+check_app_config app.new
 
 stopped=1
 systemctl stop portal-caddy portal-app

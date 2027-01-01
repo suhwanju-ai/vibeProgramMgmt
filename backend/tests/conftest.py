@@ -1,6 +1,7 @@
 """시험용 DB와 앱.
 
-시험은 SQLite로 대신하지 않고 MariaDB에서 실행한다. 준비: `deploy/dev-db.ps1 start`
+시험은 SQLite로 대신하지 않고 MariaDB에서 실행한다.
+준비: `deploy/dev-db.ps1 start`(Ubuntu는 `deploy/dev-db.sh start`)
 실행마다 임의 이름의 데이터베이스를 만들고 끝나면 지우므로 개발용 데이터는 건드리지 않는다.
 """
 
