@@ -92,8 +92,8 @@ frontend/
     components/      공통 컴포넌트, SafeMarkdown
   e2e/               Playwright
 deploy/
-  dev-db.ps1         개발과 시험용 MariaDB
-  ubuntu/            운영 서버. install.sh, update.sh, uninstall.sh, backup.sh, restore.sh, verify.sh, cli.sh, 서비스 설정
+  dev-db.ps1, dev-db.sh  개발과 시험용 MariaDB (Windows, Ubuntu)
+  ubuntu/            운영 서버. install.sh, update.sh, uninstall.sh, backup.sh, restore.sh, backup-timer.sh, service.sh, verify.sh, cli.sh, 서비스 설정
   windows/           install.ps1, update.ps1, uninstall.ps1, backup.ps1, restore.ps1, Caddyfile, 서비스 설정
 ```
 
@@ -947,7 +947,7 @@ Windows에서는 같은 일을 `.ps1` 스크립트가 하고, root 대신 관리
 
 - `deploy/ubuntu/backup.sh <경로>`: `<경로>/portal-날짜-시각` 폴더에 `mariadb-dump --single-transaction`으로 DB를 먼저 내려받고, `app.cli backup-files`로 `files/` 전체를 복사합니다. 삭제한 파일도 24시간 남아 있으므로, 파일 복사가 24시간 안에 끝나면 덤프에 있는 파일이 빠지지 않습니다. 서비스를 멈추지 않아도 됩니다. 이전 버전의 설치 파일도 백업마다 들어가므로 백업 디스크는 `파일 합계 × 보관하는 백업 수`만큼 준비합니다. 앱과 Alembic의 버전을 `backup.json`에 남기고, `db.sql`과 파일 목록의 SHA-256도 함께 적습니다. 백업 폴더와 그 상위 폴더는 root만 고칠 수 있어야 하며, 다른 계정이 고칠 수 있거나 링크면 멈춥니다. 끝까지 만들기 전에는 이름이 `.partial`로 끝납니다. 서버에 이미 없거나 깨진 파일이 있으면 나머지를 백업한 뒤 오류로 끝납니다.
 - `deploy/ubuntu/restore.sh <경로>`: 앱을 멈추고 빈 데이터베이스와 빈 파일 폴더에 복원합니다. 회원이나 올린 파일이 있거나, 백업이 설치된 앱보다 새 버전이거나, 백업한 뒤에 바뀐 `db.sql`이나 파일이 있으면 아무것도 바꾸지 않고 중단합니다. 세션과 재설정 링크를 비우고 끝나지 않은 자동 정리를 `INTERRUPTED`로 끝냅니다. 앱을 켜기 전에 `app.cli verify-files`가 DB의 모든 파일이 있는지와 SHA-256이 맞는지 확인합니다. SHA-256은 저장 장치의 고장과 덜 끝난 복사를 찾기 위한 것이고, 일부러 고친 백업은 막지 못합니다. 중간에 실패하면 `config/restore-unfinished`가 남고, 이 표시가 있는 동안 앱은 시작하지 않으며 `install.sh`, `update.sh`, `backup.sh`도 멈춥니다. 같은 명령을 다시 실행하면 처음부터 다시 복원합니다.
-- 두 스크립트는 `install.sh`와 `update.sh`가 `/opt/portal/app/deploy`에 복사한 것을 씁니다. root만 고칠 수 있어 root의 예약 작업(systemd timer)으로 실행해도 안전합니다. 앱의 DB 계정을 쓰므로 포털의 DB만 바꿀 수 있습니다.
+- 두 스크립트는 `install.sh`와 `update.sh`가 `/opt/portal/app/deploy`에 복사한 것을 씁니다. root만 고칠 수 있어 root의 예약 작업(systemd timer)으로 실행해도 안전합니다. 예약 작업은 `backup-timer.sh`가 만듭니다. 앱의 DB 계정을 쓰므로 포털의 DB만 바꿀 수 있습니다.
 - DB 비밀번호는 명령 인자로 넘기지 않습니다. 다른 프로세스 목록에 보일 수 있기 때문입니다.
 - `ENCRYPTION_KEYS`와 Caddy의 루트 인증서(`caddy/pki`)는 백업에 넣지 않습니다. 백업과 다른 곳에 따로 안전하게 보관해야 합니다. 루트 인증서의 개인 키가 유출되면 그 인증서를 설치한 모든 기기를 속일 수 있기 때문입니다.
 
@@ -962,7 +962,7 @@ Windows에서는 같은 일을 `.ps1` 스크립트가 하고, root 대신 관리
 | 종류 | 내용 |
 |---|---|
 | 단위 | 주소 분석, 모델 출력 읽기와 검증, 입력 줄이기, 횟수 계산(한국 시간 자정), 암호화와 키 교체 |
-| API | SQLite로 대신하지 않고 MariaDB에서 실행(`deploy/dev-db.ps1`). 설치된 버전이 운영과 다르면 배포 전에 운영 버전으로 한 번 더 실행. 보는 사람 5종(방문자, 회원, 소유자, 관리자, 정지된 소유자의 프로그램을 보는 회원)과 공개 범위 3종의 조합을 목록, 상세, 파일에서 모두 확인 |
+| API | SQLite로 대신하지 않고 MariaDB에서 실행(`deploy/dev-db.ps1`, `deploy/dev-db.sh`). 설치된 버전이 운영과 다르면 배포 전에 운영 버전으로 한 번 더 실행. 보는 사람 5종(방문자, 회원, 소유자, 관리자, 정지된 소유자의 프로그램을 보는 회원)과 공개 범위 3종의 조합을 목록, 상세, 파일에서 모두 확인 |
 | 외부 연동 | respx로 GitHub와 ModelDock을 모의해 PRD 12장의 시나리오를 모두 실행 |
 | 동시성 | 같은 회원이 자동 정리를 동시에 시작하면 하나만 성공. 동시에 올려도 용량 한도를 넘지 않음 |
 | 전체 흐름 | Playwright로 가입, 승인, 로그인, 자동 정리, 저장, 공개 범위 변경을 실행. 너비 360px과 1280px |

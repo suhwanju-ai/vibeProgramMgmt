@@ -11,7 +11,15 @@ from dotenv import dotenv_values
 
 from tests.conftest import BACKEND_DIR
 
-DEPLOY = BACKEND_DIR.parent / "deploy"
+ROOT = BACKEND_DIR.parent
+DEPLOY = ROOT / "deploy"
+SCRIPTS = [
+    path.relative_to(ROOT).as_posix()
+    for folder in ("deploy", "scripts")
+    for path in (ROOT / folder).rglob("*.sh")
+]
+LIBRARIES = {"deploy/ubuntu/common.sh", "scripts/common.sh"}  # 직접 실행하지 않는다.
+BACKUP = "ExecStart=/opt/portal/app/deploy/ubuntu/backup.sh /srv/portal-backup"
 
 
 def test_tools_have_the_same_versions_as_windows() -> None:
@@ -27,17 +35,34 @@ def test_tools_have_the_same_versions_as_windows() -> None:
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Ubuntu의 bash가 필요하다")
-@pytest.mark.parametrize(
-    "name", ["install", "update", "uninstall", "backup", "restore", "verify", "cli"]
-)
-def test_help_works_from_a_relative_path(name: str) -> None:
+@pytest.mark.parametrize("script", sorted(set(SCRIPTS) - LIBRARIES))
+def test_help_works_from_a_relative_path(script: str) -> None:
     """README는 저장소 폴더에서 상대 경로로 실행하게 한다."""
-    script = f"deploy/ubuntu/{name}.sh"
     found = subprocess.run(
         ["bash", script, "--help"], cwd=DEPLOY.parent, capture_output=True, text=True, check=True
     )
-    assert f"{script} " in found.stdout
+    assert script in found.stdout
     assert not found.stderr
+
+
+def test_scripts_are_executable_and_use_lf_in_git() -> None:
+    """Windows에서 더한 파일은 실행 비트가 없고, CRLF면 Ubuntu에서 실행되지 않는다."""
+    listed = subprocess.run(
+        ["git", "ls-files", "-s", "--eol", "--", "*.sh", "*.service", "*.timer"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    if listed.returncode:
+        pytest.skip("git 저장소가 아니다")
+    files = {}
+    for line in listed.stdout.splitlines():
+        entry, eol, path = line.split("\t")
+        files[path] = (entry.split()[0], eol.startswith("i/lf"))
+    assert set(SCRIPTS) <= set(files)
+    for path, (mode, lf) in files.items():
+        executable = path.endswith(".sh") and path not in LIBRARIES
+        assert (mode, lf) == ("100755" if executable else "100644", True), path
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Ubuntu의 bash가 필요하다")
@@ -55,3 +80,59 @@ def test_scripts_read_portal_env_like_the_app(tmp_path: Path) -> None:
             ["bash", "-c", script, "-", str(path), name], capture_output=True, text=True, check=True
         )
         assert found.stdout == (expected.get(name) or ""), name
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Ubuntu의 bash가 필요하다")
+@pytest.mark.parametrize(
+    ("commands", "unedited"),
+    [
+        (f"{BACKUP} --keep-days 14 --dir /opt/portal", True),
+        (f"{BACKUP} --keep-days 14", True),  # 이전 README
+        (BACKUP, True),
+        (
+            f"{BACKUP} --keep-days 14\nExecStart=/usr/bin/rsync -a /srv/portal-backup/ nas:/b/",
+            False,
+        ),
+        (f"ExecStart=/usr/bin/true\n{BACKUP} --keep-days 14", False),
+        (f"{BACKUP}\n{BACKUP}", False),
+        (f"{BACKUP} --keep-days 14\nExecStartPost=/usr/bin/true", False),
+        (f"{BACKUP} --keep-days 14\n ExecStart=/usr/bin/true", False),
+        (f"{BACKUP} --keep-days 14 ; /usr/bin/true", False),
+        (f"{BACKUP} \\\n  --keep-days 14", False),
+        (BACKUP.replace("=", "=/usr/bin/nice ", 1), False),
+        (BACKUP.replace("=", "=-", 1), False),
+        ("ExecStart=/usr/local/bin/my-backup", False),
+        ("", False),
+    ],
+)
+def test_hand_edited_backup_unit_is_not_overwritten(
+    tmp_path: Path, commands: str, unedited: bool
+) -> None:
+    """backup-timer.sh enable은 경로와 날수만 다른 단위만 바꾼다."""
+    unit = (DEPLOY / "ubuntu" / "portal-backup.service").read_text(encoding="utf-8").rstrip()
+    path = tmp_path / "portal-backup.service"
+    path.write_text(
+        re.sub("^ExecStart=.*$", lambda _: commands, unit, flags=re.M), encoding="utf-8"
+    )
+    script = f'source "{DEPLOY}/ubuntu/common.sh"; backup_unit_unedited "$1" "$2"'
+    found = subprocess.run(
+        ["bash", "-c", script, "-", str(path), unit], capture_output=True, text=True
+    )
+    assert (found.returncode, found.stderr) == (0 if unedited else 1, "")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Ubuntu의 bash가 필요하다")
+@pytest.mark.parametrize(
+    ("setup", "message"),
+    [
+        ("CALLER_DIR=/nonexistent/gone", "지금 있는 폴더를 열 수 없습니다"),
+        ("CALLER_DIR=", "지금 있는 폴더를 열 수 없습니다"),
+        ("findmnt() { return 1; }", "드라이브의 종류를 확인하지 못했습니다"),
+    ],
+)
+def test_backup_folder_stops_when_it_cannot_check(setup: str, message: str) -> None:
+    """$(...) 안에서는 set -e가 꺼져 있다. 끝없이 돌거나 검사를 건너뛰지 않는다."""
+    script = f'source "{DEPLOY}/ubuntu/common.sh"; {setup}; x=$(backup_folder b); echo "$x"'
+    found = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=10)
+    assert (found.returncode, found.stdout) == (1, "")
+    assert f"오류: {message}" in found.stderr

@@ -1,0 +1,7 @@
+[Unit]
+Description=프로그램 관리 포털 백업
+After=portal-db.service
+
+[Service]
+Type=oneshot
+ExecStart={{ROOT}}/app/deploy/ubuntu/backup.sh {{FOLDER}} --keep-days {{KEEP_DAYS}} --dir {{ROOT}}

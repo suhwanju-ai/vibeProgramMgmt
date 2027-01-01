@@ -1,0 +1,9 @@
+[Unit]
+Description=매일 새벽 3시에 포털 백업
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

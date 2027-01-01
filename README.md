@@ -41,10 +41,10 @@ Python, Node.js, MariaDB, Caddy는 설치 스크립트가 받는다. 서버에 �
    | `--dir /srv/portal` | 다른 디스크. `/home`과 `/tmp` 아래는 안 된다. 아래의 '다른 폴더에 설치했으면'을 본다 |
    | `--db-port 3308`, `--app-port 8001` | 3307이나 8000을 다른 프로그램이 쓸 때 |
 
-   **다른 폴더에 설치했으면** 이 문서의 모든 명령에서 두 가지를 바꾼다. 5번의 예약 백업 설정도 같다.
+   **다른 폴더에 설치했으면** 이 문서의 모든 명령에서 두 가지를 바꾼다.
 
    - `/opt/portal`을 설치한 폴더로 바꾼다.
-   - `.sh` 스크립트에는 모두 `--dir 설치한폴더`를 붙인다. 빠뜨리면 `/opt/portal`을 찾다가 멈춘다. 예: `sudo /srv/portal/app/deploy/ubuntu/cli.sh create-admin --dir /srv/portal`
+   - `.sh` 스크립트에는 모두 `--dir 설치한폴더`를 붙인다. 빠뜨리면 `/opt/portal`을 찾다가 멈춘다. `backup-timer.sh`의 `disable`과 `status`, `service.sh logs`에는 없어도 된다. 예: `sudo /srv/portal/app/deploy/ubuntu/cli.sh create-admin --dir /srv/portal`
 
    실패하면 마지막에 할 일이 나온다. 공개 인증서를 받지 못해 끝에서만 실패했으면 서비스는 이미 돌고 있다. DNS와 방화벽을 고친 뒤 `update.sh`를 실행한다.
 
@@ -144,41 +144,29 @@ sudo /opt/portal/app/deploy/ubuntu/backup.sh /srv/portal-backup
 
 ### 매일 자동으로 백업하기
 
-매일 새벽 3시에 백업하고, 성공했을 때만 14일이 지난 백업을 지우는 예다. 최근 3개는 날짜와 관계없이 남긴다. 한 번에 붙여 넣는다. 다른 폴더에 설치했으면 먼저 `ExecStart` 줄의 `/opt/portal`을 그 폴더로 바꾸고 줄 끝에 `--dir 설치한폴더`를 붙인다.
+매일 새벽 3시에 백업하고, 성공했을 때만 14일이 지난 백업을 지운다. 최근 3개는 날짜와 관계없이 남긴다.
 
 ```bash
-sudo tee /etc/systemd/system/portal-backup.service >/dev/null <<'EOF'
-[Unit]
-Description=프로그램 관리 포털 백업
-After=portal-db.service
-
-[Service]
-Type=oneshot
-ExecStart=/opt/portal/app/deploy/ubuntu/backup.sh /srv/portal-backup --keep-days 14
-EOF
-sudo tee /etc/systemd/system/portal-backup.timer >/dev/null <<'EOF'
-[Unit]
-Description=매일 새벽 3시에 포털 백업
-
-[Timer]
-OnCalendar=*-*-* 03:00:00
-Persistent=true
-
-[Install]
-WantedBy=timers.target
-EOF
-sudo systemctl daemon-reload
-sudo systemctl enable --now portal-backup.timer
+sudo /opt/portal/app/deploy/ubuntu/backup-timer.sh enable /srv/portal-backup --keep-days 14
 ```
 
-한 번 실행해 새 폴더가 생기는지 보고, 가끔 결과를 확인한다. 시각은 서버의 시간대(`timedatectl`)를 따른다. `failed`가 보이면 실패한 것이므로 기록에서 오류를 본다.
+한 번 실행해 새 폴더가 생기는지 본다.
 
 ```bash
 sudo systemctl start portal-backup.service
-systemctl status portal-backup.service --no-pager
-sudo journalctl -u portal-backup -n 50 --no-pager
 sudo ls /srv/portal-backup
 ```
+
+가끔 상태를 확인한다. 다음 실행 시각과 마지막 결과가 나오고, 실패했으면 오류도 나온다.
+
+```bash
+sudo /opt/portal/app/deploy/ubuntu/backup-timer.sh status
+```
+
+- 백업할 폴더나 날수를 바꾸려면 `enable`을 다시 실행한다. 이 문서의 이전 명령으로 만든 예약 백업에도 쓸 수 있다.
+- 끄려면 `backup-timer.sh disable`을 실행한다. 설정과 이미 만든 백업은 남는다.
+- 시각은 서버의 시간대(`timedatectl`)를 따른다. 바꾸려면 `/etc/systemd/system/portal-backup.timer`의 `OnCalendar`를 고치고 `enable`을 다시 실행한다.
+- 백업한 뒤 다른 장비로 복사하는 명령 등은 `sudo systemctl edit portal-backup.service`로 더한다. `portal-backup.service` 파일을 직접 고치면 `enable`이 바꾸지 않고 멈춘다.
 
 ## 6. 업데이트와 설정 변경
 
@@ -283,8 +271,17 @@ sudo groupdel portal-services
 
 ### 상태와 로그
 
-- `https://portal.example.com/api/health`가 200이면 앱, DB, 파일 폴더가 정상이다. 서비스는 `systemctl status 'portal-*'`로 본다.
-- 로그는 `sudo journalctl -u portal-app`으로 본다(`portal-caddy`, `portal-db`도 같다). 이어서 보려면 `-f`, 오늘 것만 보려면 `--since today`를 붙인다. 오래된 로그는 systemd가 지운다(기본으로 디스크의 10%, 최대 4GB까지 쓴다).
+- `https://portal.example.com/api/health`가 200이면 앱, DB, 파일 폴더가 정상이다. 서비스 셋은 `service.sh`로 함께 다룬다.
+
+  ```bash
+  sudo /opt/portal/app/deploy/ubuntu/service.sh status
+  sudo /opt/portal/app/deploy/ubuntu/service.sh restart   # start, stop도 같다
+  sudo /opt/portal/app/deploy/ubuntu/service.sh logs app --lines 200
+  ```
+
+- `start`는 DB, 앱, Caddy 순서로 켜고 접속되는지 확인한다. `stop`은 반대 순서이고, 서버를 다시 켜면 서비스도 다시 켜진다. 백업, 업데이트, 복원 중에는 켜거나 끄지 않는다. 복원하다 멈춘 포털은 켜지 않는다.
+- `restart`는 `portal.env`에 틀린 값이 있으면 멈추지 않고 그대로 둔다. 주소와 HTTPS 설정은 `update.sh`로만 적용되며(6번), 바꾸고 적용하지 않았으면 `start`와 `restart`가 알리고 멈춘다.
+- `logs` 뒤에는 `db`, `app`, `caddy`를 쓸 수 있고, 없으면 셋을 함께 보여 준다. 이어서 보려면 `--follow`를 붙인다. 오늘 것만 보려면 `sudo journalctl -u portal-app --since today`를 쓴다. 오래된 로그는 systemd가 지운다(기본으로 디스크의 10%, 최대 4GB까지 쓴다).
 - 앱 로그에 `site checks look offline`이 이어지면 서버가 인터넷에 연결되지 않아 웹사이트 점검의 결과를 버리고 있는 것이다. DNS와 외부로 나가는 방화벽을 확인한다.
 
 ### 디스크 공간과 동시 올리기

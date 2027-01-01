@@ -2,18 +2,18 @@
 
 개발용 안내다. 서버의 설치, 업데이트, 백업, 복원, 암호화 키 교체는 [루트 README](../README.md)(Ubuntu)와 [Windows README](../deploy/windows/README.md)를 본다.
 
-[uv](https://docs.astral.sh/uv/)와 Windows용 MariaDB 프로그램이 필요하다. 명령은 `backend/`에서 실행한다.
+[uv](https://docs.astral.sh/uv/)가 필요하고, Windows에서는 MariaDB 프로그램도 필요하다. 명령은 `backend/`에서 실행한다. 아래의 준비와 실행을 한 번에 하는 스크립트는 [scripts/README.md](../scripts/README.md)에 있다.
 
 ## 준비
 
 ```bash
 uv sync
-powershell -ExecutionPolicy Bypass -File ../deploy/dev-db.ps1 start
+powershell -ExecutionPolicy Bypass -File ../deploy/dev-db.ps1 start   # Ubuntu: ../deploy/dev-db.sh start
 cp ../.env.example ../.env   # 안의 설명대로 개발용 값을 채운다
 mkdir ../data                # DATA_DIR
 ```
 
-`dev-db.ps1`은 설치된 MariaDB의 프로그램 파일만 빌려 `127.0.0.1:3399`에 개발용 서버를 따로 띄운다. 관리자 권한이 필요 없고, 이미 돌고 있는 MariaDB 서비스와 그 데이터는 건드리지 않는다. 데이터는 저장소의 `.dev-db/`에 있다. `stop`은 멈추고 `delete`는 데이터까지 지운다. 컴퓨터를 다시 켜면 `start`를 다시 실행한다. 프로그램 폴더가 `C:\Program Files\MariaDB 12.1`이 아니면 `-MariaDbDir`로 준다.
+`dev-db.ps1`은 설치된 MariaDB의 프로그램 파일만 빌려 `127.0.0.1:3399`에 개발용 서버를 따로 띄운다. 관리자 권한이 필요 없고, 이미 돌고 있는 MariaDB 서비스와 그 데이터는 건드리지 않는다. 데이터는 저장소의 `.dev-db/`에 있다. `stop`은 멈추고 `delete`는 데이터까지 지운다. 컴퓨터를 다시 켜면 `start`를 다시 실행한다. 프로그램 폴더가 `C:\Program Files\MariaDB 12.1`이 아니면 `-MariaDbDir`로 준다. Ubuntu의 `dev-db.sh`도 같지만, 설치된 프로그램을 빌리지 않고 운영과 같은 버전을 받아 쓴다.
 
 ## 실행
 

@@ -17,7 +17,7 @@ GROUP=portal-services  # 세 계정만 들어 있는 그룹. 설치 폴더를 �
 UNITS=/etc/systemd/system
 MARKER=.portal  # install.sh가 만든 폴더라는 표시
 RESTORE_MARKER=config/restore-unfinished  # 있으면 복원하다 멈춘 것이라 DB와 파일이 온전하지 않다. app/serve.py도 보고 시작하지 않는다.
-BACKUP_TIMER=portal-backup.timer  # README.md의 5번에서 만드는 예약 백업
+BACKUP_TIMER=portal-backup.timer  # backup-timer.sh가 만드는 예약 백업
 UFW_PROFILE=ProgramPortal
 
 # 설치 폴더 아래의 주인과 권한. set_permissions가 정하고 verify.sh가 확인한다.
@@ -66,7 +66,7 @@ assert_safe_folder() {
             [[ -d $folder ]] || die "폴더가 아닙니다: $folder"
             if [[ ! $checked ]]; then
                 checked=1
-                type=$(findmnt -no FSTYPE -T "$folder")
+                type=$(findmnt -no FSTYPE -T "$folder") || die "드라이브의 종류를 확인하지 못했습니다: $folder"
                 [[ ! $type =~ ^(vfat|msdos|exfat|ntfs.*|fuse.*|cifs|smb.*|nfs.*|9p)$ ]] || die "폴더 권한을 믿을 수 없는 드라이브나 네트워크 경로입니다($type): $folder"
             fi
             [[ $(stat -c %u "$folder") == 0 ]] || die "폴더의 주인이 root가 아닙니다. 쓰지 않습니다: $folder"
@@ -80,6 +80,37 @@ assert_safe_folder() {
 assert_portal() {
     [[ -f $ROOT/$MARKER ]] || die "포털이 설치된 폴더가 아닙니다: $ROOT"
     assert_safe_folder "$ROOT"
+}
+
+assert_installed() {
+    # 서비스는 하나뿐이다. 옮겨 둔 이전 폴더를 잘못 적었을 때 쓰고 있는 포털을 바꾸지 않게 한다.
+    local name
+    services_exist || die "설치된 서비스가 없습니다. install.sh를 먼저 실행하세요."
+    for name in "${SERVICES[@]}"; do
+        grep -qF "=$ROOT/" "$UNITS/$name.service" || die "지금 설치된 포털은 $ROOT 가 아닙니다. 아무것도 바꾸지 않았습니다."
+    done
+}
+
+backup_folder() {
+    # 백업할 폴더의 전체 경로를 출력한다. 쓸 수 없는 폴더면 멈춘다. 아직 없어도 된다.
+    # 다른 계정(앱의 서비스 계정도)이 고칠 수 있는 폴더면 가짜 백업을 넣거나 백업을 숨길 수 있다.
+    local folder
+    # $(...) 안에서 불리면 set -e가 꺼져 있으므로 실패를 직접 확인한다. 실행한 폴더가 그사이 지워졌을 수 있다.
+    folder=$([[ $CALLER_DIR == /* ]] && cd "$CALLER_DIR" && realpath -ms -- "$1") ||
+        die "지금 있는 폴더를 열 수 없습니다. 다른 폴더로 옮긴 뒤 다시 실행하세요: $CALLER_DIR"
+    [[ $folder != / ]] || die "폴더를 적으세요(예: /srv/portal-backup)."
+    [[ $folder/ != "$ROOT"/* ]] || die "설치 폴더 밖에 백업하세요. 포털을 지울 때 함께 지워집니다: $folder"
+    assert_safe_folder "$folder"
+    printf '%s' "$folder"
+}
+
+backup_unit_unedited() {
+    # backup_unit_unedited 단위파일 새내용. 경로와 날수 말고는 직접 고친 것이 없는가.
+    # ExecStart는 여러 줄을 쓸 수 있으므로 backup.sh를 실행하는 한 줄뿐인지 본다. --dir은 이전 README의 줄에 없다.
+    local commands root='(/[A-Za-z0-9._-]+)+' folder="/[^[:space:]\"'\\%\$;]*"
+    commands=$(grep '^ExecStart=' "$1") || return 1
+    [[ $commands =~ ^ExecStart=$root/app/deploy/ubuntu/backup\.sh\ $folder(\ --keep-days\ [0-9]+)?(\ --dir\ $root)?$ ]] || return 1
+    diff -q <(grep -v '^ExecStart=' <<<"$2") <(grep -v '^ExecStart=' "$1") >/dev/null
 }
 
 lock_portal() {
@@ -240,9 +271,9 @@ lock_programs() {
 }
 
 check_app_config() {
-    # 새 앱(app.new)이 portal.env를 받아들이는지 앱의 계정으로 본다. DB에는 접속하지 않는다.
-    (cd "$ROOT/app.new/backend" && runuser -u portal-app -- env PYTHONUTF8=1 PYTHONDONTWRITEBYTECODE=1 \
-        .venv/bin/python -m app.serve "$ROOT/config/portal.env" --check) || die "새 앱이 설정을 받아들이지 않습니다: $ROOT/config/portal.env"
+    # check_app_config app.new|app. 그 앱이 portal.env를 받아들이는지 앱의 계정으로 본다. DB에는 접속하지 않는다.
+    (cd "$ROOT/$1/backend" && runuser -u portal-app -- env PYTHONUTF8=1 PYTHONDONTWRITEBYTECODE=1 \
+        .venv/bin/python -m app.serve "$ROOT/config/portal.env" --check) || die "앱이 설정을 받아들이지 않습니다: $ROOT/config/portal.env"
 }
 
 # --- 서비스 ---
