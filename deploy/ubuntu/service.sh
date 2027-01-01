@@ -5,7 +5,7 @@
 # status: 하나라도 꺼져 있거나 응답하지 않으면 1로 끝난다.
 # start: DB, 앱, Caddy 순서로 켜고 접속되는지 확인한다. stop은 반대 순서이며 처리 중인 요청을 끝낸다.
 #   stop은 서버를 다시 켜면 풀린다. 백업, 업데이트, 복원 중에는 켜거나 끄지 않는다.
-# start와 restart는 portal.env가 맞는지 먼저 확인한다. 주소와 HTTPS 설정(PUBLIC_ORIGIN, CADDY_TLS, HSTS_MAX_AGE)은
+# start와 restart는 portal.env가 맞는지 먼저 확인한다. 주소와 HTTPS 설정(PUBLIC_ORIGIN, CADDY_TLS, CADDY_HTTP, HSTS_MAX_AGE)은
 #   update.sh로 적용하며, 아직 적용하지 않은 것이 있으면 아무것도 바꾸지 않고 멈춘다.
 # logs: 이름이 없으면 셋을 함께 보여 준다. --follow는 Ctrl+C를 누를 때까지 이어서 보여 준다.
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
@@ -84,7 +84,8 @@ prepare() {
     load_config
     # Caddy는 caddy.env의 값을 쓴다. 다르면 앱과 Caddy의 주소가 어긋난다.
     local file=$ROOT/config/caddy.env
-    [[ $(env_value "$file" PUBLIC_ORIGIN) == "$ORIGIN" && $(env_value "$file" CADDY_TLS) == "$TLS" && $(env_value "$file" HSTS_MAX_AGE) == "$HSTS" ]] ||
+    [[ $(env_value "$file" PUBLIC_ORIGIN) == "$ORIGIN" && $(env_value "$file" CADDY_TLS) == "$TLS" && $(env_value "$file" HSTS_MAX_AGE) == "$HSTS" &&
+        $(env_value "$file" CADDY_AUTO_HTTPS) == "$AUTO_HTTPS" ]] ||
         die "주소나 HTTPS 설정이 바뀌었습니다. 쓰고 있는 버전의 저장소 폴더에서 update.sh를 실행해 적용하세요(README.md의 6번)."
     set_permissions  # 편집기가 portal.env를 새로 만들어 앱이 읽지 못하게 됐을 수 있다.
     check_app_config app
