@@ -12,7 +12,7 @@
 - 빈 디스크 공간 3GB와 올린 파일이 쓸 공간. 백업할 곳은 따로 필요하다(5번).
 - 이 저장소를 읽을 수 있는 GitHub 계정. 비공개 저장소라 권한이 없으면 받을 수 없다.
 - 80과 443 포트가 비어 있어야 한다. IIS가 있으면 끈다.
-- 서버에서 `https://api.github.com`으로 나갈 수 있어야 한다. 자동 정리와 하루 한 번의 저장소 변경 확인이 쓴다. 나갈 수 없는 서버이면 설치한 뒤 `portal.env`에 `BACKGROUND_CHECKS=false`를 넣어 변경 확인을 끈다. 이 값은 아래의 접속 점검도 함께 끈다.
+- 서버에서 `https://api.github.com`으로 나갈 수 있어야 한다. 자동 정리와 하루 한 번의 저장소 변경 확인이 쓴다. 포털은 프록시 설정을 쓰지 않으므로 바로 연결돼야 한다. 나갈 수 없는 서버이면 설치한 뒤 `portal.env`에 `BACKGROUND_CHECKS=false`를 넣어 변경 확인을 끈다. 이 값은 아래의 접속 점검도 함께 끈다.
 - 서버가 '운영 중'인 웹사이트의 주소를 10분마다 점검한다. DNS와, 외부로 나가는 80, 443, 등록한 사이트의 포트가 막혀 있으면 사이트가 모두 장애로 보일 수 있다.
 - **서버에 일반 사용자 계정을 두지 않는다.** 서버에 로그인할 수 있는 사람은 앱이 멈춘 사이에 그 포트를 가로챌 수 있다.
 - 포털의 주소를 정하고, 접속할 모든 기기에서 그 이름이 서버의 IP로 연결되게 한다(사내 DNS나 각 기기의 `hosts` 파일). 이름은 포털에만 쓴다. 브라우저가 이 이름을 https로만 열기 때문이다.
@@ -61,6 +61,14 @@ Python, Node.js, MariaDB, Caddy는 설치 스크립트가 받는다. 서버에 �
    | `portal-ca` 폴더 | 새 루트 인증서를 모든 기기에 설치할 때까지 접속할 수 없다 |
 
    둘 다 비밀이다. `portal-ca`의 `root.key`를 가진 사람은 포털을 쓰는 기기를 속일 수 있다. `portal.env`를 고치면 다시 복사한다.
+
+4. 설치를 확인한다. 서비스, 계정, 폴더 권한, 방화벽을 읽기만 하고, 결과와 사람이 할 일(다른 기기에서 접속, 재부팅)을 `$HOME`의 `portal-verify-날짜-시각.txt`에 남긴다. 비밀 값은 넣지 않는다.
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File C:\Portal\app\deploy\windows\verify.ps1
+   ```
+
+   쓰는 사람이 없을 때 `-TestRestart`를 붙이면 서비스를 하나씩 강제로 끝내 다시 시작하는지도 본다. 포털이 1~2분쯤 끊긴다.
 
 ## 3. 첫 관리자
 
@@ -240,7 +248,7 @@ powershell -ExecutionPolicy Bypass -File deploy\windows\uninstall.ps1
 ### 상태와 로그
 
 - `https://portal.example.com/api/health`가 200이면 앱, DB, 파일 폴더가 정상이다. 서비스는 `Get-Service Portal*`로 본다.
-- 로그는 `C:\Portal\logs`의 `app`, `caddy`, `db`에 있다.
+- 로그는 `C:\Portal\logs`의 `app`, `caddy`, `db`에 있다. 앱 로그에 `site checks look offline`이 이어지면 서버가 인터넷에 연결되지 않아 웹사이트 점검의 결과를 버리고 있는 것이다. DNS와 외부로 나가는 방화벽을 확인한다.
 
 ### 디스크 공간과 동시 올리기
 
