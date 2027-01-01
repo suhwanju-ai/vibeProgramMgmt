@@ -45,7 +45,14 @@ check() {
 # --- 읽기 ---
 
 unit() { systemctl show -p "$2" --value "$1"; }
-pids() { cat "/sys/fs/cgroup$(unit "$1" ControlGroup)/cgroup.procs"; }
+CGROUP=/sys/fs/cgroup
+[[ -f $CGROUP/cgroup.controllers ]] || CGROUP+=/systemd  # Ubuntu 20.04의 기본(cgroup v1, 섞인 방식)
+
+pids() {
+    local group
+    group=$(unit "$1" ControlGroup)
+    [[ ! $group ]] || cat "$CGROUP$group/cgroup.procs"  # 실행 중이 아니면 비어 있다.
+}
 
 listening() {
     # 서비스가 듣는 TCP 주소:포트
