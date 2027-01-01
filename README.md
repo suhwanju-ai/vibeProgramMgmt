@@ -1,6 +1,6 @@
 # 프로그램 관리 포털
 
-사내 프로그램을 등록하고 찾고 내려받는 웹 포털이다. 이 문서는 운영 서버(Ubuntu)에 설치하고 운영하는 방법이다. Windows에 설치하려면 [deploy/windows/README.md](deploy/windows/README.md), 개발은 [backend/README.md](backend/README.md), 설계는 [TRD.md](TRD.md)를 본다.
+사내 프로그램을 등록하고 찾고 내려받는 웹 포털이다. 이 문서는 운영 서버(Ubuntu)에 설치하고 운영하는 방법이다. Windows에 설치하려면 [deploy/windows/README.md](deploy/windows/README.md), 개발은 [10번](#10-개발), 설계는 [TRD.md](TRD.md)를 본다.
 
 `portal.example.com`, `/srv/portal-backup`, `/media/usb`는 실제 값으로 바꾼다. `--dir`로 다른 폴더에 설치했으면 `/opt/portal`도 바꾼다(2번). `deploy/ubuntu/...`로 시작하는 명령은 **설치나 마지막 업데이트에 쓴 저장소 폴더**(예: `~/portal-source`)에서, `/opt/portal/...`로 시작하는 명령은 어디서나 실행한다.
 
@@ -320,3 +320,23 @@ sudo sh -c 'exec /opt/portal/tools/mariadb-*/bin/mariadb --no-defaults --protoco
 ### 프로그램 버전
 
 받는 프로그램의 버전은 `deploy/ubuntu/tools.conf`에 있고 `update.sh`가 적용한다. MariaDB만 예외다. 올리려면 백업한 뒤 새 버전이 적힌 저장소로 7번을 한다.
+
+## 10. 개발
+
+개발하는 컴퓨터에서 저장소의 루트에서 실행한다. 운영 서버에서는 쓰지 않는다. 관리자 권한 없이 실행한다.
+
+| 하는 일 | Windows | Ubuntu |
+|---|---|---|
+| 개발 서버 시작 (DB, 백엔드 8000, 화면 80) | `scripts\dev\start-dev.bat` | `scripts/dev/start-dev.sh` |
+| 개발용 DB 중지 | `scripts\dev\stop-dev.bat` | `scripts/dev/stop-dev.sh` |
+| 화면 빌드 | `scripts\build\build.bat` | `scripts/build/build.sh` |
+| 전체 검사 (`-E2E`, `--e2e`는 화면 시험까지) | `scripts\build\check.bat` | `scripts/build/check.sh` |
+
+시작하면 `http://localhost`로 접속한다.
+
+- **80 포트가 비어 있어야 한다.** 이 컴퓨터에 포털을 설치해 두었으면 그 Caddy가 80을 쓰므로 먼저 끈다(Windows: `Stop-Service PortalCaddy`, Ubuntu: `sudo /opt/portal/app/deploy/ubuntu/service.sh stop`).
+- Ubuntu의 일반 계정은 80을 열 수 없다. 한 번 `sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80`을 실행한다(재부팅하면 원래대로 돌아간다).
+- `.env`가 없으면 처음 시작할 때 만든다. 전에 만든 `.env`에 `PUBLIC_ORIGIN=http://localhost:5173`이 있으면 `http://localhost`로 고친다. 고치지 않으면 로그인할 수 없다.
+- 첫 관리자는 `backend` 폴더에서 `uv run --env-file ../.env python -m app.cli create-admin`으로 만든다.
+
+필요한 프로그램과 자세한 설명은 [scripts/README.md](scripts/README.md)와 [backend/README.md](backend/README.md)에 있다.
