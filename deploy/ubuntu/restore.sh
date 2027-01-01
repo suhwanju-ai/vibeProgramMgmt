@@ -31,8 +31,7 @@ lock_portal
 services_exist || die "설치된 서비스가 없습니다. install.sh를 먼저 실행하세요."
 app_port=$(<"$ROOT/config/app-port.txt")
 load_config
-database_name=$(env_value "$ROOT/config/portal.env" DB_NAME)
-[[ $database_name =~ ^[A-Za-z0-9_]+$ ]] || die "DB_NAME을 쓸 수 없습니다: $database_name"
+database_name=$(database_name)
 
 backup=$(cd "$CALLER_DIR" && realpath -m -- "$backup")
 [[ -d $backup ]] || die "백업 폴더가 없습니다: $backup"
@@ -80,7 +79,7 @@ portal_empty() {
     # 누가 서비스 설정을 바꿨으면 표시를 믿지 않고 확인한다.
     local tables users=0 stored
     if [[ -e $ROOT/$RESTORE_MARKER ]] && ! systemctl is-enabled -q portal-app; then return 0; fi
-    tables=$(database mariadb -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '$database_name'") || die "DB에 접속하지 못했습니다."
+    tables=$(count_tables "$database_name") || die "DB에 접속하지 못했습니다."
     if ((tables)); then users=$(database mariadb -N -B -e 'SELECT COUNT(*) FROM users' "$database_name") || die "회원을 확인하지 못했습니다."; fi
     stored=$(find "$ROOT/data" -mindepth 2 -path "$ROOT/data/files/*" -print -quit) || die "올린 파일을 확인하지 못했습니다."
     ((users == 0)) && [[ ! $stored ]]
@@ -88,12 +87,12 @@ portal_empty() {
 not_empty="비어 있지 않은 포털입니다. 회원이나 올린 파일이 있어 아무것도 바꾸지 않았습니다. 새로 설치한 포털에 복원하세요(README.md의 7번): $ROOT"
 
 check_backup
-systemctl start portal-db
+start_database
 portal_empty || die "$not_empty"
 if [[ -e $ROOT/$RESTORE_MARKER ]]; then
     hint='복원하지 못했습니다. 포털은 꺼져 있습니다. 원인을 고친 뒤 같은 명령을 다시 실행하세요.'
 else
-    hint='복원을 시작하지 않아 데이터는 그대로지만 포털이 꺼져 있을 수 있습니다. 원인을 고친 뒤 같은 명령을 다시 실행하세요. 복원하지 않고 켜려면: sudo systemctl start portal-db portal-app portal-caddy'
+    hint='복원을 시작하지 않아 데이터는 그대로지만 포털이 꺼져 있을 수 있습니다. 원인을 고친 뒤 같은 명령을 다시 실행하세요. 복원하지 않고 켜려면: sudo systemctl start '"${SERVICES[*]}"
 fi
 systemctl stop portal-caddy portal-app
 if ! portal_empty; then  # 확인하고 멈추는 사이에 가입했을 수 있다.
@@ -109,8 +108,7 @@ say "$backup" >"$ROOT/$RESTORE_MARKER"
 
 say "복원하는 중: $backup (앱 $(info app))"
 # 백업에 있는 것만 남게 DB를 비우고 다시 만든다.
-empty_sql="DROP DATABASE IF EXISTS $database_name; CREATE DATABASE $database_name CHARACTER SET utf8mb4 COLLATE utf8mb4_uca1400_as_ci"
-database mariadb -e "$empty_sql"
+empty_database "$database_name"
 # binary-mode: 파일에 섞인 mariadb 명령(\! 등)을 실행하지 않는다. local-infile: 이 서버의 다른 파일을 읽지 않는다.
 if ! output=$(database mariadb --binary-mode --local-infile=0 "$database_name" <"$backup/db.sql" 2>&1); then
     # 실패한 문장과 오류에는 이메일이나 비밀번호 해시가 있을 수 있어 오류 번호와 줄만 보여 준다.
@@ -142,6 +140,6 @@ systemctl enable -q portal-app
 systemctl start portal-app  # 이전 버전의 백업이면 이때 마이그레이션한다.
 wait_app "$app_port"
 systemctl start portal-caddy
-wait_https
+wait_caddy
 say "복원했습니다: $ORIGIN. 모든 사용자가 다시 로그인해야 합니다."
 say "ENCRYPTION_KEYS가 백업한 서버와 다르면 저장된 GitHub 토큰과 ModelDock 키를 읽지 못합니다(README.md)."

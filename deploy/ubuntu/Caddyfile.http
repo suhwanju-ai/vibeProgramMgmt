@@ -1,0 +1,15 @@
+# CADDY_TLS=off(install.sh --plain-http)일 때만 쓴다. 암호화하지 않으며 PUBLIC_ORIGIN의 포트 하나만 연다.
+# 인증서와 HSTS가 없는 것 말고는 deploy/windows/Caddyfile과 같다. 값은 caddy.env에서 온다.
+{
+	# 이 서버에 로그인한 다른 사용자가 설정을 바꾸지 못하게 한다. 설정을 고치면 서비스를 다시 시작한다.
+	admin off
+	persist_config off
+	storage file_system "{$CADDY_STORAGE}"
+	servers {
+		protocols h1
+	}
+}
+
+{$PUBLIC_ORIGIN} {
+	reverse_proxy 127.0.0.1:{$APP_PORT}
+}

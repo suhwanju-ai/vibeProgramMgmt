@@ -19,6 +19,9 @@ MARKER=.portal  # install.sh가 만든 폴더라는 표시
 RESTORE_MARKER=config/restore-unfinished  # 있으면 복원하다 멈춘 것이라 DB와 파일이 온전하지 않다. app/serve.py도 보고 시작하지 않는다.
 BACKUP_TIMER=portal-backup.timer  # backup-timer.sh가 만드는 예약 백업
 UFW_PROFILE=ProgramPortal
+DB_ACCOUNT=/root/portal-db.env  # create-db.sh가 만든 DB 계정. install.sh --external-db가 읽는다.
+EXTERNAL_DB=''  # 1이면 서버에 이미 있는 MariaDB를 쓴다. 그 서버를 켜거나 끄거나 설정을 바꾸지 않는다.
+DB_ENV=''  # database가 접속 정보를 읽을 파일. 비어 있으면 portal.env
 
 # 설치 폴더 아래의 주인과 권한. set_permissions가 정하고 verify.sh가 확인한다.
 # portal.env는 root와 앱만, db-root.txt는 root만 읽는다.
@@ -80,6 +83,32 @@ assert_safe_folder() {
 assert_portal() {
     [[ -f $ROOT/$MARKER ]] || die "포털이 설치된 폴더가 아닙니다: $ROOT"
     assert_safe_folder "$ROOT"
+    load_db_mode
+}
+
+load_db_mode() {
+    # 어느 MariaDB를 쓰는지는 portal.env에 적혀 있다. 이전 버전이 만든 파일에는 없고, 그때는 전용 DB뿐이었다.
+    # 전용 DB는 portal.env보다 my.cnf를 먼저 만든다. 줄도 my.cnf도 없으면 줄이 지워진 것이라 짐작해서 계속하지 않는다.
+    local file=$ROOT/config/portal.env value
+    [[ -f $file ]] || return 0
+    value=$(env_value "$file" DB_EXTERNAL)
+    [[ $value || -f $ROOT/config/my.cnf ]] || die "portal.env에 DB_EXTERNAL이 없습니다. 이미 있는 MariaDB로 설치했으면(--external-db) 'DB_EXTERNAL=on' 줄을 더하고 다시 하세요: $file"
+    case ${value:-off} in
+        on) use_external_db ;;
+        off) ;;
+        *) die "DB_EXTERNAL은 on이나 off여야 합니다: $file" ;;
+    esac
+}
+
+use_external_db() {
+    # 서비스는 둘이고 전용 DB의 폴더와 설정이 없다.
+    local item permissions=()
+    EXTERNAL_DB=1
+    SERVICES=(portal-app portal-caddy)
+    for item in "${PERMISSIONS[@]}"; do
+        [[ $item =~ ^(mysql|config/my\.cnf|config/db-root\.txt)\  ]] || permissions+=("$item")
+    done
+    PERMISSIONS=("${permissions[@]}")
 }
 
 assert_installed() {
@@ -110,7 +139,9 @@ backup_unit_unedited() {
     local commands root='(/[A-Za-z0-9._-]+)+' folder="/[^[:space:]\"'\\%\$;]*"
     commands=$(grep '^ExecStart=' "$1") || return 1
     [[ $commands =~ ^ExecStart=$root/app/deploy/ubuntu/backup\.sh\ $folder(\ --keep-days\ [0-9]+)?(\ --dir\ $root)?$ ]] || return 1
-    diff -q <(grep -v '^ExecStart=' <<<"$2") <(grep -v '^ExecStart=' "$1") >/dev/null
+    # DB 서비스의 이름은 어느 MariaDB를 쓰는지에 따라 스크립트가 정한다.
+    local same='/^ExecStart=/d; s/^After=mariadb\.service$/After=portal-db.service/'
+    diff -q <(sed "$same" <<<"$2") <(sed "$same" "$1") >/dev/null
 }
 
 lock_portal() {
@@ -140,6 +171,8 @@ ensure_accounts() {
             die "이미 있는 계정 $name 은 포털이 만든 것이 아닙니다. 이름을 바꾸거나 지운 뒤 다시 하세요."
         usermod -aG "$GROUP" "$name"
     done
+    # 전용 DB로 설치했던 서버에 남은 계정은 이제 설치 폴더에 들어올 까닭이 없다.
+    if [[ $EXTERNAL_DB && " $(id -Gn portal-db 2>/dev/null) " == *" $GROUP "* ]]; then gpasswd -d portal-db "$GROUP" >/dev/null; fi
 }
 
 set_permissions() {
@@ -171,6 +204,23 @@ env_value() {
     printf '%s' "$value"
 }
 
+fill_env_example() {
+    # fill_env_example .env.example. 연관 배열 values의 값을 채워 출력한다. 예시에 없는 이름도 빠뜨리지 않고 끝에 더한다.
+    local line name
+    local -A left=()
+    for name in "${!values[@]}"; do left[$name]=1; done
+    while IFS= read -r line || [[ $line ]]; do
+        line=${line%$'\r'}
+        name=${line%%=*}
+        if [[ $line == [A-Z]*=* && ${values[$name]+x} ]]; then
+            line=$name=${values[$name]}
+            unset "left[$name]"
+        fi
+        printf '%s\n' "$line"
+    done <"$1"
+    for name in "${!left[@]}"; do printf '%s=%s\n' "$name" "${values[$name]}"; done
+}
+
 load_config() {
     # portal.env에서 Caddy에 줄 값을 읽고 검사한다. 아무것도 바꾸지 않으므로 서비스를 멈추기 전에 부른다.
     local file=$ROOT/config/portal.env
@@ -179,21 +229,29 @@ load_config() {
     HSTS=$(env_value "$file" HSTS_MAX_AGE)
     TLS=${TLS:-internal}
     HSTS=${HSTS:-31536000}
-    [[ $ORIGIN =~ ^https://[a-z0-9.-]+(:([0-9]+))?$ ]] || die "PUBLIC_ORIGIN은 https://portal.example.com 형식의 소문자 주소여야 합니다: $file"
-    HTTPS_PORT=${BASH_REMATCH[2]:-443}
+    # http는 CADDY_TLS=off와 함께일 때만 받는다. 주소를 잘못 적은 것만으로 암호화가 꺼지지 않게 한다.
+    if [[ $TLS == off ]]; then
+        [[ $ORIGIN =~ ^http://[a-z0-9.-]+(:([0-9]+))?$ ]] || die "CADDY_TLS=off(암호화하지 않음)이면 PUBLIC_ORIGIN은 http://192.0.2.10:8443 형식의 소문자 주소여야 합니다: $file"
+        ORIGIN_PORT=${BASH_REMATCH[2]:-80}
+    else
+        [[ $ORIGIN =~ ^https://[a-z0-9.-]+(:([0-9]+))?$ ]] || die "PUBLIC_ORIGIN은 https://portal.example.com 형식의 소문자 주소여야 합니다. 암호화하지 않는 http 주소를 쓰려면 CADDY_TLS=off도 적습니다(README.md의 2번): $file"
+        ORIGIN_PORT=${BASH_REMATCH[2]:-443}
+    fi
     local mail='^[^[:space:]@"{}]+@[^[:space:]@"{}]+$'
-    [[ $TLS == internal || $TLS =~ $mail ]] || die "CADDY_TLS는 internal이나 메일 주소여야 합니다: $file"
+    [[ $TLS == internal || $TLS == off || $TLS =~ $mail ]] || die "CADDY_TLS는 internal, off, 메일 주소 중 하나여야 합니다: $file"
     [[ $HSTS =~ ^[0-9]+$ ]] || die "HSTS_MAX_AGE는 숫자여야 합니다: $file"
     local http
     http=$(env_value "$file" CADDY_HTTP)
     http=${http:-on}
     [[ $http == on || $http == off ]] || die "CADDY_HTTP는 on이나 off여야 합니다: $file"
     AUTO_HTTPS='' CADDY_PORTS=80
-    [[ $HTTPS_PORT == 80 ]] || CADDY_PORTS=80,$HTTPS_PORT
-    if [[ $http == off ]]; then
+    [[ $ORIGIN_PORT == 80 ]] || CADDY_PORTS=80,$ORIGIN_PORT
+    if [[ $TLS == off ]]; then
+        CADDY_PORTS=$ORIGIN_PORT  # 넘겨줄 https가 없으므로 CADDY_HTTP와 관계없이 이 포트만 연다.
+    elif [[ $http == off ]]; then
         # 공개 인증서를 받는 데에는 80이나 443이 필요하다.
-        [[ $TLS == internal && $HTTPS_PORT != 80 ]] || die "CADDY_HTTP=off는 CADDY_TLS=internal일 때만 씁니다: $file"
-        AUTO_HTTPS='auto_https disable_redirects' CADDY_PORTS=$HTTPS_PORT
+        [[ $TLS == internal && $ORIGIN_PORT != 80 ]] || die "CADDY_HTTP=off는 CADDY_TLS=internal일 때만 씁니다: $file"
+        AUTO_HTTPS='auto_https disable_redirects' CADDY_PORTS=$ORIGIN_PORT
     fi
 }
 
@@ -294,11 +352,12 @@ check_app_config() {
 
 write_service_config() {
     # 서비스 설정을 다시 만든다. Caddy의 계정은 비밀 값이 있는 portal.env를 읽지 못하므로 필요한 값만 따로 쓴다.
-    # Caddyfile은 Windows와 함께 쓴다.
-    local source=$1 app_port=$2 name text mariadb caddy
-    mariadb=$(mariadb_dir)
+    # Caddyfile은 Windows와 함께 쓴다. 암호화하지 않을 때만 Ubuntu의 것을 쓴다.
+    local source=$1 app_port=$2 name text mariadb='' caddy caddyfile=windows/Caddyfile
+    [[ $TLS != off ]] || caddyfile=ubuntu/Caddyfile.http
+    [[ $EXTERNAL_DB ]] || mariadb=$(mariadb_dir)
     caddy=$(install_tool caddy)
-    write_file "$ROOT/config/Caddyfile" root:portal-caddy 640 <"$source/deploy/windows/Caddyfile"
+    write_file "$ROOT/config/Caddyfile" root:portal-caddy 640 <"$source/deploy/$caddyfile"
     write_file "$ROOT/config/caddy.env" root:portal-caddy 640 <<<"PUBLIC_ORIGIN=$ORIGIN
 CADDY_TLS=$TLS
 CADDY_AUTO_HTTPS=$AUTO_HTTPS
@@ -312,13 +371,32 @@ CADDY_STORAGE=$ROOT/caddy"
         text=${text//'{{APP_PORT}}'/$app_port}
         text=${text//'{{MARIADB}}'/$mariadb}
         text=${text//'{{CADDY}}'/$caddy/caddy}
+        text=$(fill_db_unit "$text")
         write_file "$UNITS/$name.service" root:root 644 <<<"$text"
     done
     systemctl daemon-reload
 }
 
+fill_db_unit() {
+    # 이미 있는 MariaDB는 순서(After)만 맞춘다. Wants를 쓰면 꺼 둔 서버를 포털이 켠다.
+    local text=$1
+    if [[ $EXTERNAL_DB ]]; then
+        text=${text//'{{DB_WANTS}}'/}
+        text=${text//'{{DB_AFTER}}'/mariadb.service}
+    else
+        text=${text//'{{DB_WANTS}}'/portal-db.service}
+        text=${text//'{{DB_AFTER}}'/portal-db.service}
+    fi
+    printf '%s' "$text"
+}
+
+start_database() {
+    # 전용 DB는 켜고, 이미 있는 MariaDB는 접속되는지만 본다.
+    if [[ $EXTERNAL_DB ]]; then assert_external_db; else systemctl start portal-db; fi
+}
+
 services_exist() {
-    # 세 서비스가 모두 있는가
+    # 포털의 서비스가 모두 있는가
     local name
     for name in "${SERVICES[@]}"; do [[ -f $UNITS/$name.service ]] || return 1; done
 }
@@ -326,7 +404,7 @@ services_exist() {
 wait_app() {
     local port=$1 deadline=$((SECONDS + 180))
     until curl -fsS --noproxy '*' -m 5 -o /dev/null "http://127.0.0.1:$port/api/health" 2>/dev/null; do
-        ((SECONDS < deadline)) || die "앱이 시작되지 않았습니다. 로그: journalctl -u portal-app -u portal-db -n 100"
+        ((SECONDS < deadline)) || die "앱이 시작되지 않았습니다. 로그: journalctl -u portal-app$([[ $EXTERNAL_DB ]] || printf ' -u portal-db') -n 100"
         sleep 1
     done
 }
@@ -334,13 +412,13 @@ wait_app() {
 set_curl_args() {
     # 이 서버에서 Caddy에 접속할 때의 curl 인자. DNS가 아직 없어도 되도록 127.0.0.1로 잇는다.
     CURL_ARGS=(-sS -f -m 10 --noproxy '*')
-    # 주소가 IP면 Caddy가 접속받은 IP로 인증서를 고르므로 그 IP에 바로 접속한다.
+    # https 주소가 IP면 Caddy가 접속받은 IP로 인증서를 고르므로 그 IP에 바로 접속한다.
     [[ $ORIGIN =~ ^https://[0-9.]+(:[0-9]+)?$ ]] || CURL_ARGS+=(--connect-to '::127.0.0.1:')
     [[ $TLS != internal ]] || CURL_ARGS+=(--cacert "$ROOT/caddy/pki/authorities/local/root.crt")
 }
 
-wait_https() {
-    # Caddy에 실제로 접속해 인증서와 응답을 확인한다. 공개 인증서는 받는 데 시간이 걸린다.
+wait_caddy() {
+    # Caddy에 실제로 접속해 (https면 인증서와) 응답을 확인한다. 공개 인증서는 받는 데 시간이 걸린다.
     local message deadline=$((SECONDS + 120))
     set_curl_args
     until message=$(curl "${CURL_ARGS[@]}" -o /dev/null "$ORIGIN/api/health" 2>&1); do
@@ -374,11 +452,69 @@ set_firewall() {
 database() {
     # database 프로그램 인자... 앱의 DB 계정으로 mariadb나 mariadb-dump를 실행한다. 이 계정은 포털의 DB만 바꿀 수 있다.
     # 이 서버 안의 연결이라 인증서를 확인하지 않는다.
-    local program=$1 file=$ROOT/config/portal.env
+    local program=$1 file=${DB_ENV:-$ROOT/config/portal.env}
     shift
-    MYSQL_PWD=$(env_value "$file" DB_PASSWORD) "$(mariadb_dir)/bin/$program" --no-defaults --protocol=tcp --skip-ssl-verify-server-cert \
+    if [[ $EXTERNAL_DB ]]; then program=/usr/bin/$program; else program=$(mariadb_dir)/bin/$program; fi
+    MYSQL_PWD=$(env_value "$file" DB_PASSWORD) "$program" --no-defaults --protocol=tcp --skip-ssl-verify-server-cert \
         --host="$(env_value "$file" DB_HOST)" --port="$(env_value "$file" DB_PORT)" --user="$(env_value "$file" DB_USER)" \
         --default-character-set=utf8mb4 "$@"
+}
+
+database_name() {
+    local name file=${DB_ENV:-$ROOT/config/portal.env}
+    name=$(env_value "$file" DB_NAME)
+    [[ $name =~ ^[A-Za-z0-9_]+$ ]] || die "DB_NAME을 쓸 수 없습니다: $name"
+    printf '%s' "$name"
+}
+
+empty_database() {
+    # 포털의 DB 하나만 비우고 다시 만든다. 계정의 권한은 DB 이름에 걸려 있어 그대로 남는다.
+    database mariadb -e "DROP DATABASE IF EXISTS $1; CREATE DATABASE $1 CHARACTER SET utf8mb4 COLLATE utf8mb4_uca1400_as_ci"
+}
+
+count_tables() { database mariadb -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '$1'"; }
+
+external_db_settings() {
+    # external_db_settings 오류|주의. 이미 있는 MariaDB의 설정 가운데 맞지 않는 것을 한 줄씩 출력한다. 읽기만 한다.
+    # 문자셋과 정렬은 테이블마다, sql_mode, 시간대, 격리 수준은 앱과 mariadb-dump가 연결마다 정하므로 서버의 값과 관계없다.
+    local version packet log_bin format read_only tls connections used per_user flush off='^(0|OFF)$'
+    IFS='|' read -r version packet log_bin format read_only tls connections used per_user flush < <(
+        database mariadb -N -B -e "SELECT CONCAT_WS('|', VERSION(), @@global.max_allowed_packet, @@global.log_bin, @@global.binlog_format,
+            @@global.read_only, @@global.require_secure_transport, @@global.max_connections,
+            (SELECT variable_value FROM information_schema.global_status WHERE variable_name = 'MAX_USED_CONNECTIONS'),
+            @@global.max_user_connections, @@global.innodb_flush_log_at_trx_commit)"
+    ) || true
+    if [[ ! $flush ]]; then
+        [[ $1 == 주의 ]] || echo "설정을 읽지 못했습니다"
+        return
+    fi
+    if [[ $1 == 오류 ]]; then
+        [[ $version == *MariaDB* && $version =~ ^([0-9]+)\.([0-9]+)\. ]] && ((BASH_REMATCH[1] * 1000 + BASH_REMATCH[2] >= 10011)) ||
+            echo "MariaDB 10.11 이상이 필요합니다: $version"
+        # 앱은 READ COMMITTED로 쓴다. 이 형식의 바이너리 로그는 그 쓰기를 거절한다.
+        [[ $log_bin =~ $off || $format != STATEMENT ]] || echo "binlog_format=STATEMENT이면 포털이 저장할 수 없습니다. MIXED나 ROW여야 합니다"
+        [[ $read_only =~ $off ]] || echo "read_only가 켜져 있어 포털이 저장할 수 없습니다"
+        [[ $tls =~ $off ]] || echo "require_secure_transport가 켜져 있습니다. 앱은 서버 안에서 TLS 없이 접속합니다"
+        return
+    fi
+    ((packet >= 16777216)) || echo "max_allowed_packet이 16M보다 작습니다($packet). 긴 글의 저장이나 복원이 실패할 수 있습니다"
+    ((connections - used >= 20)) || echo "연결의 여유가 적습니다. 포털은 20개까지 씁니다: max_connections $connections, 지금까지 가장 많이 쓴 수 $used"
+    ((per_user == 0 || per_user >= 25)) || echo "max_user_connections가 25보다 작습니다($per_user). 포털은 20개까지 쓰고 백업도 접속합니다"
+    ((flush == 1)) || echo "innodb_flush_log_at_trx_commit이 1이 아닙니다($flush). 정전되면 마지막에 저장한 내용을 잃을 수 있습니다"
+}
+
+assert_external_db() {
+    # 이미 있는 MariaDB에 포털의 계정으로 접속되고 쓸 수 있는 설정인지 본다. 서비스를 멈추거나 바꾸기 전에 부른다.
+    local file=${DB_ENV:-$ROOT/config/portal.env} name problems program
+    name=$(database_name) || exit 1
+    for program in mariadb mariadb-dump; do
+        [[ -x /usr/bin/$program ]] || die "/usr/bin/$program 이 없습니다. 쓰고 있는 MariaDB와 같은 곳에서 클라이언트(mariadb-client)를 설치하세요."
+    done
+    [[ $(env_value "$file" DB_HOST) == 127.0.0.1 ]] || die "DB_HOST는 127.0.0.1이어야 합니다: $file"
+    database mariadb -e 'DO 0' "$name" ||
+        die "MariaDB에 포털의 계정으로 접속하지 못했습니다(127.0.0.1:$(env_value "$file" DB_PORT), DB $name). 포털은 이 MariaDB를 켜거나 끄지 않습니다. 확인: sudo systemctl status mariadb, 접속 정보: $file"
+    problems=$(external_db_settings 오류)
+    [[ ! $problems ]] || die "이미 있는 MariaDB의 설정이 맞지 않습니다. 다른 프로그램도 쓰는 서버이므로 포털이 바꾸지 않습니다."$'\n'"$problems"
 }
 
 app_cli() {

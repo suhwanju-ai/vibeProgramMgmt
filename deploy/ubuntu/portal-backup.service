@@ -1,6 +1,6 @@
 [Unit]
 Description=프로그램 관리 포털 백업
-After=portal-db.service
+After={{DB_AFTER}}
 
 [Service]
 Type=oneshot

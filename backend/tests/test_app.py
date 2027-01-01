@@ -345,6 +345,15 @@ def test_docs_only_in_development(client: TestClient, tmp_path: Path) -> None:
         assert dev_client.get("/docs").status_code == 200
 
 
+def test_docs_are_closed_over_plain_http(tmp_path: Path) -> None:
+    settings = make_settings(
+        public_origin="http://192.0.2.10:8443", cookie_secure=False, caddy_tls="off"
+    )
+    client = TestClient(create_app(settings, frontend_dist=tmp_path, run_imports=False))
+    assert client.get("/openapi.json").status_code == 404
+    assert client.get("/docs").status_code == 404
+
+
 def test_long_unknown_field_name_is_not_echoed() -> None:
     errors = [{"type": "extra_forbidden", "loc": ("body", "ghp_" + "a" * 36)}]
 

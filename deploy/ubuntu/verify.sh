@@ -45,7 +45,14 @@ check() {
 # --- 읽기 ---
 
 unit() { systemctl show -p "$2" --value "$1"; }
-pids() { cat "/sys/fs/cgroup$(unit "$1" ControlGroup)/cgroup.procs"; }
+CGROUP=/sys/fs/cgroup
+[[ -f $CGROUP/cgroup.controllers ]] || CGROUP+=/systemd  # Ubuntu 20.04의 기본(cgroup v1, 섞인 방식)
+
+pids() {
+    local group
+    group=$(unit "$1" ControlGroup)
+    [[ ! $group ]] || cat "$CGROUP$group/cgroup.procs"  # 실행 중이 아니면 비어 있다.
+}
 
 listening() {
     # 서비스가 듣는 TCP 주소:포트
@@ -76,12 +83,21 @@ schema_current() {
     [[ $found == "$wanted" ]] || echo "DB $found, 앱 $wanted"
 }
 
+account_file() {
+    # create-db.sh가 만든 파일. 설치한 뒤에 지웠으면 볼 것이 없다.
+    [[ ! -e $DB_ACCOUNT ]] || [[ $(stat -c '%u %a %F' "$DB_ACCOUNT") == '0 600 regular file' ]] || echo "$DB_ACCOUNT: $(stat -c '%U %a %F' "$DB_ACCOUNT")"
+}
+
 health() { healthy || echo "응답하지 않습니다. 로그: journalctl -u portal-app -u portal-caddy"; }
 
 security_headers() {
     local headers
     headers=$(curl "${CURL_ARGS[@]}" -D - -o /dev/null "$ORIGIN/" | tr -d '\r')
-    [[ $HSTS == 0 ]] || grep -qix "strict-transport-security: max-age=$HSTS" <<<"$headers" || echo "HSTS가 없습니다"
+    if [[ $TLS == off ]]; then
+        ! grep -i '^strict-transport-security:' <<<"$headers" || echo "http인데 HSTS가 있습니다"
+    elif [[ $HSTS != 0 ]]; then
+        grep -qix "strict-transport-security: max-age=$HSTS" <<<"$headers" || echo "HSTS가 없습니다"
+    fi
     grep -qi "^content-security-policy: default-src 'self'" <<<"$headers" || echo "CSP가 없습니다"
 }
 
@@ -146,8 +162,10 @@ programs_locked() {
 
 listen_addresses() {
     local found wanted
-    found=$(listening portal-db | xargs)
-    [[ $found == "127.0.0.1:$db_port" ]] || echo "portal-db가 듣는 주소: $found"
+    if [[ ! $EXTERNAL_DB ]]; then
+        found=$(listening portal-db | xargs)
+        [[ $found == "127.0.0.1:$db_port" ]] || echo "portal-db가 듣는 주소: $found"
+    fi
     found=$(listening portal-app | xargs)
     [[ $found == "127.0.0.1:$app_port" ]] || echo "portal-app이 듣는 주소: $found"
     found=$(listening portal-caddy | sed 's/.*://' | sort -nu | xargs)
@@ -163,7 +181,9 @@ firewall() {
     [[ $ports == "$CADDY_PORTS/tcp" ]] || echo "$UFW_PROFILE 의 포트: $ports"
     rules=$(ufw status | awk '/ALLOW|LIMIT/')
     grep -qE "^$UFW_PROFILE +ALLOW" <<<"$rules" || echo "$UFW_PROFILE 허용 규칙이 없습니다"
-    for port in "$app_port" "$db_port"; do ! grep -E "^([^ ]*,)?$port([,/ ])" <<<"$rules" || echo "앱이나 DB의 포트를 여는 규칙"; done
+    local inside_ports=("$app_port")
+    [[ $EXTERNAL_DB ]] || inside_ports+=("$db_port")  # 이미 있는 MariaDB의 방화벽은 다른 프로그램 때문에 열려 있을 수 있다.
+    for port in "${inside_ports[@]}"; do ! grep -E "^([^ ]*,)?$port([,/ ])" <<<"$rules" || echo "앱이나 DB의 포트를 여는 규칙"; done
 }
 
 restart_policy() {
@@ -238,23 +258,36 @@ line "포털 설치 확인  $(date '+%Y-%m-%d %H:%M:%S %Z')"
 # shellcheck source=/dev/null
 line "$(. /etc/os-release && printf '%s' "$PRETTY_NAME"), 앱 $(<"$ROOT/app/version.txt"), $ORIGIN"
 
-line $'\n1. 서비스 3개가 시작한다'
+line $'\n1. 서비스 '"${#SERVICES[@]}"'개가 시작한다'
 for name in "${SERVICES[@]}"; do check "$name 실행 중, 자동 시작" service_running "$name"; done
+if [[ $EXTERNAL_DB ]]; then
+    check "이미 있는 MariaDB(127.0.0.1:$db_port)에 포털의 계정으로 접속되고 설정이 맞음" external_db_settings 오류
+    while IFS= read -r warning; do report 사람 "이미 있는 MariaDB: $warning"; done < <(external_db_settings 주의)
+fi
 check 'DB 스키마가 설치된 앱의 마지막 버전' schema_current
-check '/api/health 200 (앱, HTTPS)' health
-check '화면에 HSTS와 CSP' security_headers
+if [[ $TLS == off ]]; then
+    check '/api/health 200 (앱, HTTP)' health
+    check '화면에 CSP가 있고 HSTS가 없음' security_headers
+    line '       주의: CADDY_TLS=off라 비밀번호, 로그인 쿠키, 토큰이 암호화되지 않고 전송됩니다.'
+else
+    check '/api/health 200 (앱, HTTPS)' health
+    check '화면에 HSTS와 CSP' security_headers
+fi
 
 line $'\n2. 전용 저권한 계정으로 실행하고 portal.env는 root와 앱만 읽는다'
 for name in "${SERVICES[@]}"; do check "$name 의 모든 프로세스가 로그인할 수 없는 전용 계정이고 특권이 없음" process_account "$name"; done
-check "$GROUP 그룹에 세 서비스 계정만 있음" group_members
+check "$GROUP 그룹에 서비스 계정만 있음" group_members
 check 'portal.env는 앱만, db-root.txt는 어느 계정도 읽지 못함(root 제외)' secret_readers
+[[ ! $EXTERNAL_DB ]] || check "$DB_ACCOUNT 는 root만 읽음" account_file
 check '설정, 데이터, 프로그램 폴더의 주인과 권한' permissions
 check '프로그램과 설정은 root만 고칠 수 있음' programs_locked
 
 line $'\n3. 밖에는 '"$CADDY_PORTS"$' 포트만 열고 다른 기기는 실제 IP로 센다'
-check "앱($app_port)과 DB($db_port)는 127.0.0.1에서만, Caddy는 $CADDY_PORTS 에서만 들음" listen_addresses
+inside="앱($app_port)" closed=$app_port
+[[ $EXTERNAL_DB ]] || inside="앱($app_port), DB($db_port)" closed="$app_port, $db_port"
+check "${inside}: 127.0.0.1에서만 들음. Caddy는 $CADDY_PORTS 에서만 들음" listen_addresses
 if ufw_active; then
-    check "방화벽 ufw가 켜져 있고 $CADDY_PORTS 를 열었으며 앱과 DB의 포트는 열지 않음" firewall
+    check "방화벽 ufw가 켜져 있고 $CADDY_PORTS 를 열었으며 $inside 의 포트는 열지 않음" firewall
 else
     report 사람 '방화벽 ufw가 꺼져 있거나 없음: 서버 앞의 방화벽이 없으면 README.md의 2번대로 켠다'
 fi
@@ -263,14 +296,15 @@ report 사람 '다른 기기의 실제 IP: 아래 가'
 line $'\n4. 죽거나 서버를 다시 켜면 다시 시작하고, 중지할 때 처리 중인 요청을 끝낸다'
 for name in "${SERVICES[@]}"; do check "$name 의 재시작 설정: 비정상 종료면 5초 뒤, 되풀이되면 1분까지 늘려 계속" restart_policy "$name"; done
 if started_at_boot; then
-    report 통과 '서버를 켠 뒤 세 서비스가 모두 시작됨'
+    report 통과 '서버를 켠 뒤 서비스가 모두 시작됨'
 else
     report 사람 '서버를 켤 때 자동 시작: 아래 나'
 fi
 if [[ $test_restart ]]; then
-    check 'portal-db를 강제로 끝내면 다시 시작' kill_and_wait portal-db "$db_port"
+    # 이미 있는 MariaDB는 다른 프로그램도 쓰므로 끝내지 않는다.
+    [[ $EXTERNAL_DB ]] || check 'portal-db를 강제로 끝내면 다시 시작' kill_and_wait portal-db "$db_port"
     check 'portal-app을 강제로 끝내면 다시 시작' kill_and_wait portal-app "$app_port"
-    check 'portal-caddy를 강제로 끝내면 다시 시작' kill_and_wait portal-caddy "$HTTPS_PORT"
+    check 'portal-caddy를 강제로 끝내면 다시 시작' kill_and_wait portal-caddy "$ORIGIN_PORT"
     check 'portal-app을 멈추면 처리 중인 요청을 끝낸 뒤 정상 종료' graceful_stop
 else
     report 사람 '강제 종료 뒤 재시작과 중지: 아래 다'
@@ -280,7 +314,7 @@ line "
 사람이 할 일
 가. 실제 IP: 휴대폰 등 기기 A에서 없는 이메일로 틀린 로그인을 6번 해 횟수 제한 안내가 나오게 한다. 바로 기기 B에서 같은
     이메일로 로그인한다. B에 횟수 제한이 아니라 이메일이나 비밀번호가 틀렸다는 안내가 나오면 통과다. A와 B가 공유기 하나를 거쳐 서버에
-    오면 IP가 같아 구분되지 않으므로 서버와 같은 네트워크에서 한다. 기기 B에서 서버의 $app_port, $db_port 포트에 접속되지 않는지도 본다.
+    오면 IP가 같아 구분되지 않으므로 서버와 같은 네트워크에서 한다. 기기 B에서 서버의 $closed 포트에 접속되지 않는지도 본다.
       Windows PowerShell: Test-NetConnection 서버IP -Port $app_port -InformationLevel Quiet   (False여야 한다)
 나. 재부팅: sudo reboot를 하고 로그인하지 않은 채 다른 기기에서 접속되는지 본다. 그 뒤 이 스크립트를 옵션 없이 다시 실행한다.
 다. 재시작: 쓰는 사람이 없을 때 이 스크립트에 --test-restart를 붙여 실행한다. 포털이 1~2분쯤 끊긴다.

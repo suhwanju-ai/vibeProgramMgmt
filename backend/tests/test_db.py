@@ -36,8 +36,8 @@ def test_connection_settings(engine: Engine) -> None:
     assert row[3] == "utf8mb4"
     version, product = row[4].split("-")[:2]
     assert product == "MariaDB"
-    # 운영은 12.3이다(deploy/windows/tools.psd1). 개발용 DB는 설치된 12.1도 쓴다.
-    assert tuple(map(int, version.split("."))) >= (12, 1)
+    # 전용 DB는 12.3(tools.psd1), 이미 있는 DB(install.sh --external-db)는 11.4에서 확인했다.
+    assert tuple(map(int, version.split("."))) >= (11, 4)
 
 
 def test_pool_settings(engine: Engine) -> None:

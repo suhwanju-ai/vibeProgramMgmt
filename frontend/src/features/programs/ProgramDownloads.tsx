@@ -3,20 +3,21 @@ import { type ReactNode, useState } from "react";
 import { buttonClass, textLinkClass } from "../../components/button-class";
 import { ExternalLink } from "../../components/ExternalLink";
 import { Panel } from "../../components/Panel";
+import { canCopyText, copyText } from "../../copy-text";
 import { formatDate } from "../../datetime";
 import { externalUrl } from "../../external-url";
 import { formatBytes } from "./file-rules";
 import { filePath, type Program, type ProgramFile, storeNames, stores } from "./program";
 
-/** 브라우저가 복사를 막는 환경(HTTPS가 아님)이면 그리지 않는다. */
+/** 브라우저가 복사를 막는 환경이면 그리지 않는다. */
 function CopyHash({ sha256, label }: { sha256: string; label: string }) {
   const [result, setResult] = useState<{ message: string; key: number }>();
-  if (!navigator.clipboard) return null;
+  if (!canCopyText()) return null;
 
   async function copy() {
     let message = "복사했습니다.";
     try {
-      await navigator.clipboard.writeText(sha256);
+      await copyText(sha256);
     } catch {
       message = "복사하지 못했습니다. 값을 직접 골라 복사해 주세요.";
     }

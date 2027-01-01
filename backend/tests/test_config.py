@@ -123,6 +123,17 @@ def test_http_origin_needs_loopback(env: pytest.MonkeyPatch, origin: str) -> Non
     assert Settings().public_origin == origin
 
 
+def test_plain_http_is_not_development(env: pytest.MonkeyPatch) -> None:
+    env.setenv("CADDY_TLS", "off")
+    with pytest.raises(ValidationError, match="COOKIE_SECURE"):  # https 주소
+        env.setenv("COOKIE_SECURE", "false")
+        Settings()
+    env.setenv("PUBLIC_ORIGIN", "http://192.0.2.10:8443")
+    assert Settings().plain_http is True
+    env.setenv("CADDY_TLS", "internal")
+    assert Settings().plain_http is False
+
+
 @pytest.mark.parametrize("value", ["172.30.0.2", "127.0.0.1, ::1", "172.30.0.0/24"])
 def test_valid_proxies(env: pytest.MonkeyPatch, value: str) -> None:
     env.setenv("FORWARDED_ALLOW_IPS", value)
@@ -181,12 +192,12 @@ def test_secrets_are_hidden_in_repr(env: pytest.MonkeyPatch) -> None:
     assert KEY_1 not in shown
 
 
-# 앱이 아니라 deploy의 스크립트가 Caddy에 넘기는 값
-CADDY_ONLY = {"CADDY_TLS", "CADDY_HTTP", "HSTS_MAX_AGE"}
+# 앱이 아니라 deploy의 스크립트만 쓰는 값(Caddy에 넘기는 둘, DB를 누가 관리하는지)
+DEPLOY_ONLY = {"CADDY_HTTP", "HSTS_MAX_AGE", "DB_EXTERNAL"}
 
 
 def test_env_example_lists_every_setting() -> None:
     example = Path(__file__).resolve().parents[2] / ".env.example"
     lines = example.read_text(encoding="utf-8").splitlines()
     names = {line.split("=")[0] for line in lines if line and not line.startswith("#")}
-    assert names == {name.upper() for name in Settings.model_fields} | CADDY_ONLY
+    assert names == {name.upper() for name in Settings.model_fields} | DEPLOY_ONLY

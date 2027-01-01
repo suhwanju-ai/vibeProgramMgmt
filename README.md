@@ -9,13 +9,41 @@
 - Ubuntu Server 24.04 LTS 권장(20.04 이상), 64비트(x86_64), `sudo`를 쓸 수 있는 계정, 인터넷 연결. 20.04는 기본 지원이 끝나 보안 업데이트에 Ubuntu Pro가 필요하고, 서비스 보호 설정 일부가 적용되지 않는다
 - 빈 디스크 공간 5GB와 올린 파일이 쓸 공간. 백업할 곳은 따로 필요하다(5번).
 - 이 저장소를 읽을 수 있는 GitHub 계정. 비공개 저장소라 권한이 없으면 받을 수 없다.
-- 80과 443 포트가 비어 있어야 한다. nginx나 Apache가 있으면 끈다. 그 프로그램을 계속 써야 하면 포털을 다른 포트에 설치한다(2번의 `--no-http`).
+- 80과 443 포트가 비어 있어야 한다. nginx나 Apache가 있으면 끈다. 그 프로그램을 계속 써야 하면 포털을 다른 포트에 설치한다(2번의 `--no-http`나 `--plain-http`).
 - 서버에서 `https://api.github.com`으로 나갈 수 있어야 한다. 자동 정리와 하루 한 번의 저장소 변경 확인이 쓴다. 포털은 프록시 설정을 쓰지 않으므로 바로 연결돼야 한다. 나갈 수 없는 서버이면 설치한 뒤 `portal.env`에 `BACKGROUND_CHECKS=false`를 넣어 변경 확인을 끈다. 이 값은 아래의 접속 점검도 함께 끈다.
 - 서버가 '운영 중'인 웹사이트의 주소를 10분마다 점검한다. DNS와, 외부로 나가는 80, 443, 등록한 사이트의 포트가 막혀 있으면 사이트가 모두 장애로 보일 수 있다.
 - **서버에 일반 사용자 계정을 두지 않는다.** 서버에 로그인할 수 있는 사람은 앱이 멈춘 사이에 그 포트를 가로챌 수 있다.
 - 포털의 주소를 정하고, 접속할 모든 기기에서 그 이름이 서버의 IP로 연결되게 한다(사내 DNS나 각 기기의 `hosts` 파일). 이름은 포털에만 쓴다. 브라우저가 이 이름을 https로만 열기 때문이다.
 
-Python, Node.js, MariaDB, Caddy는 설치 스크립트가 받는다. 서버에 이미 있는 MariaDB는 쓰지도 바꾸지도 않는다.
+Python, Node.js, MariaDB, Caddy는 설치 스크립트가 받는다. 서버에 이미 있는 MariaDB는 쓰지도 바꾸지도 않는다. 그것을 쓰려면 아래를 먼저 한다.
+
+### 이미 있는 MariaDB를 쓸 때
+
+새 MariaDB를 받지 않고, 서버에 이미 있는 것(10.11 이상)에 포털의 데이터베이스만 더한다. 포털은 그 MariaDB를 켜거나 끄지 않고 설정과 다른 데이터베이스도 바꾸지 않는다. 그 서버의 관리와 업데이트는 직접 한다.
+
+1. 저장소를 받고(2번의 1), **전에 전용 MariaDB로 설치하다 만 것이 있으면** 먼저 지운다. 올린 데이터가 없을 때만 한다. `/opt/portal`만 지우고 이미 있는 MariaDB는 건드리지 않는다. 데이터가 있으면 먼저 백업하고(5번) 암호화 키와 인증서를 따로 보관한 다음(2번의 4) 지우고, 설치한 뒤 복원한다(7번의 3부터).
+
+   ```bash
+   sudo deploy/ubuntu/uninstall.sh --delete-data
+   ```
+
+2. 데이터베이스와 계정을 만든다. MariaDB의 root 비밀번호를 한 번 묻고 저장하지 않는다.
+
+   ```bash
+   sudo deploy/ubuntu/create-db.sh
+   ```
+
+   데이터베이스 `portal`과 그것만 쓸 수 있는 계정 `portal`이 생긴다. 비밀번호는 새로 만들어 root만 읽는 `/root/portal-db.env`에 적는다. 같은 이름의 데이터베이스나 계정이 이미 있으면 아무것도 바꾸지 않고 멈춘다.
+
+3. 2번의 설치 명령에 `--external-db`를 붙인다.
+
+   ```bash
+   sudo deploy/ubuntu/install.sh https://portal.example.com --external-db
+   ```
+
+   `portal` 데이터베이스에 전에 만든 테이블이 있으면 새로 만들지 않고 이어서 쓴다(회원과 프로그램은 그대로). 전의 `portal.env`가 없으면 암호화 키가 새로 만들어지므로 GitHub 토큰과 ModelDock 키를 다시 등록한다. 올린 파일은 설치 폴더의 `data/`에 없으면 내려받을 수 없다.
+
+서비스는 `portal-app`과 `portal-caddy` 둘뿐이다. MariaDB의 설정이 포털과 맞지 않으면 설치와 업데이트가 바꿀 항목을 알리고 멈춘다. 이 문서의 나머지는 같고, 다른 곳에는 '이미 있는 MariaDB'라고 적었다.
 
 ## 2. 설치
 
@@ -41,6 +69,9 @@ Python, Node.js, MariaDB, Caddy는 설치 스크립트가 받는다. 서버에 �
    | `--dir /srv/portal` | 다른 디스크. `/home`과 `/tmp` 아래는 안 된다. 아래의 '다른 폴더에 설치했으면'을 본다 |
    | `--db-port 3308`, `--app-port 8001` | 3307이나 8000을 다른 프로그램이 쓸 때 |
    | `--no-http` | 80을 다른 프로그램이 쓸 때. 주소에 포트를 붙인다(예: `sudo deploy/ubuntu/install.sh https://portal.example.com:8443 --no-http`). `http://`는 넘겨주지 않고, `--tls`와 함께 쓸 수 없다. 방화벽도 그 포트만 연다. 브라우저가 이 이름을 https로만 열게 되므로 **nginx의 사이트와 다른 이름**을 쓴다 |
+   | `--plain-http` | 인증서 없이 `http://` 주소로만 쓸 때. [아래](#인증서-없이-http로-쓰기)를 먼저 읽는다 |
+
+   이미 있는 MariaDB를 쓰려면 `--external-db`를 붙인다([1번](#이미-있는-mariadb를-쓸-때)). `--db-port`와 함께 쓸 수 없다.
 
    **다른 폴더에 설치했으면** 이 문서의 모든 명령에서 두 가지를 바꾼다.
 
@@ -71,7 +102,7 @@ Python, Node.js, MariaDB, Caddy는 설치 스크립트가 받는다. 서버에 �
    | `portal.env`의 `ENCRYPTION_KEYS` | 저장된 GitHub 토큰과 ModelDock 키를 되살릴 수 없다. 모두 다시 등록해야 한다 |
    | `portal-ca` 폴더 | 새 루트 인증서를 모든 기기에 설치할 때까지 접속할 수 없다 |
 
-   둘 다 비밀이다. `portal-ca`의 `root.key`를 가진 사람은 포털을 쓰는 기기를 속일 수 있다. `portal.env`를 고치면 다시 복사한다. 공개 인증서를 쓰면 `portal-ca`는 없다.
+   둘 다 비밀이다. `portal-ca`의 `root.key`를 가진 사람은 포털을 쓰는 기기를 속일 수 있다. `portal.env`를 고치면 다시 복사한다. 공개 인증서나 `--plain-http`를 쓰면 `portal-ca`는 없다.
 
 5. 설치를 확인한다. 서비스, 계정, 폴더 권한, 방화벽을 읽기만 하고, 결과와 사람이 할 일(다른 기기에서 접속, 재부팅)을 `/root/portal-verify-날짜-시각.txt`에 남긴다. 비밀 값은 넣지 않는다.
 
@@ -128,7 +159,48 @@ sudo deploy/ubuntu/uninstall.sh
 sudo deploy/ubuntu/install.sh https://portal.example.com:8443 --no-http
 ```
 
-설치할 때 `--app-port`나 `--db-port`를 줬으면 `--app-port`는 다시 붙인다.
+설치할 때 `--app-port`나 `--external-db`를 줬으면 다시 붙인다.
+
+### 인증서 없이 http로 쓰기
+
+기본은 https다. 기기마다 루트 인증서를 설치할 수 없고 도메인도 없을 때만 쓴다. **비밀번호, 로그인 쿠키, GitHub 토큰과 ModelDock 키, 올리고 받는 파일이 암호화되지 않는다.** 서버까지 가는 길의 누구나 읽고 바꿀 수 있고, 로그인 쿠키를 가로채면 그 사람으로 들어올 수 있다. 공인 IP로 열면 클라우드나 공유기의 방화벽에서 쓰는 사람의 IP만 허용하기를 권한다.
+
+주소는 IP여도 되며, 브라우저에 입력하는 것과 같아야 한다. 다른 주소로 열면 빈 화면이 나온다. 그 주소의 포트 하나만 연다.
+
+**새로 설치할 때**는 `http://` 주소와 `--plain-http`를 함께 준다. 둘 중 하나만 있으면 멈춘다. `portal-ca` 보관과 '4. 접속할 기기에 루트 인증서 설치'는 필요 없다.
+
+```bash
+sudo deploy/ubuntu/install.sh http://192.0.2.10:8443 --plain-http
+```
+
+**이미 https로 설치했으면** 지우지 않고 바꾼다. 회원, 프로그램, 파일은 그대로다.
+
+1. 먼저 백업하고(5번), 지금 설정도 복사해 둔다.
+
+   ```bash
+   sudo cp /opt/portal/config/portal.env /root/portal.env.before-http
+   ```
+
+2. `sudo nano /opt/portal/config/portal.env`로 두 줄을 고친다. 하나만 고치면 적용되지 않는다. `CADDY_HTTP`와 `HSTS_MAX_AGE`는 쓰이지 않으므로 그대로 둔다.
+
+   ```
+   PUBLIC_ORIGIN=http://192.0.2.10:8443
+   CADDY_TLS=off
+   ```
+
+3. 이 기능이 있는 버전의 저장소 폴더에서 적용한다.
+
+   ```bash
+   sudo deploy/ubuntu/update.sh
+   ```
+
+   `DB_EXTERNAL이 없습니다`로 멈추면 이미 있는 MariaDB로 설치한 서버인지 확인하고, 맞으면 `portal.env`에 `DB_EXTERNAL=on` 줄을 더한 뒤 다시 한다.
+
+4. 새 주소로 로그인한다. 모두 다시 로그인해야 하고, 전에 보낸 비밀번호 재설정 링크는 주소가 달라 열리지 않는다. 포트를 바꿨으면 클라우드의 방화벽도 고친다.
+
+- **이름으로 된 주소**를 https로 연 적이 있는 브라우저는 그 이름을 1년 동안 https로만 연다. http로는 IP나 다른 이름을 쓴다.
+- 브라우저가 주소창에 '주의 요함'을 표시하고, 설치 파일을 받을 때 안전하지 않은 다운로드라고 한 번 더 물을 수 있다.
+- https로 돌아가려면 두 줄을 원래 값으로 고치고 `update.sh`를 실행한다.
 
 ## 3. 첫 관리자
 
@@ -147,7 +219,7 @@ sudo /opt/portal/app/deploy/ubuntu/cli.sh create-admin
 
 ## 4. 접속할 기기에 루트 인증서 설치
 
-공개 인증서를 쓰면 건너뛴다. 인증서를 설치하지 않은 기기에는 보안 경고가 나온다.
+공개 인증서나 `--plain-http`를 쓰면 건너뛴다. 인증서를 설치하지 않은 기기에는 보안 경고가 나온다.
 
 1. 서버에서 `root.crt`를 꺼내고 지문을 적어 둔다. **`root.key`는 절대 나눠 주지 않는다.**
 
@@ -258,9 +330,17 @@ diff <(ls '이전 폴더/backend/migrations/versions') <(ls '새 폴더/backend/
    sudo mv -T /opt/portal /opt/portal-old
    ```
 
+   **이미 있는 MariaDB**를 쓰면 DB가 폴더와 함께 옮겨지지 않으므로 위 대신 다음을 한다. 지금 상태를 백업하고 폴더를 복사한 뒤, `portal` 데이터베이스를 비운다. **백업이 실패하면 멈춘다.** 비운 데이터는 그 백업에만 남는다. 2에서는 `create-db.sh`를 다시 실행하지 않고 `--external-db`를 붙여 설치한다.
+
+   ```bash
+   sudo /opt/portal/app/deploy/ubuntu/backup.sh /srv/portal-before
+   sudo cp -a /opt/portal /opt/portal-old
+   sudo deploy/ubuntu/uninstall.sh --delete-data
+   ```
+
 2. 백업한 버전이나 그보다 새 버전으로 설치한다(2번). 백업한 버전은 `backup.json`의 `app`에 있다. 괄호 안이 커밋이며, 저장소 폴더에서 `git checkout <커밋>`을 실행하면 그 버전이 된다. 주소는 전과 같게 한다. **첫 관리자는 만들지 않는다.**
 3. `sudo nano /opt/portal/config/portal.env`로 열어 `ENCRYPTION_KEYS`를 따로 보관한 `portal.env`의 값으로 바꾼다. 메일 설정(`SMTP_*`)도 옮긴다. `DB_PASSWORD` 등 나머지는 새 값을 그대로 둔다.
-4. 기기에 설치한 루트 인증서를 계속 쓰려면 보관한 인증서로 바꾼다. 공개 인증서면 건너뛴다.
+4. 기기에 설치한 루트 인증서를 계속 쓰려면 보관한 인증서로 바꾼다. 공개 인증서나 `--plain-http`면 건너뛴다.
 
    ```bash
    sudo systemctl stop portal-caddy
@@ -307,6 +387,13 @@ sudo deploy/ubuntu/uninstall.sh
 
 모두 지우려면 `--delete-data`를 붙인다. 폴더 이름을 입력해야 진행하며 **되돌릴 수 없다.** 백업 폴더는 지우지 않는다. 기기에 설치한 루트 인증서는 각 기기에서 지운다(Windows: `certlm.msc` > 신뢰할 수 있는 루트 인증 기관 > `Caddy Local Authority`).
 
+**이미 있는 MariaDB**를 쓰면 `--delete-data`는 그 서버에서 `portal` 데이터베이스의 내용만 지운다. 빈 데이터베이스와 계정까지 지우려면 `sudo mariadb -u root -p`로 접속해 다음을 실행하고, `sudo rm /root/portal-db.env`를 한다.
+
+```sql
+DROP DATABASE portal;
+DROP USER 'portal'@'localhost', 'portal'@'127.0.0.1';
+```
+
 서비스 계정과 예약 백업의 설정은 남는다. 포털을 다시 쓰지 않고 `portal-old` 같은 폴더도 없으면 지운다.
 
 ```bash
@@ -330,7 +417,7 @@ sudo groupdel portal-services
   ```
 
 - `start`는 DB, 앱, Caddy 순서로 켜고 접속되는지 확인한다. `stop`은 반대 순서이고, 서버를 다시 켜면 서비스도 다시 켜진다. 백업, 업데이트, 복원 중에는 켜거나 끄지 않는다. 복원하다 멈춘 포털은 켜지 않는다.
-- `restart`는 `portal.env`에 틀린 값이 있으면 멈추지 않고 그대로 둔다. 주소와 HTTPS 설정은 `update.sh`로만 적용되며(6번), 바꾸고 적용하지 않았으면 `start`와 `restart`가 알리고 멈춘다.
+- `restart`는 `portal.env`에 틀린 값이 있으면 멈추지 않고 그대로 둔다. 주소와 HTTP(S) 설정은 `update.sh`로만 적용되며(6번), 바꾸고 적용하지 않았으면 `start`와 `restart`가 알리고 멈춘다.
 - `logs` 뒤에는 `db`, `app`, `caddy`를 쓸 수 있고, 없으면 셋을 함께 보여 준다. 이어서 보려면 `--follow`를 붙인다. 오늘 것만 보려면 `sudo journalctl -u portal-app --since today`를 쓴다. 오래된 로그는 systemd가 지운다(기본으로 디스크의 10%, 최대 4GB까지 쓴다).
 - 앱 로그에 `site checks look offline`이 이어지면 서버가 인터넷에 연결되지 않아 웹사이트 점검의 결과를 버리고 있는 것이다. DNS와 외부로 나가는 방화벽을 확인한다.
 
@@ -367,9 +454,11 @@ sudo sh -c 'exec /opt/portal/tools/mariadb-*/bin/mariadb --no-defaults --protoco
 
 `ALTER USER 'portal'@'localhost' IDENTIFIED BY '새 비밀번호';`를 입력하고 `exit`로 나온다. 비밀번호에는 영문, 숫자, `_`, `-`만 쓴다. `portal.env`의 `DB_PASSWORD`를 같은 값으로 고치고 `sudo systemctl restart portal-app`을 실행한다.
 
+**이미 있는 MariaDB**면 `sudo mariadb -u root -p`로 접속하고, `'portal'@'localhost'`와 `'portal'@'127.0.0.1'`을 모두 같은 비밀번호로 바꾼다. `/root/portal-db.env`의 `DB_PASSWORD`도 고친다.
+
 ### 프로그램 버전
 
-받는 프로그램의 버전은 `deploy/ubuntu/tools.conf`에 있고 `update.sh`가 적용한다. MariaDB만 예외다. 올리려면 백업한 뒤 새 버전이 적힌 저장소로 7번을 한다.
+받는 프로그램의 버전은 `deploy/ubuntu/tools.conf`에 있고 `update.sh`가 적용한다. MariaDB만 예외다. 올리려면 백업한 뒤 새 버전이 적힌 저장소로 7번을 한다. 이미 있는 MariaDB는 포털이 올리지 않는다.
 
 ## 10. 개발
 
