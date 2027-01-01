@@ -232,7 +232,7 @@ build_app() {
     node=$(install_tool node)
     rm -rf "${new:?}" "${web:?}"
     mkdir -m 700 "$new"
-    mkdir -p "$web" "$ROOT/build/home" "$new/backend" "$new/frontend" "$new/deploy"
+    mkdir -p "$web" "$ROOT/build/home" "$new/backend" "$new/frontend" "$new/deploy" "$new/documents"
     for item in package.json package-lock.json index.html vite.config.ts tsconfig.json public src; do cp -r "$source/frontend/$item" "$web"; done
     (
         cd "$web"
@@ -245,6 +245,8 @@ build_app() {
     cp -r "$web/dist" "$new/frontend"
     for item in pyproject.toml uv.lock .python-version alembic.ini app migrations; do cp -r "$source/backend/$item" "$new/backend"; done
     find "$new/backend" -name __pycache__ -prune -exec rm -rf {} +
+    # AI 도움말이 읽는 안내. 원본은 저장소에만 둔다. 화면 폴더에 넣으면 누구나 받을 수 있다.
+    for item in getting-started.html user-guide.md; do cp "$source/documents/$item" "$new/documents"; done
     # backup.sh와 restore.sh를 root만 고칠 수 있는 곳에서, 설치된 앱과 같은 버전으로 실행하게 한다.
     cp -r "$source/deploy/ubuntu" "$new/deploy"
     source_version "$source" >"$new/version.txt"
@@ -272,8 +274,11 @@ lock_programs() {
 
 check_app_config() {
     # check_app_config app.new|app. 그 앱이 portal.env를 받아들이는지 앱의 계정으로 본다. DB에는 접속하지 않는다.
+    # 새로 빌드한 앱은 안내 문서까지 본다. 설치된 앱은 문서가 없어도 켤 수 있어야 한다(도움말만 안 된다).
+    local options=()
+    [[ $1 == app.new ]] || options=(--skip-documents)
     (cd "$ROOT/$1/backend" && runuser -u portal-app -- env PYTHONUTF8=1 PYTHONDONTWRITEBYTECODE=1 \
-        .venv/bin/python -m app.serve "$ROOT/config/portal.env" --check) || die "앱이 설정을 받아들이지 않습니다: $ROOT/config/portal.env"
+        .venv/bin/python -m app.serve "$ROOT/config/portal.env" --check ${options[@]+"${options[@]}"}) || die "앱이 설정을 받아들이지 않습니다: $ROOT/config/portal.env"
 }
 
 # --- 서비스 ---

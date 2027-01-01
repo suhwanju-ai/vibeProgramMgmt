@@ -25,6 +25,7 @@ from app.routers import (
     feedback,
     files,
     health,
+    help,
     imports,
     integrations,
     me,
@@ -34,6 +35,7 @@ from app.routers import (
 from app.security import OriginMiddleware, RateLimiter, SecretBox
 from app.services.background import BackgroundCheck, BackgroundRunner
 from app.services.cleanup import FileCleaner
+from app.services.help import DOCUMENTS, DocumentsError, HelpDesk, load_documents
 from app.services.importer import ImportWorker
 from app.services.mailer import MailQueue
 from app.services.repo_checks import RepositoryChecker
@@ -142,6 +144,7 @@ class BodyLimitMiddleware:
 def create_app(
     settings: Settings | None = None,
     frontend_dist: Path = FRONTEND_DIST,
+    documents: Path = DOCUMENTS,
     *,
     run_imports: bool = True,
     run_checks: bool = True,
@@ -151,6 +154,8 @@ def create_app(
     `run_checks`가 거짓이면 주기 확인의 스레드를 만들지 않는다. `BACKGROUND_CHECKS=false`와 달리
     상태는 `off`가 아니고, `app.state`의 `repo_checker`와 `site_checker`의 `run_due()`로 직접
     확인할 수 있다.
+
+    `documents`는 AI 도움말의 안내 문서가 있는 폴더다. 읽지 못하면 도움말만 503이다.
     """
     configure_logging()
     settings = settings or Settings()
@@ -194,6 +199,12 @@ def create_app(
     app.state.session_factory = make_session_factory(engine)
     app.state.rate_limiter = RateLimiter()
     app.state.secret_box = SecretBox(settings.encryption_keys)
+    try:
+        guides = load_documents(documents)
+    except DocumentsError:
+        logger.exception("help documents unavailable")
+        guides = None
+    app.state.help_desk = HelpDesk(guides, app.state.secret_box)
 
     app.add_middleware(BodyLimitMiddleware)
     app.add_middleware(OriginMiddleware, public_origin=settings.public_origin)
@@ -210,6 +221,7 @@ def create_app(
     app.include_router(feedback.router)
     app.include_router(files.router)
     app.include_router(imports.router)
+    app.include_router(help.router)
 
     # 맞는 경로가 없을 때만 화면을 준다. 화면을 빌드하지 않은 개발 환경에서는 404다.
     if (frontend_dist / "index.html").is_file():

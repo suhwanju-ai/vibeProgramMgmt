@@ -239,3 +239,20 @@ export function stubUploads(): FakeUpload[] {
   );
   return sent;
 }
+
+/** 창의 너비를 정한다. 돌려준 함수로 바꾼다. 정하지 않으면 768px 이상이다(test-setup). */
+export function stubWidth(initiallyWide: boolean) {
+  let wide = initiallyWide;
+  const changes = new EventTarget();
+  vi.stubGlobal("matchMedia", () => ({
+    get matches() {
+      return wide;
+    },
+    addEventListener: changes.addEventListener.bind(changes),
+    removeEventListener: changes.removeEventListener.bind(changes),
+  }));
+  return (next: boolean) => {
+    wide = next;
+    changes.dispatchEvent(new Event("change"));
+  };
+}

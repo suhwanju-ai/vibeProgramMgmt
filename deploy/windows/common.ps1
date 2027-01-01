@@ -246,11 +246,15 @@ function New-AppFolder([string]$Root, [string]$Source) {
         Set-Location $web
         Invoke-Checked "$node\npm.cmd" @('ci', '--ignore-scripts', '--no-audit', '--no-fund')
         Invoke-Checked "$node\npm.cmd" @('run', 'build')
-        New-Item -ItemType Directory "$new\backend", "$new\frontend" | Out-Null
+        New-Item -ItemType Directory "$new\backend", "$new\frontend", "$new\documents" | Out-Null
         Copy-Item "$web\dist" "$new\frontend" -Recurse
 
         foreach ($item in 'pyproject.toml', 'uv.lock', '.python-version', 'alembic.ini', 'app', 'migrations') {
             Copy-Item "$Source\backend\$item" "$new\backend" -Recurse
+        }
+        # AI 도움말이 읽는 안내. 원본은 저장소에만 둔다. 화면 폴더에 넣으면 누구나 받을 수 있다.
+        foreach ($item in 'getting-started.html', 'user-guide.md') {
+            Copy-Item "$Source\documents\$item" "$new\documents"
         }
         # backup.ps1과 restore.ps1을 관리자만 고칠 수 있는 곳에서, 설치된 앱과 같은 버전으로 실행하게 한다.
         New-Item -ItemType Directory "$new\deploy" | Out-Null

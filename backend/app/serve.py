@@ -1,5 +1,6 @@
 """운영 서버의 시작 (TRD 12.1). 실행: `python -m app.serve <설정 파일> --port 8000`
-`--port` 대신 `--check`를 주면 설정만 검사하고 끝낸다.
+`--port` 대신 `--check`를 주면 설정과 안내 문서만 검사하고 끝낸다.
+`--skip-documents`를 더하면 설정만 검사한다.
 
 설정 파일을 읽어 마이그레이션을 끝까지 적용한 뒤 Uvicorn을 이 프로세스에서 실행한다.
 한 프로세스라야 서비스가 보낸 종료 신호(Windows는 Ctrl+C, Linux는 SIGTERM)를
@@ -17,6 +18,7 @@ from dotenv import dotenv_values
 from pydantic import ValidationError
 
 from app.config import Settings
+from app.services.help import DOCUMENTS, DocumentsError, load_documents
 
 # 설정 파일보다 우선한다. 앱은 Caddy와 같은 컴퓨터에서만 접속을 받고 그 X-Forwarded-For만 믿는다.
 FIXED = {"COOKIE_SECURE": "true", "FORWARDED_ALLOW_IPS": "127.0.0.1"}
@@ -33,13 +35,19 @@ def load_env(path: Path) -> None:
     os.environ.update({name: value or "" for name, value in values.items()} | FIXED)
 
 
-def check() -> None:
+def check(*, documents: bool = True) -> None:
     try:
         Settings()
     except ValidationError as exc:
         # 비밀 값이 나오지 않게 이름과 이유만 보여 준다.
         lines = [f"{'.'.join(map(str, e['loc'])).upper()}: {e['msg']}" for e in exc.errors()]
         raise SystemExit("\n".join(lines)) from None
+    if not documents:
+        return
+    try:
+        load_documents(DOCUMENTS)
+    except DocumentsError:
+        raise SystemExit(f"AI 도움말의 안내 문서를 읽을 수 없습니다: {DOCUMENTS}") from None
 
 
 def main() -> None:
@@ -48,6 +56,8 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--port", type=int)
     mode.add_argument("--check", action="store_true")
+    # 설치된 앱의 시작 전 검사용. 문서가 없으면 도움말만 503이 되고 나머지는 돌아야 한다.
+    parser.add_argument("--skip-documents", action="store_true")
     args = parser.parse_args()
 
     # 서비스 계정은 이 파일을 열 수 없고 폴더의 목록만 볼 수 있다.
@@ -58,7 +68,7 @@ def main() -> None:
         )
     load_env(args.env_file)
     if args.check:
-        check()
+        check(documents=not args.skip_documents)
         return
     command.upgrade(Config(Path(__file__).resolve().parents[1] / "alembic.ini"), "head")
     uvicorn.run(

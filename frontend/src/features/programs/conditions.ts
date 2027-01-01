@@ -63,7 +63,7 @@ const { count: maxTags, characters: maxTagLength } = itemRules.tags;
 export const cleanText = (value: string) => value.trim().normalize("NFC");
 
 /** 서버가 태그에서 거절하는 보이지 않는 문자 (API 계약 3.3) */
-const invisible =
+export const invisible =
   /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\u{e0100}-\u{e01ef}]/u;
 
 const isSameTag = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();

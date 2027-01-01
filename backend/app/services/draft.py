@@ -141,7 +141,7 @@ def _fill(
 # --- 값 다듬기: 결과는 저장 API의 입력 규칙(`app/inputs.py`)을 통과해야 한다 ---
 
 # 줄바꿈과 탭을 뺀 제어 문자와, UTF-8로 쓸 수 없는 반쪽 글자(서로게이트)
-_UNWANTED = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\ud800-\udfff]")
+UNWANTED = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\ud800-\udfff]")
 
 type _Clean = Callable[[str, int], str]
 
@@ -151,7 +151,7 @@ def _clean_text(value: str, limit: int) -> str:
     if len(value) > limit * 4:  # NFC로 바꿔도 `limit`를 넘는다. 더 다듬지 않는다.
         return value
     value = value.replace("\r\n", "\n").replace("\r", "\n")
-    value = unicodedata.normalize("NFC", _UNWANTED.sub("", value)).strip()
+    value = unicodedata.normalize("NFC", UNWANTED.sub("", value)).strip()
     return "" if is_blank(value) else value
 
 
@@ -427,7 +427,7 @@ def _readme_messages(
 ) -> list[dict[str, str]]:
     def material(room: int) -> str:
         room -= len(_section("README", "-")) - 1
-        return _section("README", _UNWANTED.sub("", readme).strip()[: max(room, 0)])
+        return _section("README", UNWANTED.sub("", readme).strip()[: max(room, 0)])
 
     return _messages(material, max_input_chars, problems)
 

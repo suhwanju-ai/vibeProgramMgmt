@@ -133,6 +133,11 @@ def can_approve_site(viewer: User | None) -> bool:
     return viewer is not None and viewer.role == "admin"
 
 
+def can_read_operator_guide(viewer: User | None) -> bool:
+    """AI 도움말이 설치와 운영 안내(`user-guide.md`)까지 근거로 쓸 수 있는지. 관리자만 (F26)"""
+    return viewer is not None and viewer.role == "admin"
+
+
 def allows_owner_token(program: Program) -> bool:
     """저장소 변경 확인에 소유자의 토큰을 써도 되는 주소인지. 토큰을 허용했는지는 따로 확인한다.
 
