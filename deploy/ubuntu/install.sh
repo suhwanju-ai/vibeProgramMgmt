@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 포털을 Ubuntu 24.04 LTS(x86_64) 서버에 설치한다. 받은 저장소의 루트에서 실행한다.
+# 포털을 Ubuntu 20.04 이상(x86_64) 서버에 설치한다. 받은 저장소의 루트에서 실행한다.
 #   sudo deploy/ubuntu/install.sh https://portal.example.com [--tls 메일주소] [--dir /opt/portal] [--db-port 3307] [--app-port 8000]
 # 주소는 브라우저 주소다. 경로와 끝의 /는 쓰지 않고, 443이 아니면 포트를 붙인다.
 # --tls: 공개 도메인의 인증서를 자동으로 받는다. 없으면 Caddy가 만든 인증서를 쓴다(internal).
@@ -34,8 +34,12 @@ done
 # shellcheck source=/dev/null
 system=$(. /etc/os-release && printf '%s %s' "$ID" "$VERSION_ID")
 [[ $system == ubuntu\ * && $(uname -m) == x86_64 && -d /run/systemd/system ]] || die "systemd로 켜진 64비트(x86_64) Ubuntu 서버에만 설치합니다: $system $(uname -m)"
-dpkg --compare-versions "${system#ubuntu }" ge 24.04 || die "Ubuntu 24.04 이상이 필요합니다: $system"
+dpkg --compare-versions "${system#ubuntu }" ge 20.04 || die "Ubuntu 20.04 이상이 필요합니다: $system"
 [[ $system == 'ubuntu 24.04' ]] || say "주의: 24.04에서만 확인했습니다. 지금은 $system 입니다."
+if dpkg --compare-versions "${system#ubuntu }" lt 22.04; then
+    say "주의: Ubuntu 20.04는 기본 지원이 끝나 보안 업데이트를 받으려면 Ubuntu Pro가 필요합니다. 24.04로 올리기를 권합니다."
+    say "주의: 이 버전의 systemd는 서비스 보호 설정 일부(ProtectProc)와 재시작 간격 늘리기를 지원하지 않아 건너뜁니다."
+fi
 
 source_dir=$(cd "$HERE/../.." && pwd -P)
 env_file=$ROOT/config/portal.env
